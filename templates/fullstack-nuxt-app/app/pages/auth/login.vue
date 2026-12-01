@@ -85,9 +85,8 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
-	// Fresh per-user state for the new session.
-	await useUserInfoStore().refresh();
-	await useOnboardingStore().clear();
+	// Fresh per-user state for the new session; independent, so in parallel.
+	await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().clear()]);
 
 	toast.add({
 		title: "Login Successful",

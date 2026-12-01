@@ -243,6 +243,14 @@ Use Lucide icons through NuxtUI's icon naming: `i-lucide-house`, `i-lucide-setti
 `i-lucide-trash-2`. `UButton`, `UInput`, `UNavigationMenu` items, `UBadge` and `UIcon` accept them
 via `icon` / `trailing-icon` / `name`.
 
+**Server apps (`nuxt-app`, `fullstack-nuxt-app`) load icons at runtime** from their own
+`/api/_nuxt_icon` endpoint, which is `@nuxt/icon`'s default; don't set `icon.provider: "none"`
+there. Delivr bundled its icons for speed (Delivr-Web #119) and went back to runtime loading in
+#120: the build scan misses icons Nuxt UI uses internally (the hamburger menu in the mobile PWA
+rendered blank), and keeping every such icon in a hand-written `clientBundle.icons` list is
+error-prone and tedious. Only the static sites bundle, because they have no server to load from (see
+[Static content sites](#static-content-sites)).
+
 ## Public runtime config
 
 Put URLs the client needs in `runtimeConfig.public` (see the configs above) and read them through
@@ -467,18 +475,23 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
 	if (!token) return navigateTo(loginRoute);
 
-	const user = await store.use();
+	// Independent requests, so load them in parallel instead of one after another. Both stores
+	// fetch with the auth redirect off, so a dead token only costs a wasted onboarding request.
+	const checkOnboarding = REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE;
+	const onboardingStore = useOnboardingStore();
+	const [user] = await Promise.all([
+		store.use(),
+		checkOnboarding ? onboardingStore.refreshIfNeeded() : undefined,
+	]);
 	if (!store.isValid(user)) {
 		sessionToken.set(null);
 		return navigateTo(loginRoute);
 	}
 
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE) {
-		const onboardingStore = useOnboardingStore();
-		await onboardingStore.refreshIfNeeded();
-		if (!onboardingStore.completed.value) {
-			return navigateTo(ONBOARDING_ROUTE);
-		}
+	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
+	// page marks onboarding complete when the user finishes or skips it.
+	if (checkOnboarding && !onboardingStore.completed.value) {
+		return navigateTo(ONBOARDING_ROUTE);
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
@@ -498,11 +511,36 @@ export default defineNuxtRouteMiddleware(async (to) => {
   are sent to `/welcome` first (`/welcome` itself is excluded, so it never loops).
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
+- **Parallel loading:** the guard runs on every navigation and blocks the page, so independent
+  requests go into one `Promise.all` (user + onboarding flag here). Add any further per-user data
+  the guard or the default layout waits for to the same `Promise.all`, never as another `await`
+  after it.
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
   match-all) and `HOME_ROUTE = "/"`; list any public pages in `PUBLIC_ROUTES`.
 
 The login page follows `?url=` only for internal paths (`/…`, not `//…`) and defaults to
 `/dashboard`. Signup lives at `/auth/signup` (UI only in the templates).
+
+## Load performance
+
+The shipped defaults, and what to keep when you add to an app:
+
+- **Icons stay on runtime loading** in the server apps; don't bundle them ([Icon system](#icon-system)).
+- **Assets are precompressed:** the server templates set `nitro.compressPublicAssets: true`, so the
+  build writes `.gz` / `.br` next to every `_nuxt/` asset and Nitro serves those directly instead of
+  compressing on every request.
+- **Independent requests run in parallel** — in the route guard, after login, and
+  anywhere a page awaits several stores (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`,
+  not two `await`s).
+- **Rarely used heavy libraries are imported on demand**: `await import("…")` inside the handler
+  that needs it, not a top-level import, keeps them out of the bundle of everyone who never uses
+  them: editors, chart libraries, PDF/ZIP tooling and the like.
+- **Cache data that doesn't change per navigation in a store** (`AbstractStore` with
+  `refreshIfNeeded()`), instead of refetching it in every page — e.g. a per-account settings
+  lookup that several pages need.
+- **Ask the API only for what the view shows.** A list endpoint returns list-sized items (a
+  `summary` shape) rather than full objects; a detail request is made when the detail opens.
+  Delivr's mail list went from 922 KB to 25 KB per page this way.
 
 ## API access
 
@@ -795,7 +833,10 @@ It is `static-site` plus:
 - [ ] Nuxt 4 `app/` srcDir; no `compatibilityVersion`/`srcDir` settings; `compatibilityDate` pinned.
 - [ ] Tailwind v4 via CSS import; no `tailwind.config.js`.
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
-- [ ] Lucide icons only (`i-lucide-*`).
+- [ ] Lucide icons only (`i-lucide-*`); server apps load them at runtime (no `icon.provider: "none"`).
+- [ ] Server apps: `nitro.compressPublicAssets: true`.
+- [ ] Independent requests in one `Promise.all` (route guard, after login); heavy, rarely used
+      libraries loaded with `await import(…)`.
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).

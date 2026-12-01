@@ -12,6 +12,9 @@ export default defineNuxtConfig({
 	css: ["~/assets/css/main.css"],
 
 	nitro: {
+		// Precompress `_nuxt/` assets at build time; Nitro serves the gzip/brotli file directly.
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			output: {
 				banner: (function () {

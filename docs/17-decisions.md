@@ -401,6 +401,36 @@ so no deprecation shim (#26). See
 [05 — API contract](05-api-contract.md#updateapiclient-and-useapi) and
 [06 — Frontend](06-frontend-nuxt.md#public-runtime-config).
 
+## 30. Token verification is memoized
+
+**Context:** Session and API-key secrets are stored as argon2id hashes (#12), and every
+authenticated request verified one: ~70 ms and 64 MB per request in Delivr, on the hot path of
+every API call. The secrets are 256-bit random values, so the slow hash only matters if the
+database leaks; it adds nothing to an online check that has already succeeded once.
+
+**Decision:** `AuthUtils.verifyHashedTokenBase` keeps a bounded in-memory map from `hashed_token` to
+the SHA-256 of the secret that matched it (10 000 entries, least recently used evicted). A hit is a
+timing-safe digest comparison; a miss runs argon2id. Only successes are cached, so wrong secrets
+still pay full price, and the row is looked up by `id` before the check, so revoked tokens never
+reach the cache and no invalidation hooks are needed. Storage stays argon2id. Passwords are never
+cached. The signature didn't change, so projects copy the new method without other edits. See
+[10 › Memoized token verification](10-auth.md#memoized-token-verification).
+
+## 31. Server Nuxt apps precompress assets and load in parallel
+
+**Context:** Delivr's frontend loaded the user, preferences and mail accounts one after another in
+the route guard and sent uncompressed assets (fixed in Delivr-Web #119). The templates had the
+same sequential guard (user, then onboarding). #119 also bundled the icons; #120 reverted that:
+the scan missed icons Nuxt UI uses internally, so they rendered blank, and listing every such icon
+by hand is error-prone and tedious.
+
+**Decision:** `nuxt-app` and `fullstack-nuxt-app` set `nitro.compressPublicAssets: true` and keep
+loading icons at runtime (unlike the static sites, #27). Independent requests run
+in one `Promise.all`, in the route guard and after login. Rarely used heavy libraries are imported
+on demand (`await import(…)`). See
+[06 › Load performance](06-frontend-nuxt.md#load-performance) and
+[07 › Data-loading patterns](07-state-and-data.md#data-loading-patterns).
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

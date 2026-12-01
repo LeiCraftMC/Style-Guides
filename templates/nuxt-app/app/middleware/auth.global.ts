@@ -49,7 +49,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
 	if (!token) return navigateTo(loginRoute);
 
-	const user = await store.use();
+	// Independent requests, so load them in parallel instead of one after another. Both stores
+	// fetch with the auth redirect off, so a dead token only costs a wasted onboarding request.
+	const checkOnboarding = REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE;
+	const onboardingStore = useOnboardingStore();
+	const [user] = await Promise.all([
+		store.use(),
+		checkOnboarding ? onboardingStore.refreshIfNeeded() : undefined,
+	]);
 	if (!store.isValid(user)) {
 		sessionToken.set(null);
 		return navigateTo(loginRoute);
@@ -57,12 +64,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
 	// page marks onboarding complete when the user finishes or skips it.
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE) {
-		const onboardingStore = useOnboardingStore();
-		await onboardingStore.refreshIfNeeded();
-		if (!onboardingStore.completed.value) {
-			return navigateTo(ONBOARDING_ROUTE);
-		}
+	if (checkOnboarding && !onboardingStore.completed.value) {
+		return navigateTo(ONBOARDING_ROUTE);
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
