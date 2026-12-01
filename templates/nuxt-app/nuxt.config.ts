@@ -11,7 +11,22 @@ export default defineNuxtConfig({
 	ssr: true,
 	css: ["~/assets/css/main.css"],
 
+	// Bundle every icon at build time instead of fetching each one from the server at runtime
+	// (`/api/_nuxt_icon`). An icon that isn't bundled renders blank, so a name built at runtime
+	// (`i-lucide-${name}`) goes into `icon.clientBundle.icons` by hand. See docs/06.
+	icon: {
+		provider: "none",
+		clientBundle: {
+			scan: {
+				globInclude: ["app/**/*.{vue,ts}"],
+			},
+		},
+	},
+
 	nitro: {
+		// Precompress `_nuxt/` assets at build time; Nitro serves the gzip/brotli file directly.
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			output: {
 				banner: (function () {

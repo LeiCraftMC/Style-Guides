@@ -578,6 +578,23 @@ Nuxt page
   └─ components read from stores / refs, never from static globals
 ```
 
+**Several independent loads** — start them together, not one after another. Every `await` in a
+row adds a full round trip before the page can render:
+
+```ts
+// ✅ one round trip
+const [user] = await Promise.all([
+	useUserInfoStore().use(),
+	useOnboardingStore().refreshIfNeeded(),
+]);
+
+// ❌ two round trips
+const user = await useUserInfoStore().use();
+await useOnboardingStore().refreshIfNeeded();
+```
+
+Only keep them sequential when the second request needs the first one's result.
+
 ## Don't do this
 
 - ❌ Static `export const store = reactive({ user: null })` — leaks across SSR requests.
@@ -588,6 +605,7 @@ Nuxt page
 - ❌ Calling `useUserInfoStore()` without importing it — stores in `composables/stores/` are not
   auto-imported.
 - ❌ Hand-written interfaces for API payloads — derive them from `~/api-client` types.
+- ❌ `await a(); await b();` for two independent requests — use `Promise.all`.
 
 ## Checklist
 
@@ -595,8 +613,9 @@ Nuxt page
 - [ ] Stores are classes with a public constructor calling `super(key, options)`, created by
       `useXxxStore()` factories and imported explicitly from `~/composables/stores/`.
 - [ ] Store `fetchData()` returns `null` early without a session and uses `useAPI(…, true)`.
-- [ ] Login refreshes the user store and clears the onboarding store; logout clears the user store
-      and the cookie.
+- [ ] Login refreshes the user store and clears the onboarding store (in parallel); logout clears
+      the user store and the cookie.
+- [ ] Independent loads run in one `Promise.all`.
 - [ ] Server data fetching uses `useAPIAsyncData` / `useAPILazyAsyncData` with unique keys.
 - [ ] Client-triggered actions use plain `useAPI` (or `useAPIAsyncRequestTask`) + a toast.
 - [ ] Nested routes share data via `useSubrouterInjectedData` and breadcrumbs/SEO/toolbar via

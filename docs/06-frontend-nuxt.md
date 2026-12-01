@@ -241,7 +241,30 @@ MindCode. `neutral: slate` is org-wide. See [15 — Design system](15-design-sys
 
 Use Lucide icons through NuxtUI's icon naming: `i-lucide-house`, `i-lucide-settings`,
 `i-lucide-trash-2`. `UButton`, `UInput`, `UNavigationMenu` items, `UBadge` and `UIcon` accept them
-via `icon` / `trailing-icon` / `name`.
+via `icon` / `trailing-icon` / `name`. Brand logos that Lucide has (`i-lucide-github`, …) come from
+Lucide too, not from a second collection (`i-simple-icons-*`) that would have to be bundled as well.
+
+**Every template bundles its icons at build time** — the static sites for privacy (see
+[Static content sites](#static-content-sites)), the server apps for speed: by default `@nuxt/icon`
+fetches each icon from the app's own `/api/_nuxt_icon` endpoint after the page has loaded, one
+round trip per new icon. Both `nuxt-app` and `fullstack-nuxt-app` set:
+
+```ts
+// Bundle every icon at build time instead of fetching each one from the server at runtime
+// (`/api/_nuxt_icon`). An icon that isn't bundled renders blank, so a name built at runtime
+// (`i-lucide-${name}`) goes into `icon.clientBundle.icons` by hand. See docs/06.
+icon: {
+	provider: "none",
+	clientBundle: {
+		scan: {
+			globInclude: ["app/**/*.{vue,ts}"],
+		},
+	},
+},
+```
+
+The scan includes `.ts` files (menu items, `app/data/`); Nuxt UI adds its own icons itself.
+`nuxt typecheck` / `nuxt build` log the bundle (`Nuxt Icon client bundle consist of N icons`).
 
 ## Public runtime config
 
@@ -467,18 +490,23 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
 	if (!token) return navigateTo(loginRoute);
 
-	const user = await store.use();
+	// Independent requests, so load them in parallel instead of one after another. Both stores
+	// fetch with the auth redirect off, so a dead token only costs a wasted onboarding request.
+	const checkOnboarding = REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE;
+	const onboardingStore = useOnboardingStore();
+	const [user] = await Promise.all([
+		store.use(),
+		checkOnboarding ? onboardingStore.refreshIfNeeded() : undefined,
+	]);
 	if (!store.isValid(user)) {
 		sessionToken.set(null);
 		return navigateTo(loginRoute);
 	}
 
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE) {
-		const onboardingStore = useOnboardingStore();
-		await onboardingStore.refreshIfNeeded();
-		if (!onboardingStore.completed.value) {
-			return navigateTo(ONBOARDING_ROUTE);
-		}
+	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
+	// page marks onboarding complete when the user finishes or skips it.
+	if (checkOnboarding && !onboardingStore.completed.value) {
+		return navigateTo(ONBOARDING_ROUTE);
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
@@ -498,11 +526,36 @@ export default defineNuxtRouteMiddleware(async (to) => {
   are sent to `/welcome` first (`/welcome` itself is excluded, so it never loops).
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
+- **Parallel loading:** the guard runs on every navigation and blocks the page, so independent
+  requests go into one `Promise.all` (user + onboarding flag here). Add any further per-user data
+  the guard or the default layout waits for to the same `Promise.all`, never as another `await`
+  after it.
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
   match-all) and `HOME_ROUTE = "/"`; list any public pages in `PUBLIC_ROUTES`.
 
 The login page follows `?url=` only for internal paths (`/…`, not `//…`) and defaults to
 `/dashboard`. Signup lives at `/auth/signup` (UI only in the templates).
+
+## Load performance
+
+The shipped defaults, and what to keep when you add to an app:
+
+- **Icons are bundled** ([Icon system](#icon-system)); no per-icon request after load.
+- **Assets are precompressed:** the server templates set `nitro.compressPublicAssets: true`, so the
+  build writes `.gz` / `.br` next to every `_nuxt/` asset and Nitro serves those directly instead of
+  compressing on every request.
+- **Independent requests run in parallel** — in the route guard, after login, and
+  anywhere a page awaits several stores (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`,
+  not two `await`s).
+- **Rarely used heavy libraries are imported on demand**: `await import("…")` inside the handler
+  that needs it, not a top-level import, keeps them out of the bundle of everyone who never uses
+  them: editors, chart libraries, PDF/ZIP tooling and the like.
+- **Cache data that doesn't change per navigation in a store** (`AbstractStore` with
+  `refreshIfNeeded()`), instead of refetching it in every page — e.g. a per-account settings
+  lookup that several pages need.
+- **Ask the API only for what the view shows.** A list endpoint returns list-sized items (a
+  `summary` shape) rather than full objects; a detail request is made when the detail opens.
+  Delivr's mail list went from 922 KB to 25 KB per page this way.
 
 ## API access
 
@@ -795,7 +848,10 @@ It is `static-site` plus:
 - [ ] Nuxt 4 `app/` srcDir; no `compatibilityVersion`/`srcDir` settings; `compatibilityDate` pinned.
 - [ ] Tailwind v4 via CSS import; no `tailwind.config.js`.
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
-- [ ] Lucide icons only (`i-lucide-*`).
+- [ ] Lucide icons only (`i-lucide-*`), bundled at build time (`icon.provider: "none"` + scan).
+- [ ] Server apps: `nitro.compressPublicAssets: true`.
+- [ ] Independent requests in one `Promise.all` (route guard, after login); heavy, rarely used
+      libraries loaded with `await import(…)`.
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).

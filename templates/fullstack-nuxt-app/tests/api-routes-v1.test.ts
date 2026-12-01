@@ -1229,6 +1229,39 @@ describe("Account Preferences Routes", async () => {
 	});
 });
 
+describe("Token verification cache", async () => {
+	test("a cached token still rejects a wrong secret and survives a cache clear", async () => {
+		const user = await seedUser("user");
+		const session = await seedSession(user.id);
+		const parts = AuthUtils.getTokenParts(session.token);
+		if (!parts) throw new Error("seeded token has no parts");
+
+		const row = DB.instance()
+			.select()
+			.from(DB.Tables.sessions)
+			.where(eq(DB.Tables.sessions.id, parts.id))
+			.get();
+		if (!row) throw new Error("seeded session missing");
+
+		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
+		// now memoized: a hit for the right base, still a miss for a wrong one
+		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
+		expect(await AuthUtils.verifyHashedTokenBase(`${parts.base}x`, row.hashed_token)).toBe(false);
+
+		AuthUtils.clearVerifiedTokenCache();
+		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
+	});
+
+	test("a logged-out session is rejected even though its hash is still cached", async () => {
+		const user = await seedUser("user");
+		const session = await seedSession(user.id);
+
+		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 200);
+		await makeAPIRequest("/v1/auth/logout", { method: "POST", authToken: session.token }, 200);
+		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 401);
+	});
+});
+
 describe("Docs Routes", async () => {
 	test("GET /docs/v1/openapi returns API docs if enabled", async () => {
 		await makeAPIRequest("/docs/v1/openapi", {}, 200);
