@@ -386,11 +386,11 @@ Delete whatever your project doesn't need.
 | Route | Layout | What it is |
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
-| `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
+| `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login (password or passkey) and password reset |
 | `/auth/signup` | `auth` | Signup form, **UI only** — the backend has no register route yet |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
-| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password + account deletion |
+| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password, passkeys + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
 | `/dashboard/admin/users` | `dashboard` | Admin-only user management |
 
@@ -428,6 +428,9 @@ Trimming it down:
   `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
   the guard.
 - **No signup:** delete `pages/auth/signup.vue` and its link in `pages/auth/login.vue`.
+- **No passkeys:** delete the passkey block and `providers` in `pages/auth/login.vue`, the Passkeys
+  card in `pages/dashboard/settings/security.vue`, `@simplewebauthn/browser`, and the backend half
+  (see [10 — Passkeys](10-auth.md#passkeys)).
 - **No admin area:** delete `pages/dashboard/admin/`, the Admin group in `layouts/dashboard.vue` and
   the "Manage Users" entry in `components/dashboard/UserMenu.vue`.
 
@@ -544,12 +547,12 @@ The shipped defaults, and what to keep when you add to an app:
 - **Assets are precompressed:** the server templates set `nitro.compressPublicAssets: true`, so the
   build writes `.gz` / `.br` next to every `_nuxt/` asset and Nitro serves those directly instead of
   compressing on every request.
-- **Independent requests run in parallel** — in the route guard, after login, and
+- **Independent requests run in parallel** — in the route guard, in `startSession` after login, and
   anywhere a page awaits several stores (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`,
   not two `await`s).
-- **Rarely used heavy libraries are imported on demand**: `await import("…")` inside the handler
-  that needs it, not a top-level import, keeps them out of the bundle of everyone who never uses
-  them: editors, chart libraries, PDF/ZIP tooling and the like.
+- **Rarely used heavy libraries are imported on demand**: `await import("@simplewebauthn/browser")`
+  inside the click handler, not a top-level import, keeps it out of the bundle of everyone who never
+  clicks. Do the same for editors, chart libraries, PDF/ZIP tooling and the like.
 - **Cache data that doesn't change per navigation in a store** (`AbstractStore` with
   `refreshIfNeeded()`), instead of refetching it in every page — e.g. a per-account settings
   lookup that several pages need.

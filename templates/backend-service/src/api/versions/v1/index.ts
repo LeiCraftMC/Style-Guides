@@ -54,6 +54,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				tags: [
 					DOCS_TAGS.ACCOUNT,
 					DOCS_TAGS.ACCOUNT_API_KEYS,
+					DOCS_TAGS.ACCOUNT_PASSKEYS,
 					DOCS_TAGS.ACCOUNT_PREFERENCES,
 					DOCS_TAGS.AUTHENTICATION,
 				],
@@ -76,6 +77,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "API Keys",
 				parent: DOCS_TAGS.ACCOUNT,
 				description: "Endpoints for managing account API keys",
+			},
+			{
+				name: DOCS_TAGS.ACCOUNT_PASSKEYS,
+				// @ts-ignore
+				"x-displayName": "Passkeys",
+				summary: "Passkeys",
+				parent: DOCS_TAGS.ACCOUNT,
+				description: "Endpoints for managing account passkeys (WebAuthn sign-in)",
 			},
 			{
 				name: DOCS_TAGS.ACCOUNT_PREFERENCES,

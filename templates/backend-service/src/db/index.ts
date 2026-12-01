@@ -150,6 +150,7 @@ export namespace DB.Tables {
 	export const sessions = TableSchema.sessions;
 	export const passwordResets = TableSchema.passwordResets;
 	export const apiKeys = TableSchema.apiKeys;
+	export const passkeys = TableSchema.passkeys;
 
 	export const userPreferences = TableSchema.userPreferences;
 
@@ -164,6 +165,7 @@ export namespace DB.Models {
 	export type Session = typeof DB.Tables.sessions.$inferSelect;
 	export type PasswordReset = typeof DB.Tables.passwordResets.$inferSelect;
 	export type ApiKey = typeof DB.Tables.apiKeys.$inferSelect;
+	export type Passkey = typeof DB.Tables.passkeys.$inferSelect;
 
 	export type UserPreference = typeof DB.Tables.userPreferences.$inferSelect;
 

@@ -15,7 +15,7 @@ type-check pass from day one.
 
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service`, `fullstack-nuxt-app` | `tests/api-routes-v1.test.ts`, `tests/email.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `backend-service`, `fullstack-nuxt-app` | `tests/api-routes-v1.test.ts`, `tests/email.test.ts` + `tests/helpers/{api,preload,seed,memory-transport,webauthn}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
 | `nuxt-app`, `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
 | `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) | none |
 
@@ -115,6 +115,11 @@ export async function makeAPIRequest<ReturnBody = any>(
   user_role, created_at, expires_at }`.
 
 Types: `SeededUser`, `SeededSession`.
+
+[`tests/helpers/webauthn.ts`](../templates/backend-service/tests/helpers/webauthn.ts) exports
+`SoftwareAuthenticator(rpID, origin)`: an in-process passkey (ES256, `"none"` attestation) whose
+`createCredential(options)` / `getAssertion(options)` return the same JSON a browser sends. Use it
+to test passkey routes end to end; see [10 — Passkeys](10-auth.md#passkeys).
 
 ## Backend route tests
 

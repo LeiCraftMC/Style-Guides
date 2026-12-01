@@ -1,5 +1,6 @@
 import type {
 	GetAccountApikeysResponses,
+	GetAccountPasskeysResponses,
 	GetAccountResponses,
 	PostAccountApikeysData,
 } from "~/api-client";
@@ -12,3 +13,5 @@ export type UserInfo = GetAccountResponses["200"]["data"];
 
 export type APIKey = GetAccountApikeysResponses["200"]["data"][number];
 export type NewAPIKey = NonNullable<PostAccountApikeysData["body"]>;
+
+export type Passkey = GetAccountPasskeysResponses["200"]["data"][number];

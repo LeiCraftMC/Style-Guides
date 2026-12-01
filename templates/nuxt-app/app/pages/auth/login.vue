@@ -80,9 +80,14 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		return;
 	}
 
-	updateAPIClient(result.data.token);
-	useAppCookies().sessionToken.set(result.data.token, {
-		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
+	await startSession(result.data.token, payload.data.remember === true);
+}
+
+/** Store the new session token, reset per-user state and leave the login page. */
+async function startSession(token: string, remember: boolean) {
+	updateAPIClient(token);
+	useAppCookies().sessionToken.set(token, {
+		maxAge: remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
 	// Fresh per-user state for the new session; independent, so in parallel.
@@ -97,6 +102,74 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 
 	await navigateTo(redirectUrl);
 }
+
+// Passkeys: only offered where the browser has WebAuthn (checked after hydration — SSR can't).
+const passkeysSupported = ref(false);
+const passkeyLoading = ref(false);
+onMounted(() => {
+	passkeysSupported.value = typeof window.PublicKeyCredential === "function";
+});
+
+async function onPasskeyLogin() {
+	passkeyLoading.value = true;
+	try {
+		const options = await useAPI((api) => api.postAuthLoginPasskeyOptions({}), true);
+		if (!options.success) {
+			throw new Error(options.message);
+		}
+
+		// Loaded on demand, so password-only visitors never download it.
+		const { startAuthentication } = await import("@simplewebauthn/browser");
+		let response: Awaited<ReturnType<typeof startAuthentication>>;
+		try {
+			response = await startAuthentication({
+				optionsJSON: options.data as Parameters<typeof startAuthentication>[0]["optionsJSON"],
+			});
+		} catch (error) {
+			// The user closed the browser dialog — not an error worth a toast.
+			if ((error as Error).name === "NotAllowedError") return;
+			throw error;
+		}
+
+		const result = await useAPI((api) => api.postAuthLoginPasskey({ body: { response } }), true);
+		if (!result.success) {
+			toast.add({
+				title: (result.code as number) === 401 ? "Passkey Not Recognized" : "Login Failed",
+				description:
+					(result.code as number) === 401
+						? "This passkey is not registered for any account."
+						: result.message || "An error occurred during login. Please try again later.",
+				icon: "i-lucide-alert-circle",
+				color: "error",
+			});
+			return;
+		}
+
+		await startSession(result.data.token, false);
+	} catch (error) {
+		toast.add({
+			title: "Login Failed",
+			description: (error as Error).message || "Passkey login failed. Please try again.",
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+	} finally {
+		passkeyLoading.value = false;
+	}
+}
+
+const providers = computed(() =>
+	passkeysSupported.value
+		? [
+				{
+					label: "Sign in with a passkey",
+					icon: "i-lucide-fingerprint",
+					loading: passkeyLoading.value,
+					onClick: onPasskeyLogin,
+				},
+			]
+		: [],
+);
 </script>
 
 <template>
@@ -106,6 +179,7 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		description="Enter your credentials to access your account."
 		icon="i-lucide-user"
 		:fields="fields"
+		:providers="providers"
 		:submit="{ label: 'Login', loading }"
 		@submit="onSubmit"
 	>

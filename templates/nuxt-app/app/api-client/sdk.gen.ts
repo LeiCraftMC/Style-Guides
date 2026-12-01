@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountPasskeysByPasskeyIdData, DeleteAccountPasskeysByPasskeyIdError, DeleteAccountPasskeysByPasskeyIdResponse, DeleteAccountResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPasskeysData, GetAccountPasskeysResponse, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountPasskeysData, PostAccountPasskeysError, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsError, PostAccountPasskeysOptionsResponse, PostAccountPasskeysResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginPasskeyData, PostAuthLoginPasskeyError, PostAuthLoginPasskeyOptionsData, PostAuthLoginPasskeyOptionsError, PostAuthLoginPasskeyOptionsResponse, PostAuthLoginPasskeyResponse, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasskeysByPasskeyIdData, PutAccountPasskeysByPasskeyIdError, PutAccountPasskeysByPasskeyIdResponse, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -76,6 +76,27 @@ export const postAuthResetPassword = <TComposable extends Composable = '$fetch',
  */
 export const postAuthResetPasswordRequest = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthResetPasswordRequestResponse = PostAuthResetPasswordRequestResponse>(options: Options<TComposable, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestResponse, DefaultT>): RequestResult<TComposable, PostAuthResetPasswordRequestResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthResetPasswordRequestResponse | DefaultT, PostAuthResetPasswordRequestError, DefaultT>({
     url: '/auth/reset-password/request',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Passkey Login Options
+ *
+ * Start a passkey login. Returns the options for `navigator.credentials.get()` (pass them to `startAuthentication()` of `@simplewebauthn/browser`). The challenge is valid for 5 minutes and can be used once.
+ */
+export const postAuthLoginPasskeyOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginPasskeyOptionsResponse = PostAuthLoginPasskeyOptionsResponse>(options: Options<TComposable, PostAuthLoginPasskeyOptionsData, PostAuthLoginPasskeyOptionsResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginPasskeyOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginPasskeyOptionsResponse | DefaultT, PostAuthLoginPasskeyOptionsError, DefaultT>({ url: '/auth/login/passkey/options', ...options });
+
+/**
+ * Passkey Login
+ *
+ * Finish a passkey login with the result of `navigator.credentials.get()` and create a session, exactly like the password login.
+ */
+export const postAuthLoginPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginPasskeyResponse = PostAuthLoginPasskeyResponse>(options: Options<TComposable, PostAuthLoginPasskeyData, PostAuthLoginPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginPasskeyResponse | DefaultT, PostAuthLoginPasskeyError, DefaultT>({
+    url: '/auth/login/passkey',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -181,6 +202,73 @@ export const getAccountApikeysByApiKeyId = <TComposable extends Composable = '$f
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/account/apikeys/{apiKeyID}',
     ...options
+});
+
+/**
+ * Get all passkeys
+ *
+ * List the passkeys registered for the authenticated user's account.
+ */
+export const getAccountPasskeys = <TComposable extends Composable = '$fetch', DefaultT extends GetAccountPasskeysResponse = GetAccountPasskeysResponse>(options: Options<TComposable, GetAccountPasskeysData, GetAccountPasskeysResponse, DefaultT>): RequestResult<TComposable, GetAccountPasskeysResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAccountPasskeysResponse | DefaultT, unknown, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys',
+    ...options
+});
+
+/**
+ * Add a passkey
+ *
+ * Finish adding a passkey with the result of `navigator.credentials.create()` for a challenge from `POST /account/passkeys/options`.
+ */
+export const postAccountPasskeys = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysResponse = PostAccountPasskeysResponse>(options: Options<TComposable, PostAccountPasskeysData, PostAccountPasskeysResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysResponse | DefaultT, PostAccountPasskeysError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Passkey registration options
+ *
+ * Start adding a passkey. Requires the current password, so a stolen session cannot add a lasting sign-in method. Returns the options for `navigator.credentials.create()` (pass them to `startRegistration()` of `@simplewebauthn/browser`); the challenge is valid for 5 minutes and can be used once.
+ */
+export const postAccountPasskeysOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysOptionsResponse = PostAccountPasskeysOptionsResponse>(options: Options<TComposable, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, PostAccountPasskeysOptionsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/options',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a passkey
+ *
+ * Remove one of the authenticated user's passkeys. Sessions it created stay valid until they expire or the user logs out.
+ */
+export const deleteAccountPasskeysByPasskeyId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountPasskeysByPasskeyIdResponse = DeleteAccountPasskeysByPasskeyIdResponse>(options: Options<TComposable, DeleteAccountPasskeysByPasskeyIdData, DeleteAccountPasskeysByPasskeyIdResponse, DefaultT>): RequestResult<TComposable, DeleteAccountPasskeysByPasskeyIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountPasskeysByPasskeyIdResponse | DefaultT, DeleteAccountPasskeysByPasskeyIdError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/{passkeyID}',
+    ...options
+});
+
+/**
+ * Rename a passkey
+ *
+ * Change the label of one of the authenticated user's passkeys.
+ */
+export const putAccountPasskeysByPasskeyId = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountPasskeysByPasskeyIdResponse = PutAccountPasskeysByPasskeyIdResponse>(options: Options<TComposable, PutAccountPasskeysByPasskeyIdData, PutAccountPasskeysByPasskeyIdResponse, DefaultT>): RequestResult<TComposable, PutAccountPasskeysByPasskeyIdResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountPasskeysByPasskeyIdResponse | DefaultT, PutAccountPasskeysByPasskeyIdError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/{passkeyID}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

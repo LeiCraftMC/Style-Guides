@@ -39,10 +39,10 @@ The template ships a complete app shell. Delete whatever your project doesn't ne
 | Route | Layout | What it is |
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
-| `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
+| `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login (password or passkey) and password reset |
 | `/auth/signup` | `auth` | Signup form, **UI only**: the backend has no register route yet |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
-| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile, password/account deletion, API keys |
+| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile, password/passkeys/account deletion, API keys |
 | `/dashboard/admin/users` | `dashboard` | Admin-only user management |
 
 Who may open what is set by the constants at the top of `app/middleware/auth.global.ts`:
@@ -61,6 +61,9 @@ Trimming it down:
   `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
   the guard.
 - **No signup:** delete `pages/auth/signup.vue` and its link in `pages/auth/login.vue`.
+- **No passkeys:** delete the passkey block and `providers` in `pages/auth/login.vue`, the Passkeys
+  card in `pages/dashboard/settings/security.vue` and `@simplewebauthn/browser`; see
+  [docs/10 — Passkeys](https://github.com/LeiCraftMC/Style-Guides/blob/main/docs/10-auth.md#passkeys) for the backend half.
 - **No admin area:** delete `pages/dashboard/admin/`, the Admin group in `layouts/dashboard.vue` and
   the "Manage Users" entry in `components/dashboard/UserMenu.vue`.
 

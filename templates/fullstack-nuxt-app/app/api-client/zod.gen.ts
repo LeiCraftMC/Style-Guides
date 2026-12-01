@@ -78,6 +78,64 @@ export const zPostAuthResetPasswordRequestResponse = z.object({
 });
 
 /**
+ * Passkey login options created
+ */
+export const zPostAuthLoginPasskeyOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey login options created'),
+    data: z.object({
+        challenge: z.string(),
+        timeout: z.number().optional(),
+        rpId: z.string().optional(),
+        allowCredentials: z.array(z.object({
+            id: z.string(),
+            type: z.literal('public-key'),
+            transports: z.array(z.string()).optional()
+        })).optional(),
+        userVerification: z.enum([
+            'discouraged',
+            'preferred',
+            'required'
+        ]).optional(),
+        hints: z.array(z.string()).optional(),
+        extensions: z.record(z.string(), z.unknown()).optional()
+    })
+});
+
+export const zPostAuthLoginPasskeyBody = z.object({
+    response: z.object({
+        id: z.string().min(1).max(1024),
+        rawId: z.string().min(1).max(1024),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string(),
+            authenticatorData: z.string(),
+            signature: z.string(),
+            userHandle: z.string().optional()
+        }),
+        authenticatorAttachment: z.enum(['cross-platform', 'platform']).optional(),
+        clientExtensionResults: z.unknown()
+    })
+});
+
+/**
+ * Login successful
+ */
+export const zPostAuthLoginPasskeyResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Login successful'),
+    data: z.object({
+        user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        user_role: z.enum(['admin', 'user']),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        token: z.string()
+    })
+});
+
+/**
  * Account deleted successfully
  */
 export const zDeleteAccountResponse = z.object({
@@ -209,6 +267,166 @@ export const zGetAccountApikeysByApiKeyIdResponse = z.object({
 });
 
 /**
+ * Passkeys retrieved successfully
+ */
+export const zGetAccountPasskeysResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkeys retrieved successfully'),
+    data: z.array(z.object({
+        id: z.string(),
+        name: z.string(),
+        transports: z.union([
+            z.union([
+                z.string(),
+                z.number(),
+                z.boolean()
+            ]),
+            z.record(z.string(), z.unknown()),
+            z.array(z.unknown())
+        ]).nullable(),
+        device_type: z.enum(['singleDevice', 'multiDevice']),
+        backed_up: z.boolean(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+    }))
+});
+
+export const zPostAccountPasskeysBody = z.object({
+    name: z.string().min(1).max(100),
+    response: z.object({
+        id: z.string().min(1).max(1024),
+        rawId: z.string().min(1).max(1024),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string(),
+            attestationObject: z.string(),
+            authenticatorData: z.string().optional(),
+            transports: z.array(z.string()).optional(),
+            publicKeyAlgorithm: z.number().optional(),
+            publicKey: z.string().optional()
+        }),
+        authenticatorAttachment: z.enum(['cross-platform', 'platform']).optional(),
+        clientExtensionResults: z.unknown()
+    })
+});
+
+/**
+ * Passkey added successfully
+ */
+export const zPostAccountPasskeysResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey added successfully'),
+    data: z.object({
+        id: z.string(),
+        name: z.string(),
+        transports: z.union([
+            z.union([
+                z.string(),
+                z.number(),
+                z.boolean()
+            ]),
+            z.record(z.string(), z.unknown()),
+            z.array(z.unknown())
+        ]).nullable(),
+        device_type: z.enum(['singleDevice', 'multiDevice']),
+        backed_up: z.boolean(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+    })
+});
+
+export const zPostAccountPasskeysOptionsBody = z.object({
+    current_password: z.string().min(1)
+});
+
+/**
+ * Passkey registration options created
+ */
+export const zPostAccountPasskeysOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey registration options created'),
+    data: z.object({
+        rp: z.object({
+            id: z.string().optional(),
+            name: z.string()
+        }),
+        user: z.object({
+            id: z.string(),
+            name: z.string(),
+            displayName: z.string()
+        }),
+        challenge: z.string(),
+        pubKeyCredParams: z.array(z.object({
+            alg: z.number(),
+            type: z.literal('public-key')
+        })),
+        timeout: z.number().optional(),
+        excludeCredentials: z.array(z.object({
+            id: z.string(),
+            type: z.literal('public-key'),
+            transports: z.array(z.string()).optional()
+        })).optional(),
+        authenticatorSelection: z.object({
+            authenticatorAttachment: z.enum(['cross-platform', 'platform']).optional(),
+            requireResidentKey: z.boolean().optional(),
+            residentKey: z.enum([
+                'discouraged',
+                'preferred',
+                'required'
+            ]).optional(),
+            userVerification: z.enum([
+                'discouraged',
+                'preferred',
+                'required'
+            ]).optional()
+        }).optional(),
+        hints: z.array(z.string()).optional(),
+        attestation: z.enum([
+            'direct',
+            'enterprise',
+            'indirect',
+            'none'
+        ]).optional(),
+        extensions: z.record(z.string(), z.unknown()).optional()
+    })
+});
+
+export const zDeleteAccountPasskeysByPasskeyIdPath = z.object({
+    passkeyID: z.string().min(1).max(1024)
+});
+
+/**
+ * Passkey deleted successfully
+ */
+export const zDeleteAccountPasskeysByPasskeyIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey deleted successfully'),
+    data: z.null()
+});
+
+export const zPutAccountPasskeysByPasskeyIdBody = z.object({
+    name: z.string().min(1).max(100)
+});
+
+export const zPutAccountPasskeysByPasskeyIdPath = z.object({
+    passkeyID: z.string().min(1).max(1024)
+});
+
+/**
+ * Passkey renamed successfully
+ */
+export const zPutAccountPasskeysByPasskeyIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey renamed successfully'),
+    data: z.null()
+});
+
+/**
  * Preferences retrieved successfully
  */
 export const zGetAccountPreferencesResponse = z.object({
@@ -217,7 +435,7 @@ export const zGetAccountPreferencesResponse = z.object({
     message: z.literal('Preferences retrieved successfully'),
     data: z.object({
         onboarding: z.object({
-            completed: z.boolean().optional().default(false)
+            completed: z.boolean().default(false)
         })
     })
 });
@@ -230,7 +448,7 @@ export const zGetAccountPreferencesOnboardingResponse = z.object({
     code: z.literal(200),
     message: z.literal('Onboarding state retrieved successfully'),
     data: z.object({
-        completed: z.boolean().optional().default(false)
+        completed: z.boolean().default(false)
     })
 });
 

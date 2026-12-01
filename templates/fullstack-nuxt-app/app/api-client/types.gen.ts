@@ -220,6 +220,126 @@ export type PostAuthResetPasswordRequestResponses = {
 
 export type PostAuthResetPasswordRequestResponse = PostAuthResetPasswordRequestResponses[keyof PostAuthResetPasswordRequestResponses];
 
+export type PostAuthLoginPasskeyOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/login/passkey/options';
+};
+
+export type PostAuthLoginPasskeyOptionsErrors = {
+    /**
+     * You are already authenticated
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated';
+    };
+};
+
+export type PostAuthLoginPasskeyOptionsError = PostAuthLoginPasskeyOptionsErrors[keyof PostAuthLoginPasskeyOptionsErrors];
+
+export type PostAuthLoginPasskeyOptionsResponses = {
+    /**
+     * Passkey login options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey login options created';
+        data: {
+            challenge: string;
+            timeout?: number;
+            rpId?: string;
+            allowCredentials?: Array<{
+                id: string;
+                type: 'public-key';
+                transports?: Array<string>;
+                [key: string]: unknown;
+            }>;
+            userVerification?: 'discouraged' | 'preferred' | 'required';
+            hints?: Array<string>;
+            extensions?: {
+                [key: string]: unknown;
+            };
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAuthLoginPasskeyOptionsResponse = PostAuthLoginPasskeyOptionsResponses[keyof PostAuthLoginPasskeyOptionsResponses];
+
+export type PostAuthLoginPasskeyData = {
+    body: {
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                authenticatorData: string;
+                signature: string;
+                userHandle?: string;
+            };
+            authenticatorAttachment?: 'cross-platform' | 'platform';
+            clientExtensionResults: unknown;
+        };
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/login/passkey';
+};
+
+export type PostAuthLoginPasskeyErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Unauthorized: Invalid passkey
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: Invalid passkey';
+    };
+    /**
+     * You are already authenticated
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated';
+    };
+};
+
+export type PostAuthLoginPasskeyError = PostAuthLoginPasskeyErrors[keyof PostAuthLoginPasskeyErrors];
+
+export type PostAuthLoginPasskeyResponses = {
+    /**
+     * Login successful
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Login successful';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            token: string;
+        };
+    };
+};
+
+export type PostAuthLoginPasskeyResponse = PostAuthLoginPasskeyResponses[keyof PostAuthLoginPasskeyResponses];
+
 export type DeleteAccountData = {
     body?: never;
     path?: never;
@@ -571,6 +691,272 @@ export type GetAccountApikeysByApiKeyIdResponses = {
 
 export type GetAccountApikeysByApiKeyIdResponse = GetAccountApikeysByApiKeyIdResponses[keyof GetAccountApikeysByApiKeyIdResponses];
 
+export type GetAccountPasskeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/passkeys';
+};
+
+export type GetAccountPasskeysResponses = {
+    /**
+     * Passkeys retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkeys retrieved successfully';
+        data: Array<{
+            id: string;
+            name: string;
+            transports: string | number | boolean | null | {
+                [key: string]: unknown;
+            } | Array<unknown> | null;
+            device_type: 'singleDevice' | 'multiDevice';
+            backed_up: boolean;
+            created_at: number;
+            last_used_at: number | null;
+        }>;
+    };
+};
+
+export type GetAccountPasskeysResponse = GetAccountPasskeysResponses[keyof GetAccountPasskeysResponses];
+
+export type PostAccountPasskeysData = {
+    body: {
+        name: string;
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                attestationObject: string;
+                authenticatorData?: string;
+                transports?: Array<string>;
+                publicKeyAlgorithm?: number;
+                publicKey?: string;
+            };
+            authenticatorAttachment?: 'cross-platform' | 'platform';
+            clientExtensionResults: unknown;
+        };
+    };
+    path?: never;
+    query?: never;
+    url: '/account/passkeys';
+};
+
+export type PostAccountPasskeysErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * This passkey is already registered
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'This passkey is already registered';
+    };
+};
+
+export type PostAccountPasskeysError = PostAccountPasskeysErrors[keyof PostAccountPasskeysErrors];
+
+export type PostAccountPasskeysResponses = {
+    /**
+     * Passkey added successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey added successfully';
+        data: {
+            id: string;
+            name: string;
+            transports: string | number | boolean | null | {
+                [key: string]: unknown;
+            } | Array<unknown> | null;
+            device_type: 'singleDevice' | 'multiDevice';
+            backed_up: boolean;
+            created_at: number;
+            last_used_at: number | null;
+        };
+    };
+};
+
+export type PostAccountPasskeysResponse = PostAccountPasskeysResponses[keyof PostAccountPasskeysResponses];
+
+export type PostAccountPasskeysOptionsData = {
+    body: {
+        /**
+         * Current password — required to add a sign-in method
+         */
+        current_password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/passkeys/options';
+};
+
+export type PostAccountPasskeysOptionsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+};
+
+export type PostAccountPasskeysOptionsError = PostAccountPasskeysOptionsErrors[keyof PostAccountPasskeysOptionsErrors];
+
+export type PostAccountPasskeysOptionsResponses = {
+    /**
+     * Passkey registration options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey registration options created';
+        data: {
+            rp: {
+                id?: string;
+                name: string;
+                [key: string]: unknown;
+            };
+            user: {
+                id: string;
+                name: string;
+                displayName: string;
+                [key: string]: unknown;
+            };
+            challenge: string;
+            pubKeyCredParams: Array<{
+                alg: number;
+                type: 'public-key';
+            }>;
+            timeout?: number;
+            excludeCredentials?: Array<{
+                id: string;
+                type: 'public-key';
+                transports?: Array<string>;
+                [key: string]: unknown;
+            }>;
+            authenticatorSelection?: {
+                authenticatorAttachment?: 'cross-platform' | 'platform';
+                requireResidentKey?: boolean;
+                residentKey?: 'discouraged' | 'preferred' | 'required';
+                userVerification?: 'discouraged' | 'preferred' | 'required';
+                [key: string]: unknown;
+            };
+            hints?: Array<string>;
+            attestation?: 'direct' | 'enterprise' | 'indirect' | 'none';
+            extensions?: {
+                [key: string]: unknown;
+            };
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAccountPasskeysOptionsResponse = PostAccountPasskeysOptionsResponses[keyof PostAccountPasskeysOptionsResponses];
+
+export type DeleteAccountPasskeysByPasskeyIdData = {
+    body?: never;
+    path: {
+        passkeyID: string;
+    };
+    query?: never;
+    url: '/account/passkeys/{passkeyID}';
+};
+
+export type DeleteAccountPasskeysByPasskeyIdErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Passkey not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Passkey not found';
+    };
+};
+
+export type DeleteAccountPasskeysByPasskeyIdError = DeleteAccountPasskeysByPasskeyIdErrors[keyof DeleteAccountPasskeysByPasskeyIdErrors];
+
+export type DeleteAccountPasskeysByPasskeyIdResponses = {
+    /**
+     * Passkey deleted successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey deleted successfully';
+        data: null;
+    };
+};
+
+export type DeleteAccountPasskeysByPasskeyIdResponse = DeleteAccountPasskeysByPasskeyIdResponses[keyof DeleteAccountPasskeysByPasskeyIdResponses];
+
+export type PutAccountPasskeysByPasskeyIdData = {
+    body: {
+        name: string;
+    };
+    path: {
+        passkeyID: string;
+    };
+    query?: never;
+    url: '/account/passkeys/{passkeyID}';
+};
+
+export type PutAccountPasskeysByPasskeyIdErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Passkey not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Passkey not found';
+    };
+};
+
+export type PutAccountPasskeysByPasskeyIdError = PutAccountPasskeysByPasskeyIdErrors[keyof PutAccountPasskeysByPasskeyIdErrors];
+
+export type PutAccountPasskeysByPasskeyIdResponses = {
+    /**
+     * Passkey renamed successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey renamed successfully';
+        data: null;
+    };
+};
+
+export type PutAccountPasskeysByPasskeyIdResponse = PutAccountPasskeysByPasskeyIdResponses[keyof PutAccountPasskeysByPasskeyIdResponses];
+
 export type GetAccountPreferencesData = {
     body?: never;
     path?: never;
@@ -588,7 +974,7 @@ export type GetAccountPreferencesResponses = {
         message: 'Preferences retrieved successfully';
         data: {
             onboarding: {
-                completed?: boolean;
+                completed: boolean;
             };
         };
     };
@@ -612,7 +998,7 @@ export type GetAccountPreferencesOnboardingResponses = {
         code: 200;
         message: 'Onboarding state retrieved successfully';
         data: {
-            completed?: boolean;
+            completed: boolean;
         };
     };
 };
@@ -620,7 +1006,7 @@ export type GetAccountPreferencesOnboardingResponses = {
 export type GetAccountPreferencesOnboardingResponse = GetAccountPreferencesOnboardingResponses[keyof GetAccountPreferencesOnboardingResponses];
 
 export type PutAccountPreferencesOnboardingData = {
-    body: {
+    body?: {
         completed?: boolean;
     };
     path?: never;
@@ -863,7 +1249,7 @@ export type GetAdminUsersByUserIdResponses = {
 export type GetAdminUsersByUserIdResponse = GetAdminUsersByUserIdResponses[keyof GetAdminUsersByUserIdResponses];
 
 export type PutAdminUsersByUserIdData = {
-    body: {
+    body?: {
         username?: string;
         display_name?: string;
         email?: string;

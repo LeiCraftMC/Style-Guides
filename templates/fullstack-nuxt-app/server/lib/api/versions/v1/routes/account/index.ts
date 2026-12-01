@@ -6,6 +6,7 @@ import { type DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
+import { PasskeyHandler } from "../../../../utils/passkeyHandler";
 import { UserPreferencesHandler } from "../../../../utils/preferences";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
@@ -232,6 +233,9 @@ router.delete(
 					.where(eq(DB.Tables.passwordResets.user_id, authContext.user_id))
 					.run();
 
+				// delete passkeys
+				await PasskeyHandler.deleteAllPasskeysForUser(authContext.user_id, tx);
+
 				// delete stored preferences
 				await UserPreferencesHandler.deleteAllForUser(authContext.user_id, tx);
 
@@ -248,4 +252,5 @@ router.delete(
 );
 
 router.route("/", (await import("./apikeys")).router);
+router.route("/", (await import("./passkeys")).router);
 router.route("/", (await import("./preferences")).router);
