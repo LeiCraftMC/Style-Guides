@@ -14,6 +14,7 @@ import { ConfigHandler } from "../src/utils/config";
 import { AppConstants } from "../src/utils/constants";
 import { makeAPIRequest } from "./helpers/api";
 import { type SeededSession, type SeededUser, seedSession, seedUser } from "./helpers/seed";
+import { SoftwareAuthenticator } from "./helpers/webauthn";
 
 let testUser: SeededUser;
 let testAdmin: SeededUser;
@@ -1259,6 +1260,243 @@ describe("Token verification cache", async () => {
 		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 200);
 		await makeAPIRequest("/v1/auth/logout", { method: "POST", authToken: session.token }, 200);
 		await makeAPIRequest("/v1/auth/session", { authToken: session.token }, 401);
+	});
+});
+
+describe("Passkeys", async () => {
+	// The relying party is APP_URL: its hostname is the RP ID, its origin the expected origin.
+	const rp = { id: "", origin: "" };
+
+	let owner: SeededUser;
+	let ownerToken: string;
+	let otherToken: string;
+	let authenticator: SoftwareAuthenticator;
+
+	beforeAll(async () => {
+		const appURL = new URL(ConfigHandler.getConfig()?.APP_URL ?? "");
+		rp.id = appURL.hostname;
+		rp.origin = appURL.origin;
+
+		owner = await seedUser("user");
+		ownerToken = await seedSession(owner.id).then((s) => s.token);
+		const other = await seedUser("user");
+		otherToken = await seedSession(other.id).then((s) => s.token);
+		authenticator = new SoftwareAuthenticator(rp.id, rp.origin);
+	});
+
+	async function registrationOptions(token = ownerToken, password = owner.password) {
+		return await makeAPIRequest(
+			"/v1/account/passkeys/options",
+			{ method: "POST", authToken: token, body: { current_password: password } },
+			200,
+		);
+	}
+
+	async function loginOptions() {
+		return await makeAPIRequest("/v1/auth/login/passkey/options", { method: "POST" }, 200);
+	}
+
+	test("GET /account/passkeys starts empty and needs a session", async () => {
+		expect(await makeAPIRequest("/v1/account/passkeys", { authToken: ownerToken }, 200)).toEqual([]);
+		await makeAPIRequest("/v1/account/passkeys", {}, 401);
+	});
+
+	test("POST /account/passkeys/options needs the current password (400, not 401)", async () => {
+		await makeAPIRequest(
+			"/v1/account/passkeys/options",
+			{ method: "POST", authToken: ownerToken, body: { current_password: "wrong" } },
+			400,
+		);
+	});
+
+	test("registration options name this relying party and require a discoverable passkey", async () => {
+		const options = await registrationOptions();
+
+		expect(options.rp.id).toBe(rp.id);
+		expect(options.user.name).toBe(owner.username);
+		expect(options.authenticatorSelection.residentKey).toBe("required");
+		expect(options.authenticatorSelection.userVerification).toBe("required");
+	});
+
+	test("POST /account/passkeys registers a passkey without exposing its key", async () => {
+		const options = await registrationOptions();
+
+		const created = await makeAPIRequest(
+			"/v1/account/passkeys",
+			{
+				method: "POST",
+				authToken: ownerToken,
+				body: { name: "Test key", response: authenticator.createCredential(options) },
+			},
+			200,
+		);
+
+		expect(created.id).toBe(authenticator.id);
+		expect(created.name).toBe("Test key");
+		expect(created.public_key).toBeUndefined();
+		expect(created.counter).toBeUndefined();
+
+		const list = await makeAPIRequest("/v1/account/passkeys", { authToken: ownerToken }, 200);
+		expect(list.map((p: any) => p.id)).toEqual([authenticator.id]);
+	});
+
+	test("the same authenticator cannot be registered twice; excluded in new options", async () => {
+		const options = await registrationOptions();
+		expect(options.excludeCredentials.map((c: any) => c.id)).toContain(authenticator.id);
+
+		await makeAPIRequest(
+			"/v1/account/passkeys",
+			{
+				method: "POST",
+				authToken: ownerToken,
+				body: { name: "Again", response: authenticator.createCredential(options) },
+			},
+			409,
+		);
+	});
+
+	test("a registration challenge is single-use and bound to the user who asked for it", async () => {
+		const options = await registrationOptions();
+		const second = new SoftwareAuthenticator(rp.id, rp.origin);
+		const response = second.createCredential(options);
+
+		// another user cannot redeem it…
+		await makeAPIRequest(
+			"/v1/account/passkeys",
+			{ method: "POST", authToken: otherToken, body: { name: "Stolen", response } },
+			400,
+		);
+		// …and the attempt consumed it
+		await makeAPIRequest(
+			"/v1/account/passkeys",
+			{ method: "POST", authToken: ownerToken, body: { name: "Late", response } },
+			400,
+		);
+	});
+
+	test("a credential for another origin is rejected", async () => {
+		const options = await registrationOptions();
+		const phishing = new SoftwareAuthenticator(rp.id, "https://evil.example");
+
+		await makeAPIRequest(
+			"/v1/account/passkeys",
+			{
+				method: "POST",
+				authToken: ownerToken,
+				body: { name: "Phish", response: phishing.createCredential(options) },
+			},
+			400,
+		);
+	});
+
+	test("POST /auth/login/passkey signs in and returns a working session", async () => {
+		const options = await loginOptions();
+		expect(options.rpId).toBe(rp.id);
+		expect(options.userVerification).toBe("required");
+
+		const session = await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: authenticator.getAssertion(options) } },
+			200,
+		);
+
+		expect(session.token.startsWith(`${AppConstants.APP_KEYS_PREFIX}_sess_`)).toBe(true);
+		expect(session.user_id).toBe(owner.id);
+
+		const account = await makeAPIRequest("/v1/account", { authToken: session.token }, 200);
+		expect(account.id).toBe(owner.id);
+
+		const stored = DB.instance()
+			.select()
+			.from(DB.Tables.passkeys)
+			.where(eq(DB.Tables.passkeys.id, authenticator.id))
+			.get();
+		expect(stored?.counter).toBe(authenticator.signCount);
+		expect(stored?.last_used_at).toBeNumber();
+	});
+
+	test("a signed login response cannot be replayed", async () => {
+		const options = await loginOptions();
+		const assertion = authenticator.getAssertion(options);
+
+		await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: assertion } },
+			200,
+		);
+		await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: assertion } },
+			401,
+		);
+	});
+
+	test("an unknown passkey or a wrong signature gets 401", async () => {
+		const stranger = new SoftwareAuthenticator(rp.id, rp.origin);
+		await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: stranger.getAssertion(await loginOptions()) } },
+			401,
+		);
+
+		const forged = authenticator.getAssertion(await loginOptions());
+		forged.response.signature = stranger.getAssertion(await loginOptions()).response.signature;
+		await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: forged } },
+			401,
+		);
+	});
+
+	test("passkey login is for signed-out callers; a stale token is ignored", async () => {
+		await makeAPIRequest(
+			"/v1/auth/login/passkey/options",
+			{ method: "POST", authToken: ownerToken },
+			403,
+		);
+
+		// an invalid token on the public login paths is treated as signed out
+		await makeAPIRequest(
+			"/v1/auth/login/passkey/options",
+			{ method: "POST", authToken: "appprefix_sess_invalid:invalid" },
+			200,
+		);
+	});
+
+	test("PUT /account/passkeys/:id renames; other users get 404", async () => {
+		await makeAPIRequest(
+			`/v1/account/passkeys/${authenticator.id}`,
+			{ method: "PUT", authToken: ownerToken, body: { name: "Renamed" } },
+			200,
+		);
+		await makeAPIRequest(
+			`/v1/account/passkeys/${authenticator.id}`,
+			{ method: "PUT", authToken: otherToken, body: { name: "Mine now" } },
+			404,
+		);
+
+		const list = await makeAPIRequest("/v1/account/passkeys", { authToken: ownerToken }, 200);
+		expect(list[0].name).toBe("Renamed");
+	});
+
+	test("DELETE /account/passkeys/:id removes it, and it can no longer sign in", async () => {
+		await makeAPIRequest(
+			`/v1/account/passkeys/${authenticator.id}`,
+			{ method: "DELETE", authToken: otherToken },
+			404,
+		);
+		await makeAPIRequest(
+			`/v1/account/passkeys/${authenticator.id}`,
+			{ method: "DELETE", authToken: ownerToken },
+			200,
+		);
+
+		const options = await loginOptions();
+		await makeAPIRequest(
+			"/v1/auth/login/passkey",
+			{ method: "POST", body: { response: authenticator.getAssertion(options) } },
+			401,
+		);
 	});
 });
 

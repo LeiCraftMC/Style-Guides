@@ -159,6 +159,7 @@ The template's tables:
 | `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`. |
 | `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`. |
 | `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable. |
+| `passkeys` | `passkeys` | WebAuthn credentials: `id` (credential id, base64url), `user_id` (cascade), `name`, `public_key` (COSE, base64url), `counter`, `transports` (JSON), `device_type`, `backed_up`, `last_used_at`. See [10 — Passkeys](10-auth.md#passkeys). |
 | `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |
 | `scheduled_tasks` (+ `scheduled_tasks_paused_state`) | `scheduled_tasks`, `scheduled_tasks_paused_state` | `TaskScheduler` persistence. |
@@ -558,7 +559,7 @@ See [12 — Testing](12-testing.md).
 - [ ] `DB` is a static class with `init(path, autoMigrate, configBaseDir, migrationsFolder)` /
   `instance()` / `close()`; `tx` parameters typed `DrizzleDB`.
 - [ ] Tables exported under `DB.Tables`; row types under `DB.Models`; raw consts `@deprecated`.
-- [ ] Standard tables: `users`, `sessions`, `api_keys`, `password_resets`, `user_preferences`,
+- [ ] Standard tables: `users`, `sessions`, `api_keys`, `passkeys`, `password_resets`, `user_preferences`,
   `metadata` (+ `scheduled_tasks*` when using `TaskScheduler`).
 - [ ] Roles via `UserAccountSettings.Roles` (`["admin", "user"]`) / `Role`, not a boolean `is_admin`.
 - [ ] Column helpers `SQLUtils.getCreatedAtColumn()` / `primaryKeyIntAutoIncrement()`; timestamps in

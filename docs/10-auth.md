@@ -30,6 +30,9 @@ The full token is `<prefix><id>:<base>`:
 - `base` — 32 random bytes as hex; stored only as `hashed_token = Bun.password.hash(base)` (Bun's
   default, argon2id). The full token is returned to the client **once**, at creation.
 
+A second way to sign in, [passkeys](#passkeys), ends in the same session token; nothing else in
+this model changes.
+
 The OpenAPI `securitySchemes.bearerAuth` is `type: "http", scheme: "bearer"` (plus a description) —
 **no `bearerFormat: "JWT"`**; see [04 — OpenAPI setup](04-backend-hono.md#openapi-setup).
 
@@ -178,7 +181,8 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 ```
 
 - No header → `unauthenticated`, continue. A bad header or token → 401, except on the public auth
-  paths (prefix match, so `/v1/auth/reset-password/request` is included).
+  paths (prefix match, so `/v1/auth/reset-password/request` and the passkey login under
+  `/v1/auth/login/passkey` are included). New sign-in endpoints go under one of these prefixes.
 - `/v1/auth/signup` is pre-listed for when a project adds registration; the template has no signup
   route.
 
@@ -186,10 +190,10 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 
 | Where | Rule | Failure |
 | --- | --- | --- |
-| `account` router (`router.use("*", …)`) — includes `apikeys/` and `preferences/` | `type === "session"` | 401 `"Your Auth Context is not a session"` |
+| `account` router (`router.use("*", …)`) — includes `apikeys/`, `passkeys/` and `preferences/` | `type === "session"` | 401 `"Your Auth Context is not a session"` |
 | `admin` router guard | authenticated **and** `user_role === "admin"` (sessions or API keys) | 401 `"Authentication required"` / 403 `"This endpoint is restricted to administrators"` |
 | `GET /auth/session`, `POST /auth/logout` | `type === "session"` (in the handler) | 401 |
-| `POST /auth/login` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
+| `POST /auth/login`, `POST /auth/login/passkey`, `POST /auth/login/passkey/options` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
 | `POST /auth/reset-password`, `POST /auth/reset-password/request` | `type === "unauthenticated"` | 401 `"You are already authenticated"` |
 
 There are no `requireSession` / `requireAdmin` helpers — write a guard on the router (see
@@ -352,11 +356,112 @@ Account endpoints (all session-only):
 | `GET /v1/account` | Profile without `password_hash`. |
 | `PUT /v1/account` | Partial profile update (`username`, `display_name`, `email`); requires `current_password`; 409 on a taken username/email. `role` is not part of the body — only admins change roles. |
 | `PUT /v1/account/password` | `{ current_password, new_password }`; invalidates **all sessions** of the user (API keys survive). |
-| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last admin. |
+| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, passkeys, preferences, then the user. 409 for the last admin. |
 
 A wrong `current_password` answers **400** `"Current password is incorrect"`, never 401: `useAPI`
 treats every 401 as an expired session, clears the token and redirects to the login page, so a typo
 would sign the user out.
+
+## Passkeys
+
+Passkeys (WebAuthn) are an optional second way to sign in: no password and no username, a
+fingerprint, face or device PIN instead. The backend uses
+[`@simplewebauthn/server`](https://simplewebauthn.dev), the frontend `@simplewebauthn/browser`;
+the templates never parse CBOR or verify signatures themselves. A passkey login ends in a normal
+session (`SessionHandler.createSession`), so everything after it (cookie, `useAPI`, guards,
+logout) is unchanged.
+
+Code: [`api/utils/passkeyHandler.ts`](../templates/backend-service/src/api/utils/passkeyHandler.ts)
+(`PasskeyHandler`, `PasskeyChallengeStore`), the routes in
+[`routes/auth/passkey/`](../templates/backend-service/src/api/versions/v1/routes/auth/passkey/index.ts)
+and [`routes/account/passkeys/`](../templates/backend-service/src/api/versions/v1/routes/account/passkeys/index.ts),
+the Zod mirrors of the WebAuthn JSON in
+[`shared-models/webauthn.ts`](../templates/backend-service/src/api/utils/shared-models/webauthn.ts),
+and the `passkeys` table ([08](08-database.md#schema-conventions)).
+
+**Relying party.** Derived from `APP_URL`: its hostname is the RP ID, its origin the only accepted
+origin (`PasskeyHandler.getRelyingParty()`). The RP ID is part of every passkey, so changing the
+app's domain makes existing passkeys unusable (users fall back to their password and register new
+ones). `http://localhost` works for development; any other host needs HTTPS.
+
+| Endpoint | Auth | Body → `data` |
+| --- | --- | --- |
+| `POST /v1/auth/login/passkey/options` | signed out | — → options for `navigator.credentials.get()` (`challenge`, `rpId`, `userVerification: "required"`, no `allowCredentials`) |
+| `POST /v1/auth/login/passkey` | signed out | `{ response }` (the browser's `AuthenticationResponseJSON`) → same as `POST /auth/login`: `{ token, user_id, user_role, created_at, expires_at }`; 401 `"Invalid passkey"` |
+| `GET /v1/account/passkeys` | session | `[{ id, name, transports, device_type, backed_up, created_at, last_used_at }]`, never `public_key` / `counter` |
+| `POST /v1/account/passkeys/options` | session | `{ current_password }` → options for `navigator.credentials.create()`; 400 `"Current password is incorrect"` |
+| `POST /v1/account/passkeys` | session | `{ name (1–100), response }` (`RegistrationResponseJSON`) → the stored passkey; 400 if it can't be verified, 409 if already registered |
+| `PUT /v1/account/passkeys/:passkeyID` | session | `{ name }`, rename; 404 for someone else's |
+| `DELETE /v1/account/passkeys/:passkeyID` | session | delete; 404 for someone else's |
+
+Rules the implementation follows; keep them when adapting it:
+
+- **Challenges are one-time and short-lived.** `PasskeyChallengeStore` keeps each challenge in
+  process memory for 5 minutes, keyed by the challenge itself: the browser signs it into
+  `clientDataJSON`, so the client never sends a separate id. `consume()` deletes on first use, so a
+  captured response cannot be replayed, and checks the kind (registration or login) and, for
+  registration, the user who asked for it. Pending challenges are capped at 10 000 (oldest
+  evicted), because login options are unauthenticated; an `unref`'d interval purges expired ones.
+  Like the login rate limiter, multi-instance deployments need a shared store.
+- **Adding a passkey needs the current password.** A stolen session cookie must not be enough to
+  plant a lasting sign-in method. Wrong password → **400**, never 401 (see
+  [Route-level security](#route-level-security)).
+- **User verification is required** (`userVerification: "required"` and
+  `requireUserVerification: true`) for both registration and login: the passkey replaces password
+  *and* second factor, so a touch alone is not enough.
+- **Discoverable credentials** (`residentKey: "required"`). The login page offers "Sign in with a
+  passkey" without asking for a username, and the login options don't list any credentials, so
+  they reveal nothing about accounts.
+- **`attestationType: "none"`.** The templates accept any authenticator; a project that must
+  restrict models (e.g. hardware keys only) switches to `"direct"` and checks the AAGUID.
+- **The signature counter is stored and checked**: the library rejects a counter that went
+  backwards (a cloned authenticator). Synced passkeys report `0`, which is normal. `last_used_at`
+  and `backed_up` are updated on every login.
+- **No duplicates.** Registration options exclude the user's existing passkeys
+  (`excludeCredentials`), and a credential id that already exists is a 409.
+- **Lifecycle.** Deleting a passkey leaves the sessions it created alone, like a password change
+  leaves API keys. A password reset keeps passkeys; they are separate credentials. Deleting the
+  account (self or by an admin) deletes them in the same transaction; the `user_id` FK cascades
+  as well.
+- Passkey logins are not rate limited: there is nothing to guess, and every attempt needs a fresh
+  one-time challenge.
+
+**Frontend.** The login page passes a "Sign in with a passkey" button to `UAuthForm`'s `providers`,
+shown only when `window.PublicKeyCredential` exists (checked in `onMounted`, since SSR can't). The
+security page has a "Passkeys" card: list, add (name + current password), rename, delete. Both import
+`@simplewebauthn/browser` **dynamically** when it is needed, so visitors who never use a passkey
+don't download it:
+
+```ts
+const options = await useAPI((api) => api.postAuthLoginPasskeyOptions({}), true);
+if (!options.success) throw new Error(options.message);
+
+const { startAuthentication } = await import("@simplewebauthn/browser");
+let response: Awaited<ReturnType<typeof startAuthentication>>;
+try {
+	response = await startAuthentication({
+		optionsJSON: options.data as Parameters<typeof startAuthentication>[0]["optionsJSON"],
+	});
+} catch (error) {
+	if ((error as Error).name === "NotAllowedError") return; // the user closed the dialog
+	throw error;
+}
+
+const result = await useAPI((api) => api.postAuthLoginPasskey({ body: { response } }), true);
+if (result.success) await startSession(result.data.token, false); // same path as a password login
+```
+
+A passkey login sets a browser-session cookie; "remember me" belongs to the password form. The
+request schemas list exactly the fields the library reads (unknown ones are stripped) and type
+`clientExtensionResults` as `unknown`, so the generated client accepts the
+`@simplewebauthn/browser` types without casts.
+
+**Testing.** [`tests/helpers/webauthn.ts`](../templates/backend-service/tests/helpers/webauthn.ts)
+is a small software authenticator (ES256, `"none"` attestation) that produces the same JSON as a
+browser. The `Passkeys` tests use it to run registration and login end to end, plus the failure
+cases: wrong password, wrong origin, a challenge redeemed by another user, a replayed response, an
+unknown passkey, a forged signature, renaming or deleting someone else's passkey. The RP comes from
+`APP_URL`, so the same tests run in both backend shapes.
 
 ## API keys
 
@@ -453,9 +558,14 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		return;
 	}
 
-	updateAPIClient(result.data.token);
-	useAppCookies().sessionToken.set(result.data.token, {
-		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
+	await startSession(result.data.token, payload.data.remember === true);
+}
+
+/** Store the new session token, reset per-user state and leave the login page. */
+async function startSession(token: string, remember: boolean) {
+	updateAPIClient(token);
+	useAppCookies().sessionToken.set(token, {
+		maxAge: remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
 	// Fresh per-user state for the new session; independent, so in parallel.
@@ -467,6 +577,8 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 
 - `useAPI(..., true)` disables the auth redirect, so a wrong password shows a toast instead of
   bouncing to the login page.
+- `startSession` is shared with the [passkey login](#passkeys), so both ways to sign in end the
+  same way.
 - Without "remember me" the cookie is a browser-session cookie; with it, 30 days. The server session
   always expires after 7 days — the 401 handling below cleans up the stale cookie.
 
@@ -576,6 +688,9 @@ const REQUIRE_ONBOARDING = true;
 - [ ] Role changes update the cached `user_role` (`changeUserRoleInAuthContexts`).
 - [ ] The last admin cannot be demoted or deleted (`AuthUtils.isLastAdmin`, 409).
 - [ ] API keys: no scopes, token returned once, managed from a session.
+- [ ] Passkeys (if kept): RP from `APP_URL`; one-time 5-minute challenges; current password to add
+  one; user verification required; discoverable; counter stored; deleted with the account; login
+  ends in a normal session; `@simplewebauthn/browser` imported on demand.
 - [ ] Password reset: enumeration-safe, rate-limited, 64 random bytes, SHA3-256 hash, 1-hour
   expiry, consuming it invalidates sessions **and** API keys; email only when SMTP is configured.
 - [ ] `APIRouteSpec.authenticated` / `unauthenticated` used consistently.

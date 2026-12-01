@@ -72,6 +72,28 @@ export const apiKeys = sqliteTable("api_keys", {
 });
 
 /**
+ * @deprecated Use DB.Tables.passkeys to access this table.
+ */
+export const passkeys = sqliteTable("passkeys", {
+	// WebAuthn credential ID (base64url), as the authenticator reports it on every login.
+	id: text().primaryKey(),
+	user_id: integer()
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
+	// User-chosen label, e.g. "MacBook Touch ID".
+	name: text().notNull(),
+	// COSE public key, base64url.
+	public_key: text().notNull(),
+	// Signature counter; 0 for authenticators that don't count (most synced passkeys).
+	counter: integer().notNull().default(0),
+	transports: text({ mode: "json" }).$type<string[]>(),
+	device_type: text({ enum: ["singleDevice", "multiDevice"] }).notNull(),
+	backed_up: integer({ mode: "boolean" }).notNull(),
+	created_at: SQLUtils.getCreatedAtColumn(),
+	last_used_at: integer(),
+});
+
+/**
  * @deprecated Use DB.Tables.userPreferences to access this table.
  */
 export const userPreferences = sqliteTable(

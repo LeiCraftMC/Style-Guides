@@ -40,7 +40,7 @@ my-service/
 │   │       ├── middleware/auth.ts  # `authMiddlewareV1`
 │   │       └── routes/
 │   │           ├── auth/{index,model}.ts        + reset-password/{index,model}.ts
-│   │           ├── account/{index,model}.ts     + apikeys/{index,model}.ts, preferences/{index,model}.ts
+│   │           ├── account/{index,model}.ts     + apikeys/, passkeys/, preferences/ (each {index,model}.ts)
 │   │           └── admin/index.ts               + users/{index,model}.ts
 │   ├── db/{index,schema,utils}.ts  # `DB` (DB.Tables / DB.Models) + Drizzle schema + SQLUtils
 │   ├── tasks/{index,sampleTask,utils}.ts        # `TaskScheduler` — persisted background tasks

@@ -2,6 +2,7 @@
 import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import type { Passkey } from "~/utils/types";
 
 const toast = useToast();
 
@@ -109,6 +110,167 @@ async function onDeleteAccount() {
 	});
 	await endSession("/");
 }
+
+// ── Passkeys ────────────────────────────────────────────────────────────────────────────────
+
+const { data: passkeys, refresh: refreshPasskeys } = await useAPILazyAsyncData<Passkey[]>(
+	"account-passkeys",
+	async () => {
+		const res = await useAPI((api) => api.getAccountPasskeys({}));
+		return res.success ? res.data : [];
+	},
+);
+
+// WebAuthn exists only in the browser; checked after hydration.
+const passkeysSupported = ref(false);
+onMounted(() => {
+	passkeysSupported.value = typeof window.PublicKeyCredential === "function";
+});
+
+const addPasskeySchema = z.object({
+	name: z
+		.string("Name is required")
+		.trim()
+		.min(1, "Name is required")
+		.max(100, "At most 100 characters"),
+	current_password: z.string("Current Password is required").min(1, "Current Password is required"),
+});
+type AddPasskeySchema = z.output<typeof addPasskeySchema>;
+
+const addPasskeyOpen = ref(false);
+const addPasskeyLoading = ref(false);
+const addPasskeyForm = reactive<Partial<AddPasskeySchema>>({
+	name: undefined,
+	current_password: undefined,
+});
+
+function openAddPasskey() {
+	addPasskeyForm.name = undefined;
+	addPasskeyForm.current_password = undefined;
+	addPasskeyOpen.value = true;
+}
+
+async function onAddPasskey(event: FormSubmitEvent<AddPasskeySchema>) {
+	addPasskeyLoading.value = true;
+	try {
+		const options = await useAPI((api) =>
+			api.postAccountPasskeysOptions({ body: { current_password: event.data.current_password } }),
+		);
+		if (!options.success) {
+			throw new Error(options.message);
+		}
+
+		// Loaded on demand: only users who add a passkey download it.
+		const { startRegistration } = await import("@simplewebauthn/browser");
+		let response: Awaited<ReturnType<typeof startRegistration>>;
+		try {
+			response = await startRegistration({
+				optionsJSON: options.data as Parameters<typeof startRegistration>[0]["optionsJSON"],
+			});
+		} catch (error) {
+			// The user closed the browser dialog.
+			if ((error as Error).name === "NotAllowedError") return;
+			throw error;
+		}
+
+		const result = await useAPI((api) =>
+			api.postAccountPasskeys({ body: { name: event.data.name, response } }),
+		);
+		if (!result.success) {
+			throw new Error(result.message);
+		}
+
+		toast.add({
+			title: "Passkey added",
+			description: `You can now sign in with "${result.data.name}".`,
+			icon: "i-lucide-check",
+			color: "success",
+		});
+		addPasskeyOpen.value = false;
+		await refreshPasskeys();
+	} catch (error) {
+		toast.add({
+			title: "Error",
+			description: (error as Error).message || "The passkey could not be added.",
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+	} finally {
+		addPasskeyLoading.value = false;
+	}
+}
+
+const renamePasskeySchema = z.object({
+	name: z
+		.string("Name is required")
+		.trim()
+		.min(1, "Name is required")
+		.max(100, "At most 100 characters"),
+});
+type RenamePasskeySchema = z.output<typeof renamePasskeySchema>;
+
+const renamePasskeyOpen = ref(false);
+const renamePasskeyLoading = ref(false);
+const renamePasskeyTarget = ref<Passkey | null>(null);
+const renamePasskeyForm = reactive<Partial<RenamePasskeySchema>>({ name: undefined });
+
+function openRenamePasskey(passkey: Passkey) {
+	renamePasskeyTarget.value = passkey;
+	renamePasskeyForm.name = passkey.name;
+	renamePasskeyOpen.value = true;
+}
+
+async function onRenamePasskey(event: FormSubmitEvent<RenamePasskeySchema>) {
+	const passkeyID = renamePasskeyTarget.value?.id;
+	if (!passkeyID) return;
+
+	renamePasskeyLoading.value = true;
+	const res = await useAPI((api) =>
+		api.putAccountPasskeysByPasskeyId({ path: { passkeyID }, body: { name: event.data.name } }),
+	);
+	renamePasskeyLoading.value = false;
+
+	if (!res.success) {
+		toast.add({
+			title: "Failed to rename passkey",
+			description: res.message,
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+		return;
+	}
+
+	toast.add({ title: "Passkey renamed", icon: "i-lucide-check", color: "success" });
+	renamePasskeyOpen.value = false;
+	await refreshPasskeys();
+}
+
+const deletePasskeyOpen = ref(false);
+const deletePasskeyTarget = ref<Passkey | null>(null);
+
+function openDeletePasskey(passkey: Passkey) {
+	deletePasskeyTarget.value = passkey;
+	deletePasskeyOpen.value = true;
+}
+
+async function onDeletePasskey() {
+	const passkeyID = deletePasskeyTarget.value?.id;
+	if (!passkeyID) return;
+
+	const res = await useAPI((api) => api.deleteAccountPasskeysByPasskeyId({ path: { passkeyID } }));
+	if (!res.success) {
+		toast.add({
+			title: "Failed to delete passkey",
+			description: res.message,
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+		throw new Error(res.message);
+	}
+
+	toast.add({ title: "Passkey deleted", icon: "i-lucide-check", color: "success" });
+	await refreshPasskeys();
+}
 </script>
 
 <template>
@@ -191,6 +353,59 @@ async function onDeleteAccount() {
 		</DashboardSectionCard>
 
 		<DashboardSectionCard
+			title="Passkeys"
+			description="Sign in with your fingerprint, face or device PIN instead of your password"
+			icon="i-lucide-fingerprint"
+		>
+			<div class="space-y-4">
+				<p v-if="!passkeys?.length" class="text-sm text-slate-400">
+					No passkeys yet.
+				</p>
+				<ul v-else class="divide-y divide-slate-800">
+					<li
+						v-for="passkey in passkeys"
+						:key="passkey.id"
+						class="flex items-center justify-between gap-4 py-3 first:pt-0"
+					>
+						<div class="min-w-0">
+							<p class="truncate font-medium text-white">{{ passkey.name }}</p>
+							<p class="text-sm text-slate-400">
+								Added {{ formatDate(passkey.created_at) }} · Last used
+								{{ passkey.last_used_at ? formatDate(passkey.last_used_at) : "never" }}
+								<span v-if="passkey.backed_up"> · Synced</span>
+							</p>
+						</div>
+						<div class="flex shrink-0 gap-1">
+							<UButton
+								icon="i-lucide-pencil"
+								color="neutral"
+								variant="ghost"
+								:aria-label="`Rename passkey ${passkey.name}`"
+								@click="openRenamePasskey(passkey)"
+							/>
+							<UButton
+								icon="i-lucide-trash-2"
+								color="error"
+								variant="ghost"
+								:aria-label="`Delete passkey ${passkey.name}`"
+								@click="openDeletePasskey(passkey)"
+							/>
+						</div>
+					</li>
+				</ul>
+
+				<UButton
+					v-if="passkeysSupported"
+					label="Add Passkey"
+					icon="i-lucide-plus"
+					color="primary"
+					@click="openAddPasskey"
+				/>
+				<p v-else class="text-sm text-slate-400">This browser does not support passkeys.</p>
+			</div>
+		</DashboardSectionCard>
+
+		<DashboardSectionCard
 			title="Danger Zone"
 			description="Irreversible and destructive actions"
 			icon="i-lucide-alert-triangle"
@@ -212,6 +427,42 @@ async function onDeleteAccount() {
 				/>
 			</div>
 		</DashboardSectionCard>
+
+		<DashboardModal v-model:open="addPasskeyOpen" title="Add Passkey" icon="i-lucide-fingerprint">
+			<UForm :schema="addPasskeySchema" :state="addPasskeyForm" class="space-y-4" @submit="onAddPasskey">
+				<UFormField label="Name" name="name" description="Helps you recognize it later, e.g. &quot;Laptop&quot;." required>
+					<UInput v-model="addPasskeyForm.name" placeholder="My laptop" class="w-full" />
+				</UFormField>
+				<UFormField label="Current Password" name="current_password" required>
+					<UInput v-model="addPasskeyForm.current_password" type="password" placeholder="Current password" class="w-full" />
+				</UFormField>
+
+				<div class="flex justify-end gap-2 pt-4">
+					<UButton label="Cancel" color="neutral" variant="ghost" @click="addPasskeyOpen = false" />
+					<UButton type="submit" label="Continue" color="primary" :loading="addPasskeyLoading" />
+				</div>
+			</UForm>
+		</DashboardModal>
+
+		<DashboardModal v-model:open="renamePasskeyOpen" title="Rename Passkey" icon="i-lucide-pencil">
+			<UForm :schema="renamePasskeySchema" :state="renamePasskeyForm" class="space-y-4" @submit="onRenamePasskey">
+				<UFormField label="Name" name="name" required>
+					<UInput v-model="renamePasskeyForm.name" class="w-full" />
+				</UFormField>
+
+				<div class="flex justify-end gap-2 pt-4">
+					<UButton label="Cancel" color="neutral" variant="ghost" @click="renamePasskeyOpen = false" />
+					<UButton type="submit" label="Save" color="primary" :loading="renamePasskeyLoading" />
+				</div>
+			</UForm>
+		</DashboardModal>
+
+		<DashboardDeleteModal
+			v-model:open="deletePasskeyOpen"
+			title="Delete Passkey"
+			:warning-text="`You will no longer be able to sign in with &quot;${deletePasskeyTarget?.name}&quot;.`"
+			:on-delete="onDeletePasskey"
+		/>
 
 		<DashboardDeleteModal
 			v-model:open="deleteConfirmOpen"

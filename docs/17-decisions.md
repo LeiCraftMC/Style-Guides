@@ -432,6 +432,22 @@ on demand (`await import(…)`). See
 [06 › Load performance](06-frontend-nuxt.md#load-performance) and
 [07 › Data-loading patterns](07-state-and-data.md#data-loading-patterns).
 
+## 32. Passkeys through SimpleWebAuthn, ending in a normal session
+
+**Context:** Projects asked for passwordless sign-in. WebAuthn is easy to get subtly wrong (CBOR,
+COSE keys, attestation formats, origin and RP-ID checks, counters), and every ecosystem app already
+has one session model it shouldn't have to duplicate.
+
+**Decision:** The backend and full-stack templates ship passkeys built on `@simplewebauthn/server`
+/ `@simplewebauthn/browser` instead of hand-written verification. A passkey login creates the same
+opaque session as a password login, so cookies, `useAPI`, guards and logout are untouched. The RP
+comes from `APP_URL`. Challenges are one-time, 5-minute, in-memory (keyed by the challenge, bound
+to the user for registration). Adding a passkey needs the current password; user verification is
+required; credentials are discoverable; attestation is `"none"`. Passkeys are additive: the
+password stays, and removing passkeys from a project means deleting a self-contained set of files
+(see [06 › What the templates ship](06-frontend-nuxt.md#what-the-templates-ship)). Like the login
+rate limiter, the challenge store is per process. See [10 › Passkeys](10-auth.md#passkeys).
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
