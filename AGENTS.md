@@ -67,6 +67,9 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
   `tsconfig/tsconfig.typecheck.json`; Nuxt: `nuxt typecheck` + `tsc`). `bun check` runs the Biome
   `check` script — it does not type-check.
 - Before declaring done: `bun run check:ci` clean, `bun run typecheck` passes, `bun test` passes.
+- Use the newest release of every dependency. If something only works on an old version, update the
+  package rather than coding around it. Never update blindly: read the changelog of every major
+  for breaking changes, then run all checks and a build ([`docs/02`](docs/02-tooling.md#updating-safely)).
 - If you created a new project from a template, replace `<ProjectName>`, the `APPPREFIX` /
   `appprefix` prefixes, the `<PREFIX>` cookie name and the default port.
 
