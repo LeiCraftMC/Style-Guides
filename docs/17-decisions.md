@@ -367,9 +367,10 @@ UI's code-block filename icons come from vscode-icons, not Lucide.
 
 **Decision:** Both static templates set `icon: { provider: "none", clientBundle: { scan: {
 globInclude: ["app/**/*.{vue,ts}", …] } } }`. `"none"` turns runtime fetching off; an icon that
-isn't bundled renders blank, so runtime-built names go into `clientBundle.icons`. Nuxt UI adds its
-own icons to the bundle through the `icon:clientBundleIcons` hook, so scanning
-`node_modules/@nuxt/ui/dist` is unnecessary. static-site-with-docs maps every key of Nuxt UI's
+isn't bundled renders blank, so runtime-built names go into `clientBundle.icons`. Nuxt UI's own
+icons are not reliably bundled: in Delivr the scan missed them (Delivr-Web #120), so check a built
+site for blank icons and add missing ones to `clientBundle.icons`. Server apps don't bundle for
+that reason (#31). static-site-with-docs maps every key of Nuxt UI's
 default `prose.codeIcon` map to Lucide (`app/data/code-icons.ts`) and tests that every code-block
 label in `content/` resolves to it. See [06](06-frontend-nuxt.md#static-content-sites) and
 [15](15-design-system.md#icons).

@@ -671,9 +671,12 @@ apps: Nuxt 4 + NuxtUI v4 + Tailwind v4, the same `app/` srcDir, `app.config.ts`
   `@nuxt/icon` otherwise loads icons from `api.iconify.design` on every page view, which sends each
   visitor's IP to a third party (fonts are self-hosted for the same reason), shows icons late and
   breaks them when the API is unreachable. `provider: "none"` turns runtime fetching off; the
-  `globInclude` adds `.ts` files (`app/data/`) the default scan skips. Nuxt UI adds its own icons
-  (menu, close, chevrons) to the bundle itself. An icon that isn't bundled renders blank, so a name
-  built at runtime (`` `i-lucide-${name}` ``) goes into `icon.clientBundle.icons` by hand.
+  `globInclude` adds `.ts` files (`app/data/`) the default scan skips. An icon that isn't bundled
+  renders blank, so a name built at runtime (`` `i-lucide-${name}` ``) goes into
+  `icon.clientBundle.icons` by hand. Don't count on Nuxt UI's internal icons (menu, close,
+  chevrons) being bundled automatically: in Delivr (Delivr-Web #120) the scan missed them and they
+  rendered blank. Check the generated site for blank icons, especially the ones Nuxt UI components
+  show themselves, and add any that are missing to `clientBundle.icons`.
 - **Prose:** `@tailwindcss/typography` is a dependency, enabled in `main.css`. Biome requires
   `@import`s first, so the plugin goes **after** both imports:
 
