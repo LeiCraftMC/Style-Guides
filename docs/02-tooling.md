@@ -109,7 +109,11 @@ and `tsconfig/tsconfig.typecheck.json` — copied from
 `"types": ["bun-types"]`, and includes only `../tests/**/*` (plus `../server/**/*` in the full-stack
 app). `app/**` is left to `nuxt typecheck` (vue-tsc), which provides the Nuxt auto-import
 declarations (`ref`, `computed`, `useState`, …) that plain `tsc` cannot resolve. The `typecheck`
-script runs `bunx --bun nuxt typecheck && bunx --bun tsc -p ./tsconfig/tsconfig.typecheck.json`.
+script runs `bun x --bun nuxt typecheck && bunx --bun tsc -p ./tsconfig/tsconfig.typecheck.json`.
+Keep `bun x` (not `bunx`) before `nuxt typecheck`. Since `@nuxt/cli` 4.1, `nuxt typecheck`
+generates types in a child process started with `process.execPath`. On Windows, under `bunx`,
+that path is `bunx.exe`, and the child then tries to install the script path as a package. `bun x`
+behaves the same as `bunx` but runs as `bun.exe`.
 
 Since Nuxt 4.6, `nuxt typecheck` also type-checks the `server/` code it reaches, through Nuxt's
 generated tsconfigs. Those leave `types` unset, which loads every `@types/*` package but not
@@ -230,7 +234,7 @@ reads it for `--no-version-tag` builds, so release binaries report it.
 	"preview": "bunx --bun nuxt preview",
 	"postinstall": "bunx --bun nuxt prepare",
 	"api-client:generate": "bun scripts/api-client-generate.ts",
-	"typecheck": "bunx --bun nuxt typecheck && bunx --bun tsc -p ./tsconfig/tsconfig.typecheck.json && echo 'Typecheck passed!'",
+	"typecheck": "bun x --bun nuxt typecheck && bunx --bun tsc -p ./tsconfig/tsconfig.typecheck.json && echo 'Typecheck passed!'",
 	"test": "bun test",
 	"test:ci": "bun test --coverage --reporter=junit --reporter-outfile=./junit.xml"
 }
@@ -243,6 +247,40 @@ scripts/api-client-generate.ts"` plus the backend's `db:generate` / `db:migrate`
 
 **Static sites** (ports 12530 / 12531): `dev`, `generate`, `preview`, `postinstall`, `typecheck`,
 `test` and `test:ci` as above, `"build": "nuxt build --preset static"`, and no `start` or `api-client:generate`.
+
+## Dependency versions
+
+The guide and the templates track the **newest release** of every dependency. Each template's
+`package.json` uses the current latest version as its caret floor (`"@nuxt/ui": "^4.13.1"`, not a
+range that still admits older minors), and the guide describes how those newest versions behave.
+When a package behaves differently in an older version, update the project; don't work around the
+old behaviour in the guide or the templates, and don't pin a project to an old version.
+
+The one exception is a major that a required tool can't run yet. It stays on the previous major
+until the tool catches up, with the reason recorded in
+[17 › Known future work](17-decisions.md#known-future-work-not-yet-decided). Today that is
+TypeScript 6 in the Nuxt templates, because vue-tsc doesn't support TypeScript 7.
+
+### Updating safely
+
+Using the newest release doesn't mean updating blindly. Treat a dependency update as a code change
+and give it the same care:
+
+1. **Read before you install.** Read the release notes or changelog for every major bump, and
+   every 0.x minor bump, which semver allows to break. Check that peer-dependency ranges accept
+   the new versions, and look for removed APIs, changed defaults and new runtime requirements.
+2. **Update.** Raise the ranges to `^<latest>`, run `bun install`, and set the `biome.json`
+   `$schema` URL to the installed Biome version.
+3. **Verify every affected project.** Run `check:ci`, `typecheck` and `test`, plus a build. For
+   Nuxt apps, also start `dev` once. Some breakage only shows outside the test suite, or only on
+   one OS. `@nuxt/cli` 4.1, for example, broke `nuxt typecheck` only on Windows (see
+   [Type checking](#typescript)).
+4. **Fix it in the same change.** Adapt the code to a breaking change in the update itself. If
+   that isn't possible yet, keep that one package on its current version and record why, like the
+   TypeScript exception above. Never merge an update that leaves something broken or untested.
+
+Projects get these updates from Renovate (below), and the same rules apply: a green CI run is
+necessary but not enough, so read the release notes of a major before merging its PR.
 
 ## Renovate
 
