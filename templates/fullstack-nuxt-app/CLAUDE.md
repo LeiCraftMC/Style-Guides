@@ -40,4 +40,4 @@ backend route, regenerate the client with `bun run api-client:generate`. Never h
 - In `.vue` files, Biome *warnings* about unused variables/imports are expected (template usage).
   Biome *errors* are not.
 - Per-user stores live in `app/composables/stores/` (`useUserInfoStore`, `useOnboardingStore`).
-  Clear them on logout; the login page refreshes/clears them for the new session.
+  Clear them on logout; the login page refreshes them for the new session.

@@ -14,8 +14,14 @@ export default defineNuxtConfig({
 
 	css: ["~/assets/css/main.css"],
 
+	icon: {
+		// Load icons only from this app's own endpoint (/api/_nuxt_icon), never from api.iconify.design.
+		fallbackToApi: false,
+	},
+
 	nitro: {
-		// Precompress `_nuxt/` assets at build time; Nitro serves the gzip/brotli file directly.
+		// Write .gz/.br next to each compressible public file (≥ 1 KB) at build time; Nitro serves
+		// those instead of the original.
 		compressPublicAssets: true,
 
 		rollupConfig: {
