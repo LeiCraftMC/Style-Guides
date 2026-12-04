@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { Hono } from "hono";
@@ -1230,26 +1230,24 @@ describe("Account Preferences Routes", async () => {
 });
 
 describe("Token verification cache", async () => {
-	test("a cached token still rejects a wrong secret and survives a cache clear", async () => {
-		const user = await seedUser("user");
-		const session = await seedSession(user.id);
-		const parts = AuthUtils.getTokenParts(session.token);
-		if (!parts) throw new Error("seeded token has no parts");
+	test("argon2id runs once per token; a wrong secret still pays for it and fails", async () => {
+		const base = AuthUtils.createBaseToken();
+		const hash = await AuthUtils.hashTokenBase(base);
+		const verify = spyOn(Bun.password, "verify");
+		try {
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(verify).toHaveBeenCalledTimes(1);
 
-		const row = DB.instance()
-			.select()
-			.from(DB.Tables.sessions)
-			.where(eq(DB.Tables.sessions.id, parts.id))
-			.get();
-		if (!row) throw new Error("seeded session missing");
+			expect(await AuthUtils.verifyHashedTokenBase(AuthUtils.createBaseToken(), hash)).toBe(false);
+			expect(verify).toHaveBeenCalledTimes(2);
 
-		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
-		// now memoized: a hit for the right base, still a miss for a wrong one
-		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
-		expect(await AuthUtils.verifyHashedTokenBase(`${parts.base}x`, row.hashed_token)).toBe(false);
-
-		AuthUtils.clearVerifiedTokenCache();
-		expect(await AuthUtils.verifyHashedTokenBase(parts.base, row.hashed_token)).toBe(true);
+			AuthUtils.clearVerifiedTokenCache();
+			expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+			expect(verify).toHaveBeenCalledTimes(3);
+		} finally {
+			verify.mockRestore();
+		}
 	});
 
 	test("a logged-out session is rejected even though its hash is still cached", async () => {
