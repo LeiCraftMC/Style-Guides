@@ -36,7 +36,13 @@ export default defineNuxtConfig({
 	ssr: true,
 	css: ["~/assets/css/main.css"],
 
+	icon: {
+		fallbackToApi: false,
+	},
+
 	nitro: {
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			output: {
 				banner: (function () {
@@ -86,6 +92,8 @@ The full-stack [`nuxt.config.ts`](../templates/fullstack-nuxt-app/nuxt.config.ts
 	compatibilityDate: "2026-09-01",
 
 	nitro: {
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			external: ["bun:sqlite"],
 
@@ -244,12 +252,33 @@ Use Lucide icons through NuxtUI's icon naming: `i-lucide-house`, `i-lucide-setti
 `i-lucide-trash-2`. `UButton`, `UInput`, `UNavigationMenu` items, `UBadge` and `UIcon` accept them
 via `icon` / `trailing-icon` / `name`.
 
-**Server apps (`nuxt-app`, `fullstack-nuxt-app`) load icons at runtime** from their own
-`/api/_nuxt_icon` endpoint, which is `@nuxt/icon`'s default; don't set `icon.provider: "none"`
-there. Delivr bundled its icons for speed (Delivr-Web #119) and went back to runtime loading in
-#120: the build scan misses icons Nuxt UI uses internally (the hamburger menu in the mobile PWA
-rendered blank), and keeping every such icon in a hand-written `clientBundle.icons` list is
-error-prone and tedious. Only the static sites bundle, because they have no server to load from (see
+**Server apps (`nuxt-app`, `fullstack-nuxt-app`) load icons from their own server.** They keep
+`@nuxt/icon`'s defaults and only set `icon: { fallbackToApi: false }`:
+
+- **Icons on the first page come with the HTML.** Server rendering writes the CSS of every icon on
+  the page into the HTML, from the installed `@iconify-json/lucide`, so the first render needs no
+  icon request.
+- **Nuxt UI's own icons are always bundled.** Nuxt UI adds the icons its components use (menu,
+  close, chevrons) to the client bundle itself.
+- **Any other icon loads when it first appears** (after a client-side navigation, in a menu or a
+  modal) from the app's `/api/_nuxt_icon` endpoint: one small same-origin request per batch, kept in
+  memory for the rest of the visit. Names built at runtime (`` `i-lucide-${name}` ``) work the same
+  way.
+- **`fallbackToApi: false`** keeps `api.iconify.design` out entirely. With the default (`true`),
+  browsers switch to Iconify whenever the local endpoint is slow or fails, which sends the visitor's
+  IP to a third party (see [Static content sites](#static-content-sites)), and the server fetches
+  any collection that isn't installed from Iconify.
+
+Don't set `icon.provider: "none"` in a server app (it turns the endpoint off, so icons outside the
+bundle render blank), and don't add `icon.clientBundle.scan` either: it would only save that one
+request per batch, and every visitor would download all of the app's icons up front.
+
+**Pages rendered only in the browser** (`ssr: false`, globally or through `routeRules`) are the
+exception: nothing comes with the HTML, so every icon on the first screen waits for the endpoint.
+Such apps set `icon.clientBundle.scan` with `globInclude: ["app/**/*.{vue,ts}"]` (the default scan
+skips `.ts` files such as navigation lists); runtime-built names still load from the endpoint.
+
+Static sites have no server to load from, so they bundle everything with `provider: "none"` (see
 [Static content sites](#static-content-sites)).
 
 ## Public runtime config
@@ -526,22 +555,34 @@ The login page follows `?url=` only for internal paths (`/…`, not `//…`) and
 
 The shipped defaults, and what to keep when you add to an app:
 
-- **Icons stay on runtime loading** in the server apps; don't bundle them ([Icon system](#icon-system)).
-- **Assets are precompressed:** the server templates set `nitro.compressPublicAssets: true`, so the
-  build writes `.gz` / `.br` next to every `_nuxt/` asset and Nitro serves those directly instead of
-  compressing on every request.
-- **Independent requests run in parallel** — in the route guard, after login, and
-  anywhere a page awaits several stores (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`,
-  not two `await`s).
+- **The API is served on the app's own domain too** in production
+  (`https://app.example.com/api/v1`, next to its own `api.example.com`). Same-origin calls need no CORS preflight before each new URL
+  and no second connection to open. See
+  [14 › The API's domains](14-deployment.md#the-apis-domains).
+- **Static files are precompressed.** The server templates set `nitro.compressPublicAssets: true`,
+  so the build writes `.gz` / `.br` next to every compressible public file of 1 KB or more (most of
+  `_nuxt/`), and Nitro serves those directly. The HTML and API responses are compressed by the
+  reverse proxy ([14 › Compression](14-deployment.md#compression)).
+- **Icons come with the page.** Server rendering puts the first page's icons into the HTML and Nuxt
+  UI bundles its own; the rest load from the app's own endpoint ([Icon system](#icon-system)).
+- **Independent requests run in parallel**: in the route guard, at login (the user and the
+  onboarding flag), and anywhere a page awaits several stores
+  (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`, not two `await`s).
+- **Data that doesn't change per navigation lives in a store** (`AbstractStore` with
+  `refreshIfNeeded()`) instead of being refetched by every page, e.g. a per-account settings lookup
+  that several pages need. Callers that need it at the same time share one request
+  ([07 › AbstractStore](07-state-and-data.md#abstractstore)).
+- **Slow lists don't block navigation.** When a view waits on a slow source, load it with
+  `useAPILazyAsyncData` instead of `useAPIAsyncData` and show skeleton rows, so the page opens at
+  once ([07 › `useAPI` helpers](07-state-and-data.md#useapi-helpers)). Not worth it for fast
+  requests: the skeleton flashes and the layout shifts.
+- **Redirect-only routes redirect before rendering**: in `routeRules` (`redirect`) or the route
+  guard, not in a page that renders and then calls `navigateTo`.
 - **Rarely used heavy libraries are imported on demand**: `await import("…")` inside the handler
   that needs it, not a top-level import, keeps them out of the bundle of everyone who never uses
   them: editors, chart libraries, PDF/ZIP tooling and the like.
-- **Cache data that doesn't change per navigation in a store** (`AbstractStore` with
-  `refreshIfNeeded()`), instead of refetching it in every page — e.g. a per-account settings
-  lookup that several pages need.
-- **Ask the API only for what the view shows.** A list endpoint returns list-sized items (a
-  `summary` shape) rather than full objects; a detail request is made when the detail opens.
-  Delivr's mail list went from 922 KB to 25 KB per page this way.
+- **Ask the API only for what the view shows.** A list endpoint returns list-sized items rather than
+  full objects; the details load when they open ([05 › List endpoints](05-api-contract.md#list-endpoints)).
 
 ## API access
 
@@ -672,12 +713,9 @@ apps: Nuxt 4 + NuxtUI v4 + Tailwind v4, the same `app/` srcDir, `app.config.ts`
   `@nuxt/icon` otherwise loads icons from `api.iconify.design` on every page view, which sends each
   visitor's IP to a third party (fonts are self-hosted for the same reason), shows icons late and
   breaks them when the API is unreachable. `provider: "none"` turns runtime fetching off; the
-  `globInclude` adds `.ts` files (`app/data/`) the default scan skips. An icon that isn't bundled
-  renders blank, so a name built at runtime (`` `i-lucide-${name}` ``) goes into
-  `icon.clientBundle.icons` by hand. Don't count on Nuxt UI's internal icons (menu, close,
-  chevrons) being bundled automatically: in Delivr (Delivr-Web #120) the scan missed them and they
-  rendered blank. Check the generated site for blank icons, especially the ones Nuxt UI components
-  show themselves, and add any that are missing to `clientBundle.icons`.
+  `globInclude` adds `.ts` files (`app/data/`) the default scan skips. Nuxt UI adds its own icons
+  (menu, close, chevrons) to the bundle itself. An icon that isn't bundled renders blank, so a name
+  built at runtime (`` `i-lucide-${name}` ``) goes into `icon.clientBundle.icons` by hand.
 - **Prose:** `@tailwindcss/typography` is a dependency, enabled in `main.css`. Biome requires
   `@import`s first, so the plugin goes **after** both imports:
 
@@ -837,8 +875,10 @@ It is `static-site` plus:
 - [ ] Nuxt 4 `app/` srcDir; no `compatibilityVersion`/`srcDir` settings; `compatibilityDate` pinned.
 - [ ] Tailwind v4 via CSS import; no `tailwind.config.js`.
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
-- [ ] Lucide icons only (`i-lucide-*`); server apps load them at runtime (no `icon.provider: "none"`).
-- [ ] Server apps: `nitro.compressPublicAssets: true`.
+- [ ] Lucide icons only (`i-lucide-*`). Server apps: `icon.fallbackToApi: false`, no
+      `icon.provider: "none"`, no `clientBundle.scan` (unless pages render with `ssr: false`).
+- [ ] Server apps: `nitro.compressPublicAssets: true`. `nuxt-app` in production: `APPPREFIX_API_URL`
+      on the app's own domain ([14](14-deployment.md#the-apis-domains)).
 - [ ] Independent requests in one `Promise.all` (route guard, after login); heavy, rarely used
       libraries loaded with `await import(…)`.
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.

@@ -75,8 +75,9 @@ The DB column is `hashed_token` on both `sessions` and `api_keys`.
 
 ### Memoized token verification
 
-argon2id is slow on purpose — about 70 ms and 64 MB per `Bun.password.verify` — and every
-authenticated request has to check its token. `verifyHashedTokenBase` therefore remembers each
+argon2id is slow on purpose: tens to a few hundred milliseconds (depending on the hardware) and
+64 MB per `Bun.password.verify`. Every authenticated request has to check its token, so
+`verifyHashedTokenBase` remembers each
 successful check:
 
 ```ts
@@ -109,8 +110,7 @@ static async verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
 ```
 
 - Only the first request per token pays for argon2id; later ones compare two SHA-256 digests
-  (timing-safe). Delivr measured ~72 ms and 64 MB → ~0 ms per authenticated request after the
-  first.
+  (timing-safe), which takes microseconds and no extra memory.
 - **Only successes are cached.** A wrong secret misses (or mismatches) and pays the full argon2id
   cost every time, so the cache does not help guessing.
 - **It never outlives the row.** `getSession` / `getApiKey` look the row up by `id` first; a
@@ -458,8 +458,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
-	// Fresh per-user state for the new session; independent, so in parallel.
-	await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().clear()]);
+	// Fresh per-user state for the new session, loaded in parallel. Loading the onboarding flag here
+	// too means the route guard doesn't have to fetch it after the redirect below.
+	await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().refresh()]);
 
 	await navigateTo(redirectUrl);
 }

@@ -341,6 +341,19 @@ export namespace AdminUsersModel.UserId {
 - Reuse the shared policies (`UserDataPolicies.*`, `UserAccountSettings.Role`) instead of repeating
   regexes and enums.
 
+## List endpoints
+
+A list response carries what a list row shows, not the full objects. Bodies, large text fields and
+nested arrays in every row cost transfer, parsing and server work (often one lookup per row) for
+data nobody looks at until a row is opened.
+
+- Give the list operation its own item schema with only the columns the list shows
+  (`.pick({ … })` from the select schema), and return the full object from the detail route
+  (`GET /<resource>/:id`). The frontend loads the detail when a row opens.
+- Paginate with `limit` / `offset` and a maximum, as `AdminUsersModel.GetAll.Query` does.
+- An endpoint that has to keep returning full objects for existing clients gets the short shape as
+  an opt-in (a `view` query parameter) instead of a breaking change.
+
 ## Versioning
 
 Add a new `APIVersionRouter` subclass for a new major version. Keep v1 running while v2 is being
@@ -359,3 +372,5 @@ developed. Do not break v1 paths until you are ready to deprecate and communicat
 - [ ] `updateAPIClient` sets `ignoreResponseError: true` and the right `baseURL` for the shape.
 - [ ] Route models export one namespace per operation with `Body` / `Query` / `Params` /
   `Response` schemas and paired `z.infer` types.
+- [ ] List endpoints return list-sized items and are paginated; full objects come from the detail
+  route.

@@ -31,6 +31,12 @@ template stores are in [`shared/frontend/app/composables/stores/`](../shared/fro
   session cookie first).
 - `use()` returns `Readonly<Ref<T | null>>`. Change state only through the store's own methods
   (subclasses write via `useRaw()`).
+- **Requests in flight are shared.** `refreshIfNeeded()`, and so an auto-fetching `use()`, joins a
+  refresh that is already running for the same store, so a guard, a layout and a page that need the
+  same data at once send one request. It is tracked per Nuxt app instance, which on the server
+  means per request, so users never share one. `refresh()` always fetches, and only the newest
+  `refresh()` writes the state; `clear()` discards the result of one still in flight, so a logout
+  during a load can't bring the previous user's data back.
 
 The template's user store,
 [`useUserStore.ts`](../shared/frontend/app/composables/stores/useUserStore.ts). The file exports
@@ -194,10 +200,12 @@ if (!userInfoStore.isValid(user)) {
 ```
 
 - `store.isValid(await store.use())` is the one-line "signed in?" check (the guard uses it).
-- `refreshIfNeeded()` fetches only when empty; `refresh()` always refetches.
+- `refreshIfNeeded()` fetches only when empty (or waits for the refresh already in flight);
+  `refresh()` always refetches.
 - After a successful mutation, patch the store (`userInfoStore.update({ … })`) or `refresh()` it.
-- **Login** refreshes the user store and clears the onboarding store so the new session gets fresh
-  per-user state (`pages/auth/login.vue`):
+- **Login** refreshes the user and onboarding stores in parallel, so the new session gets fresh
+  per-user state and the route guard finds the onboarding flag already loaded
+  (`pages/auth/login.vue`):
 
   ```ts
   updateAPIClient(result.data.token);
@@ -205,9 +213,11 @@ if (!userInfoStore.isValid(user)) {
   	maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days with "remember me"
   });
 
-  await useUserInfoStore().refresh();
-  await useOnboardingStore().clear();
+  await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().refresh()]);
   ```
+
+  A project that turns `REQUIRE_ONBOARDING` off should `clear()` the onboarding store here
+  instead, to skip a request it never needs.
 
 - **Logout** clears local state regardless of the API result (`components/dashboard/UserMenu.vue`):
 
@@ -609,11 +619,12 @@ Only keep them sequential when the second request needs the first one's result.
 
 ## Checklist
 
-- [ ] Global state is stored via `useState` through `AbstractStore`.
+- [ ] Global state is stored via `useState` through `AbstractStore` (the current copy, which shares
+      requests in flight).
 - [ ] Stores are classes with a public constructor calling `super(key, options)`, created by
       `useXxxStore()` factories and imported explicitly from `~/composables/stores/`.
 - [ ] Store `fetchData()` returns `null` early without a session and uses `useAPI(…, true)`.
-- [ ] Login refreshes the user store and clears the onboarding store (in parallel); logout clears
+- [ ] Login refreshes the user and onboarding stores in one `Promise.all`; logout clears
       the user store and the cookie.
 - [ ] Independent loads run in one `Promise.all`.
 - [ ] Server data fetching uses `useAPIAsyncData` / `useAPILazyAsyncData` with unique keys.
