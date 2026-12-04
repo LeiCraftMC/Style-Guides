@@ -15,7 +15,8 @@ Everything before "Static content sites" applies to the two app shapes.
 
 ## Nuxt 4 `app/` directory
 
-All Nuxt apps are on **Nuxt 4** (`nuxt: ^4.4.x`) + **NuxtUI v4** (`@nuxt/ui: ^4.9.x`). With Nuxt 4,
+All Nuxt apps are on the newest **Nuxt 4** (`nuxt: ^4.7.1`) + **NuxtUI v4** (`@nuxt/ui: ^4.13.1`)
+— see [02 › Dependency versions](02-tooling.md#dependency-versions). With Nuxt 4,
 `app/` is the default srcDir — root-level `pages/`, `components/`, `composables/` are gone. You do
 **not** need `future: { compatibilityVersion: 4 }` or `srcDir: "app/"`.
 
