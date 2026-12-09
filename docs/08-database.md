@@ -486,9 +486,14 @@ from `DB.Tables` and omitting secrets and server-managed columns:
 
 ```ts
 export namespace AccountModel.GetInfo {
-	export const Response = createSelectSchema(DB.Tables.users).omit({
-		password_hash: true,
-	});
+	export const Response = createSelectSchema(DB.Tables.users)
+		.omit({
+			password_hash: true,
+		})
+		.extend({
+			// Optional, so parsing a plain user row with this schema keeps working.
+			onboarding_completed: z.boolean().optional().describe("…"),
+		});
 	export type Response = z.infer<typeof Response>;
 }
 

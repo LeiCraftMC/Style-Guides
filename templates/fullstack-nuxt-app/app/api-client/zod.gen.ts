@@ -101,7 +101,7 @@ export const zGetAccountResponse = z.object({
         email: z.string(),
         role: z.enum(['admin', 'user']),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
-        onboarding_completed: z.boolean()
+        onboarding_completed: z.boolean().optional()
     })
 });
 

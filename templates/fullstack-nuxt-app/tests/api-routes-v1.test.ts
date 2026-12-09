@@ -1146,6 +1146,22 @@ describe("Account Preferences Routes", async () => {
 		await makeAPIRequest("/v1/account/preferences/onboarding", {}, 401);
 	});
 
+	test("GET /v1/account leaves onboarding_completed out when the stored preference can't be read", async () => {
+		const brokenUser = await seedUser("user");
+		const brokenSession = await seedSession(brokenUser.id).then((s) => s.token);
+		DB.instance()
+			.insert(DB.Tables.userPreferences)
+			.values({ user_id: brokenUser.id, key: "onboarding", data: { completed: "yes" } } as any)
+			.run();
+
+		const data = await makeAPIRequest("/v1/account", {
+			authToken: brokenSession,
+			expectedBodySchema: AccountModel.GetInfo.Response,
+		});
+		expect(data.id).toBe(brokenUser.id);
+		expect(data.onboarding_completed).toBeUndefined();
+	});
+
 	test("GET /v1/account/preferences returns every preference with defaults when nothing is saved yet", async () => {
 		const allPrefsUser = await seedUser("user", { username: "allprefsdefaultuser" }, "AllP@ss1");
 		const allPrefsSession = await seedSession(allPrefsUser.id).then((s) => s.token);

@@ -156,7 +156,10 @@ class OnboardingStore extends ModifiableAbstractStore<OnboardingData, Partial<On
 
 	/** Updates the local state and persists it to the backend. */
 	override async update(updates: Partial<OnboardingData>) {
-		await this.refreshIfNeeded();
+		// Load the stored state only when the update leaves a field to merge.
+		if (updates.completed === undefined) {
+			await this.refreshIfNeeded();
+		}
 		const current = this.useRaw();
 
 		const merged: OnboardingData = {

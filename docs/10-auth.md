@@ -512,7 +512,10 @@ const REQUIRE_ONBOARDING = true;
 - **Onboarding gate:** with `REQUIRE_ONBOARDING`, a signed-in user whose `GET /v1/account` says
   `onboarding_completed: false` is sent to `/welcome` before any other protected page; `/welcome`
   marks it complete (finish or skip). The flag is part of the account response so the guard needs
-  one request; `useOnboardingStore().update()` updates the user store's copy after saving.
+  one request; `useOnboardingStore().update()` updates the user store's copy after saving. Only an
+  explicit `false` gates: when the flag is missing (a backend from before it, or a preference row
+  that can't be read) the gate is skipped rather than sending every user to `/welcome`. Deploy the
+  backend before the frontend when both change.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, otherwise → `HOME_ROUTE`.
   The UI hides admin navigation for non-admins too, but the backend admin guard is the real check.
 - Everything else (landing page, marketing pages) is public. With a session cookie the guard still

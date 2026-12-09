@@ -270,7 +270,9 @@ serving the API under a different path only changes this value, see
 `nuxt.config.ts` maps them to the `NUXT_PUBLIC_*` overrides at server start (set `NUXT_PUBLIC_*`
 directly only to override the prefixed values). The compose file
 ([`docker/docker-compose.yml`](../templates/nuxt-app/docker/docker-compose.yml)) pulls the
-registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`.
+registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`. When an
+update changes both, deploy the backend first: the frontend may read fields only the new backend
+sends (e.g. `onboarding_completed` in `GET /account`).
 
 ### Full-stack Nuxt (Hono in `server/`)
 

@@ -498,8 +498,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	}
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
-	// page marks onboarding complete when the user finishes or skips it.
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE && !user.value.onboarding_completed) {
+	// page marks onboarding complete when the user finishes or skips it. Only an explicit `false`
+	// gates: a backend that doesn't send the flag (older, or unreadable preference) skips the gate
+	// instead of sending every user to `/welcome`.
+	if (
+		REQUIRE_ONBOARDING &&
+		to.path !== ONBOARDING_ROUTE &&
+		user.value.onboarding_completed === false
+	) {
 		return navigateTo(ONBOARDING_ROUTE);
 	}
 
@@ -517,9 +523,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
 - **`PUBLIC_ROUTES`** are exceptions inside a protected prefix, matched with
   [`SimpleRouteMatcher`](../shared/frontend/app/utils/routeMatcher.ts) (`[param]` segments work:
   `"/dashboard/share/[id]"`).
-- **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users who haven't completed onboarding
-  (`onboarding_completed` in `GET /account`) are sent to `/welcome` first (`/welcome` itself is
-  excluded, so it never loops).
+- **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users whose `GET /account` says
+  `onboarding_completed: false` are sent to `/welcome` first (`/welcome` itself is excluded, so it
+  never loops). A missing flag skips the gate, so deploy the backend before the frontend.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as

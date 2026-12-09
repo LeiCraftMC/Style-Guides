@@ -298,9 +298,9 @@ export type GetAccountResponses = {
             role: 'admin' | 'user';
             created_at: number;
             /**
-             * Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding)
+             * Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding). Left out when the stored preference can't be read.
              */
-            onboarding_completed: boolean;
+            onboarding_completed?: boolean;
         };
     };
 };

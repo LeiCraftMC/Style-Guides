@@ -9,10 +9,12 @@ export namespace AccountModel.GetInfo {
 			password_hash: true,
 		})
 		.extend({
+			// Optional, so parsing a plain user row with this schema keeps working.
 			onboarding_completed: z
 				.boolean()
+				.optional()
 				.describe(
-					"Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding)",
+					"Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding). Left out when the stored preference can't be read.",
 				),
 		});
 	export type Response = z.infer<typeof Response>;

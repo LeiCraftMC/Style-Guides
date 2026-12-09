@@ -63,8 +63,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	}
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
-	// page marks onboarding complete when the user finishes or skips it.
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE && !user.value.onboarding_completed) {
+	// page marks onboarding complete when the user finishes or skips it. Only an explicit `false`
+	// gates: a backend that doesn't send the flag (older, or unreadable preference) skips the gate
+	// instead of sending every user to `/welcome`.
+	if (
+		REQUIRE_ONBOARDING &&
+		to.path !== ONBOARDING_ROUTE &&
+		user.value.onboarding_completed === false
+	) {
 		return navigateTo(ONBOARDING_ROUTE);
 	}
 
