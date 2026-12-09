@@ -209,9 +209,9 @@ await notifyError(Logger.getLogHistory().slice(-20).join("\n")); // your ntfy he
 ## Environment loading
 
 The template reads configuration straight from `process.env` (Bun loads `.env` automatically) and
-ships no env-file flag. `dotenv` and `@cleverjs/utils` are in its `dependencies` but unused — drop
-them if you don't need them. When a CLI needs an explicit env file, load it non-overwriting so it
-does not stomp variables that are already set:
+ships no env-file flag. `@cleverjs/utils` is in its `dependencies` but unused — drop it if you
+don't need it. When a CLI needs an explicit env file, add `dotenv` and load the file
+non-overwriting so it does not stomp variables that are already set:
 
 ```ts
 import { config as dotenvConfig } from "dotenv";
