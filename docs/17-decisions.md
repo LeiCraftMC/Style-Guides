@@ -408,13 +408,13 @@ every authenticated request ran argon2id: tens to hundreds of milliseconds and 6
 request. A slow hash only slows down guessing. These secrets are 32 random bytes (2²⁵⁶ values), so
 guessing one is out of reach at any hash speed, even with the database in hand.
 
-**Decision:** `hashed_token` holds the SHA3-256 of the secret as hex (`AuthUtils.hashTokenBase`,
+**Decision:** `hashed_token` holds the SHA3-256 of the secret as hex (`AuthUtils.digestTokenBase`,
 via `LCrypt.sha256` like reset tokens), compared timing-safe. NIST SP 800-63B-4 §3.1.2.2 draws the
 same line: an approved hash for random secrets of 112 bits or more, a password hashing scheme only
 below that. Passwords stay on argon2id. Rows that still hold an argon2id hash are accepted and
 rewritten to SHA3-256 the first time their token is used, so there is no migration file and nobody
-is logged out. `verifyHashedTokenBase` keeps its signature; `hashTokenBase` now returns the hash
-instead of a promise of it, which `await` callers don't notice (#26). See
+is logged out. Per #26 the new hash got a new name: `hashTokenBase` keeps returning an argon2id
+hash and is `@deprecated`, and `verifyHashedTokenBase` keeps its signature and accepts both. See
 [10 › Token hashes](10-auth.md#token-hashes).
 
 **Rejected:**

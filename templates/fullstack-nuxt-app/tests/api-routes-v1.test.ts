@@ -1276,7 +1276,17 @@ describe("Token hash storage", async () => {
 		expect(tokenParts).not.toBeNull();
 		if (!tokenParts) return;
 
-		expect(getSessionRow(tokenParts.id)?.hashed_token).toBe(AuthUtils.hashTokenBase(tokenParts.base));
+		expect(getSessionRow(tokenParts.id)?.hashed_token).toBe(
+			AuthUtils.digestTokenBase(tokenParts.base),
+		);
+	});
+
+	test("the deprecated hashTokenBase still returns an argon2id hash that verifies", async () => {
+		const base = AuthUtils.createBaseToken();
+		const hash = await AuthUtils.hashTokenBase(base);
+
+		expect(AuthUtils.isLegacyTokenHash(hash)).toBe(true);
+		expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
 	});
 
 	test("a legacy argon2id session keeps working and is rewritten to SHA3-256 on first use", async () => {
@@ -1323,7 +1333,7 @@ describe("Token hash storage", async () => {
 			.from(DB.Tables.apiKeys)
 			.where(eq(DB.Tables.apiKeys.id, id))
 			.get();
-		expect(row?.hashed_token).toBe(AuthUtils.hashTokenBase(base));
+		expect(row?.hashed_token).toBe(AuthUtils.digestTokenBase(base));
 
 		expect((await AuthHandler.getAuthContext(token))?.type).toBe("apiKey");
 	});

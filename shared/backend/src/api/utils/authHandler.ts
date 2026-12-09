@@ -10,7 +10,7 @@ import type { UserAccountSettings } from "./shared-models/accountData";
 // Opaque bearer-token auth. Token shape: `<prefix><id>:<base>`
 //   prefix — SESSION_TOKEN_PREFIX or API_KEY_PREFIX (carries the kind)
 //   id     — 32 random bytes hex; indexes the DB row
-//   base   — 32 random bytes hex; stored ONLY as its SHA3-256 hash (hashTokenBase)
+//   base   — 32 random bytes hex; stored ONLY as its SHA3-256 hash (digestTokenBase)
 // The full token is handed to the client once at creation; the server re-resolves
 // it against the DB on every request (no JWT, no signed claims).
 
@@ -75,18 +75,26 @@ export class AuthUtils {
 	}
 
 	/**
-	 * SHA3-256 (hex) of a token base, as stored in `hashed_token`. A fast hash is enough only
-	 * because the base is 32 random bytes; passwords and other secrets a person picks, or short
-	 * codes, need `Bun.password` instead. See docs/17-decisions.md #30.
+	 * SHA3-256 (hex) of a token base, as `createSession` / `createApiKey` store it in `hashed_token`.
+	 * A fast hash is enough only because the base is 32 random bytes; passwords and other secrets a
+	 * person picks, or short codes, need `Bun.password` instead. See docs/17-decisions.md #30.
 	 */
-	static hashTokenBase(tokenBase: string) {
+	static digestTokenBase(tokenBase: string) {
 		return LCrypt.sha256(tokenBase).toHex();
 	}
 
 	/**
-	 * Whether `hashedToken` is a legacy `Bun.password` hash (argon2id, `$argon2id$…`), as template
-	 * versions before the SHA3-256 switch stored. The handlers rewrite such a row to
-	 * `hashTokenBase` the first time its token is used.
+	 * @deprecated Use `digestTokenBase`. Still returns an argon2id hash (`Bun.password.hash`), as
+	 * before; `verifyHashedTokenBase` accepts it and the handlers convert such a row on first use.
+	 */
+	static hashTokenBase(tokenBase: string) {
+		return Bun.password.hash(tokenBase);
+	}
+
+	/**
+	 * Whether `hashedToken` is a legacy `Bun.password` hash (argon2id, `$argon2id$…`), as
+	 * `hashTokenBase` and template versions before the SHA3-256 switch stored. The handlers rewrite
+	 * such a row to `digestTokenBase` the first time its token is used.
 	 */
 	static isLegacyTokenHash(hashedToken: string) {
 		return hashedToken.startsWith("$");
@@ -116,7 +124,7 @@ export class SessionHandler {
 			.insert(DB.Tables.sessions)
 			.values({
 				id: tokenID,
-				hashed_token: AuthUtils.hashTokenBase(tokenBase),
+				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
 				user_role: (await AuthUtils.getUserRole(userID, tx)) || "user",
 				expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).getTime(), // 7 days from now
@@ -152,7 +160,7 @@ export class SessionHandler {
 		}
 
 		if (AuthUtils.isLegacyTokenHash(session.hashed_token)) {
-			session.hashed_token = AuthUtils.hashTokenBase(tokenParts.base);
+			session.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
 			await tx
 				.update(DB.Tables.sessions)
 				.set({ hashed_token: session.hashed_token })
@@ -221,7 +229,7 @@ export class APIKeyHandler {
 			.insert(DB.Tables.apiKeys)
 			.values({
 				id: tokenID,
-				hashed_token: AuthUtils.hashTokenBase(tokenBase),
+				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
 				user_role: (await AuthUtils.getUserRole(userID, tx)) || "user",
 				description: description,
@@ -260,7 +268,7 @@ export class APIKeyHandler {
 		}
 
 		if (AuthUtils.isLegacyTokenHash(key.hashed_token)) {
-			key.hashed_token = AuthUtils.hashTokenBase(tokenParts.base);
+			key.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
 			await tx
 				.update(DB.Tables.apiKeys)
 				.set({ hashed_token: key.hashed_token })

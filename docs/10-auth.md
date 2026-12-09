@@ -27,7 +27,7 @@ There are two token kinds, dispatched by prefix (`AppConstants.APP_KEYS_PREFIX`,
 The full token is `<prefix><id>:<base>`:
 
 - `id` — 32 random bytes as hex; the row's primary key, so the lookup is O(1).
-- `base` — 32 random bytes as hex; stored only as `hashed_token = AuthUtils.hashTokenBase(base)`,
+- `base` — 32 random bytes as hex; stored only as `hashed_token = AuthUtils.digestTokenBase(base)`,
   its SHA3-256 as hex ([Token hashes](#token-hashes)). The full token is returned to the client
   **once**, at creation.
 
@@ -66,7 +66,7 @@ run inside a caller's transaction.
 
 | Class | Methods |
 | --- | --- |
-| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `hashTokenBase(base)` (SHA3-256 hex), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
+| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `digestTokenBase(base)` (SHA3-256 hex), `hashTokenBase(base)` (`@deprecated`, argon2id), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
 | `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes it if expired), `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
 | `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)`, `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)` |
 | `AuthHandler` | `getTokenType(token)`, `getAuthContext(fullToken)`, `isValidAuthContext(ctx)`, `invalidateAuthContext(ctx)`, `invalidateAllAuthContextsForUser(userID)` (sessions **and** API keys), `changeUserRoleInAuthContexts(userID, role)` |
@@ -76,22 +76,25 @@ The DB column is `hashed_token` on both `sessions` and `api_keys`.
 
 ### Token hashes
 
-`hashTokenBase` hashes `base` with `LCrypt.sha256` (SHA3-256), the same helper reset tokens use.
+`digestTokenBase` hashes `base` with `LCrypt.sha256` (SHA3-256), the same helper reset tokens use.
 `verifyHashedTokenBase` hashes the presented `base` and compares it with `hashed_token`
 timing-safe. A fast hash is enough because `base` is 32 random bytes: nobody can guess it, so a
 slow hash would cost every request time and memory without making a leaked database any less
 useful to an attacker ([17 #30](17-decisions.md#30-token-secrets-are-stored-as-sha3-256)).
 Passwords, anything else a person picks, and short codes still need `Bun.password`.
 
-Template versions before the switch stored `Bun.password.hash(base)` (argon2id, `$argon2id$…`).
-`verifyHashedTokenBase` still accepts those (`isLegacyTokenHash`), and `getSession` / `getApiKey`
-rewrite such a row to SHA3-256 the first time its token is used. The column stays `text`, so there
-is no migration file:
+Template versions before the switch stored `Bun.password.hash(base)` (argon2id, `$argon2id$…`);
+`hashTokenBase` still returns that and is `@deprecated` in favour of `digestTokenBase`.
+`verifyHashedTokenBase` accepts both (`isLegacyTokenHash`), and `getSession` / `getApiKey` rewrite
+an argon2id row to SHA3-256 the first time its token is used. The column stays `text`, so there is
+no migration file:
 
 - Sessions are all converted or expired within 7 days.
 - An API key is converted on first use. An unused one keeps its old hash, so the fallback stays.
-- The switch is one-way: the older code can't verify a converted row. Rolling back logs those
-  sessions out and breaks those API keys until the new version is deployed again.
+- The switch is one-way: code from before it throws on a converted row, so after a rollback every
+  request with such a token fails with 500 until the new version is deployed again. The template
+  frontend then drops its cookie and asks the user to sign in; API-key clients see the 500s. The
+  same happens while an old and a new backend serve the same database side by side.
 
 ## Middleware and guards
 
@@ -386,7 +389,7 @@ The initial-admin seed writes a reset token to the same table with the same hash
 | Secret | Hash | Why |
 | --- | --- | --- |
 | Passwords | `Bun.password.hash` / `Bun.password.verify` (argon2id) | slow, salted |
-| Session / API-key `base` | SHA3-256 via `AuthUtils.hashTokenBase(base)` (`LCrypt.sha256`) | 32 random bytes can't be guessed, so a fast hash is enough; the row is found by `id` ([Token hashes](#token-hashes)) |
+| Session / API-key `base` | SHA3-256 via `AuthUtils.digestTokenBase(base)` (`LCrypt.sha256`) | 32 random bytes can't be guessed, so a fast hash is enough; the row is found by `id` ([Token hashes](#token-hashes)) |
 | Reset tokens | SHA3-256 via `LCrypt.sha256(token).toHex()` | deterministic, so the row can be looked up by hash; tokens are 64 random bytes and short-lived |
 
 The server-side password policy is `UserDataPolicies.Password`: 8–50 characters with an upper-case
@@ -520,7 +523,7 @@ const REQUIRE_ONBOARDING = true;
 ## Checklist
 
 - [ ] Tokens are opaque `<prefix>_<sess|apikey>_<id>:<base>`; `base` stored only as its SHA3-256
-  (`hashTokenBase`) in `hashed_token`, compared timing-safe; legacy argon2id rows are rewritten on
+  (`digestTokenBase`) in `hashed_token`, compared timing-safe; legacy argon2id rows are rewritten on
   first use.
 - [ ] `bearerFormat: "JWT"` is **not** set in the OpenAPI security scheme.
 - [ ] `AuthContext` is the `session` / `apiKey` / `unauthenticated` union; read it via
