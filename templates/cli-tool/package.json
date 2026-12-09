@@ -17,8 +17,7 @@
 		"compile": "bun run ./scripts/compile"
 	},
 	"dependencies": {
-		"@cleverjs/cli": "^2.4.0",
-		"@cleverjs/utils": "^1.2.5"
+		"@cleverjs/cli": "^2.4.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.10",
