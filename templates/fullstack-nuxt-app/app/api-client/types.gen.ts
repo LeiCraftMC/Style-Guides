@@ -297,6 +297,10 @@ export type GetAccountResponses = {
             email: string;
             role: 'admin' | 'user';
             created_at: number;
+            /**
+             * Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding)
+             */
+            onboarding_completed: boolean;
         };
     };
 };
@@ -588,7 +592,7 @@ export type GetAccountPreferencesResponses = {
         message: 'Preferences retrieved successfully';
         data: {
             onboarding: {
-                completed?: boolean;
+                completed: boolean;
             };
         };
     };
@@ -612,7 +616,7 @@ export type GetAccountPreferencesOnboardingResponses = {
         code: 200;
         message: 'Onboarding state retrieved successfully';
         data: {
-            completed?: boolean;
+            completed: boolean;
         };
     };
 };
@@ -620,7 +624,7 @@ export type GetAccountPreferencesOnboardingResponses = {
 export type GetAccountPreferencesOnboardingResponse = GetAccountPreferencesOnboardingResponses[keyof GetAccountPreferencesOnboardingResponses];
 
 export type PutAccountPreferencesOnboardingData = {
-    body: {
+    body?: {
         completed?: boolean;
     };
     path?: never;
@@ -863,7 +867,7 @@ export type GetAdminUsersByUserIdResponses = {
 export type GetAdminUsersByUserIdResponse = GetAdminUsersByUserIdResponses[keyof GetAdminUsersByUserIdResponses];
 
 export type PutAdminUsersByUserIdData = {
-    body: {
+    body?: {
         username?: string;
         display_name?: string;
         email?: string;

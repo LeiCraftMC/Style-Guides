@@ -64,7 +64,7 @@ export const zPostAuthResetPasswordResponse = z.object({
 });
 
 export const zPostAuthResetPasswordRequestBody = z.object({
-    email: z.email().regex(/^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
 });
 
 /**
@@ -100,14 +100,15 @@ export const zGetAccountResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
-        created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        onboarding_completed: z.boolean()
     })
 });
 
 export const zPutAccountBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/).optional(),
     display_name: z.string().optional(),
-    email: z.email().regex(/^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
     current_password: z.string().min(1)
 });
 
@@ -217,7 +218,7 @@ export const zGetAccountPreferencesResponse = z.object({
     message: z.literal('Preferences retrieved successfully'),
     data: z.object({
         onboarding: z.object({
-            completed: z.boolean().optional().default(false)
+            completed: z.boolean().default(false)
         })
     })
 });
@@ -230,7 +231,7 @@ export const zGetAccountPreferencesOnboardingResponse = z.object({
     code: z.literal(200),
     message: z.literal('Onboarding state retrieved successfully'),
     data: z.object({
-        completed: z.boolean().optional().default(false)
+        completed: z.boolean().default(false)
     })
 });
 
@@ -275,7 +276,7 @@ export const zGetAdminUsersResponse = z.object({
 export const zPostAdminUsersBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
     display_name: z.string().min(1).max(64),
-    email: z.email().regex(/^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     role: z.enum(['admin', 'user']).optional(),
     password: z.string().min(8).max(50).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/)
 });
@@ -335,7 +336,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
 export const zPutAdminUsersByUserIdBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/).optional(),
     display_name: z.string().min(1).max(64).optional(),
-    email: z.email().regex(/^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
     role: z.enum(['admin', 'user']).optional()
 });
 

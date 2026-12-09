@@ -4,9 +4,17 @@ import { DB } from "../../../../../db";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 
 export namespace AccountModel.GetInfo {
-	export const Response = createSelectSchema(DB.Tables.users).omit({
-		password_hash: true,
-	});
+	export const Response = createSelectSchema(DB.Tables.users)
+		.omit({
+			password_hash: true,
+		})
+		.extend({
+			onboarding_completed: z
+				.boolean()
+				.describe(
+					"Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding)",
+				),
+		});
 	export type Response = z.infer<typeof Response>;
 }
 

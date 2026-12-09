@@ -670,6 +670,7 @@ describe("Account routes", async () => {
 		expect(data.display_name).toBe(testUser.display_name);
 		expect(data.email).toBe(testUser.email);
 		expect(data.role).toBe("user");
+		expect(data.onboarding_completed).toBe(false);
 	});
 
 	test("PUT /v1/account updates profile fields", async () => {
@@ -1120,6 +1121,13 @@ describe("Account Preferences Routes", async () => {
 		});
 
 		expect(data.completed).toBe(true);
+
+		// The route guard reads the same flag from GET /account.
+		const account = await makeAPIRequest("/v1/account", {
+			authToken: session_token,
+			expectedBodySchema: AccountModel.GetInfo.Response,
+		});
+		expect(account.onboarding_completed).toBe(true);
 
 		const dbresult = DB.instance()
 			.select()

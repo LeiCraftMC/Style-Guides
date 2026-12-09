@@ -100,7 +100,8 @@ export const zGetAccountResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
-        created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        onboarding_completed: z.boolean()
     })
 });
 
@@ -217,7 +218,7 @@ export const zGetAccountPreferencesResponse = z.object({
     message: z.literal('Preferences retrieved successfully'),
     data: z.object({
         onboarding: z.object({
-            completed: z.boolean().optional().default(false)
+            completed: z.boolean().default(false)
         })
     })
 });
@@ -230,7 +231,7 @@ export const zGetAccountPreferencesOnboardingResponse = z.object({
     code: z.literal(200),
     message: z.literal('Onboarding state retrieved successfully'),
     data: z.object({
-        completed: z.boolean().optional().default(false)
+        completed: z.boolean().default(false)
     })
 });
 

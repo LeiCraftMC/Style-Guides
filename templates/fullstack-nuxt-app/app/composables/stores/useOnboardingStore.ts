@@ -1,8 +1,10 @@
 /**
  * useOnboardingStore — per-user, backend-persisted flag for the one-time `/welcome` onboarding
- * (`/account/preferences/onboarding`). Drives the first-login redirect in `auth.global.ts`, so
- * `completed` defaults to `false` until the user finishes (or skips) the welcome page.
+ * (`/account/preferences/onboarding`). `completed` defaults to `false` until the user finishes (or
+ * skips) the welcome page. The first-login redirect in `auth.global.ts` reads the same flag from
+ * the user store (`onboarding_completed` in `GET /account`); `update()` keeps that copy in step.
  */
+import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import { ModifiableAbstractStore } from "~/utils/abstractStore";
 
 export interface OnboardingData {
@@ -51,6 +53,8 @@ class OnboardingStore extends ModifiableAbstractStore<OnboardingData, Partial<On
 		if (!response.success) {
 			throw new Error(response.message || "Failed to save onboarding state.");
 		}
+
+		await useUserInfoStore().update({ onboarding_completed: merged.completed });
 	}
 }
 

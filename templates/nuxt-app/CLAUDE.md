@@ -38,4 +38,4 @@ port 12500 with docs enabled). The generated files live in `app/api-client/`.
 - In `.vue` files, Biome *warnings* about unused variables/imports are expected (template usage).
   Biome *errors* are not.
 - Per-user stores live in `app/composables/stores/` (`useUserInfoStore`, `useOnboardingStore`).
-  Clear them on logout; the login page refreshes them for the new session.
+  Clear them on logout; the login page refreshes/clears them for the new session.

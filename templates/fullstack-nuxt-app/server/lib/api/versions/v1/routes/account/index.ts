@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import { DB } from "../../../../../db";
-import { type DrizzleDB } from "../../../../../db/utils";
+import type { DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
@@ -54,7 +54,13 @@ router.get(
 			throw new Error("User not found but session exists");
 		}
 
-		const userWithoutSensitive = AccountModel.GetInfo.Response.parse(user);
+		// Included so the frontend's route guard needs only this one request.
+		const onboarding = await UserPreferencesHandler.getOnboarding(user.id);
+
+		const userWithoutSensitive = AccountModel.GetInfo.Response.parse({
+			...user,
+			onboarding_completed: onboarding.completed,
+		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
 	},
