@@ -20,7 +20,7 @@ Follow the LeiCraftMC Style Guides: https://github.com/LeiCraftMC/Style-Guides.
 - Every API response uses the `{ success, code, message, data }` envelope via `APIResponse.*`
   (errors omit `data`).
 - Validate with `hono-openapi`'s validator (`import { validator as zValidator } from "hono-openapi"`); routes in `server/lib/api/versions/v<n>/routes/<resource>/{index.ts, model.ts}`.
-- Auth uses opaque bearer tokens (`<prefix>_<kind>_<id>:<base>`, `Bun.password`-hashed) — not JWT.
+- Auth uses opaque bearer tokens (`<prefix>_<kind>_<id>:<base>`, base stored as SHA3-256) — not JWT.
   See docs/10-auth.md.
 - Frontend API access only through `useAPI`; global state via `AbstractStore` over `useState`;
   component-local form/UI state with `reactive()`/`ref()` is fine.
