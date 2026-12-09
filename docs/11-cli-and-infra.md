@@ -163,7 +163,9 @@ bun build --compile --sourcemap --minify --bytecode --format=esm ./scripts/entry
   --define "process.env.APP_VERSION='0.1.0'"
 ```
 
-Services differ in one place
+A failed build makes `bun run compile` exit with code 1, so CI stops at the compile step.
+
+Services differ in two places
 ([`templates/backend-service/scripts/compile/compiler.ts`](../templates/backend-service/scripts/compile/compiler.ts)):
 
 - `this.command.addArg("--asset ./drizzle/migrations")` — embeds the migrations in the binary as
@@ -172,6 +174,9 @@ Services differ in one place
   Docker images still copy `drizzle/migrations/` next to the binary and set
   `APPPREFIX_DB_MIGRATION_DIR` — a fallback for non-embedded runs
   (see [08 — Migrations](08-database.md#migrations)).
+- `this.command.addArg("--external zod-to-json-schema")` — hono-openapi's JSON-schema helper
+  imports that optional zod 3 converter on demand. It isn't installed and zod 4 doesn't need it,
+  so the build leaves it out instead of failing to resolve it.
 
 ## Entrypoint script
 
