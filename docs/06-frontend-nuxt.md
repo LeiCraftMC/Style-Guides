@@ -258,8 +258,12 @@ via `icon` / `trailing-icon` / `name`.
 The server apps (`nuxt-app`, `fullstack-nuxt-app`) keep `@nuxt/icon`'s defaults, so icons load
 from the app's own `/api/_nuxt_icon` endpoint, and set `icon: { fallbackToApi: false }`: with the
 default, a slow or failing endpoint makes browsers fetch from `api.iconify.design`, which sends
-visitors' IP addresses to a third party. Static sites have no server to load from, so they bundle
-every icon instead (see [Static content sites](#static-content-sites)).
+visitors' IP addresses to a third party. The endpoint then serves only installed collections, so
+install an `@iconify-json/<set>` package for every icon set the app uses. An app that renders
+entirely in the browser (`ssr: false`) gets no icons with the HTML, so it also sets
+`icon.clientBundle.scan` with `globInclude: ["app/**/*.{vue,ts}"]` (the default scan skips `.ts`
+files). Static sites have no server to load from, so they bundle every icon instead (see
+[Static content sites](#static-content-sites)).
 
 ## Public runtime config
 
