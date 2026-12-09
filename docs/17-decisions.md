@@ -369,9 +369,8 @@ UI's code-block filename icons come from vscode-icons, not Lucide.
 globInclude: ["app/**/*.{vue,ts}", …] } } }`. `"none"` turns runtime fetching off; an icon that
 isn't bundled renders blank, so runtime-built names go into `clientBundle.icons`. Nuxt UI adds its
 own icons to the bundle through the `icon:clientBundleIcons` hook, so scanning
-`node_modules/@nuxt/ui/dist` is unnecessary. The server apps don't bundle: server rendering
-already sends the first page's icons with the HTML (#31). static-site-with-docs maps every key of Nuxt
-UI's default `prose.codeIcon` map to Lucide (`app/data/code-icons.ts`) and tests that every code-block
+`node_modules/@nuxt/ui/dist` is unnecessary. static-site-with-docs maps every key of Nuxt UI's
+default `prose.codeIcon` map to Lucide (`app/data/code-icons.ts`) and tests that every code-block
 label in `content/` resolves to it. See [06](06-frontend-nuxt.md#static-content-sites) and
 [15](15-design-system.md#icons).
 
@@ -402,60 +401,63 @@ so no deprecation shim (#26). See
 [05 — API contract](05-api-contract.md#updateapiclient-and-useapi) and
 [06 — Frontend](06-frontend-nuxt.md#public-runtime-config).
 
-## 30. Token verification is memoized
+## 30. Token secrets are stored as SHA3-256
 
-**Context:** Session and API-key secrets are stored as argon2id hashes (#12), and every
-authenticated request verified one: tens to hundreds of milliseconds and 64 MB per request, on
-the hot path of every API call. The secrets are 256-bit random values, so the slow hash only matters if the
-database leaks; it adds nothing to an online check that has already succeeded once.
+**Context:** Session and API-key secrets were stored as argon2id hashes (`Bun.password.hash`), so
+every authenticated request ran argon2id: tens to hundreds of milliseconds and 64 MB of memory per
+request. A slow hash only slows down guessing. These secrets are 32 random bytes (2²⁵⁶ values), so
+guessing one is out of reach at any hash speed, even with the database in hand.
 
-**Decision:** `AuthUtils.verifyHashedTokenBase` keeps a bounded in-memory map from `hashed_token` to
-the SHA-256 of the secret that matched it (10 000 entries, least recently used evicted). A hit is a
-timing-safe digest comparison; a miss runs argon2id. Only successes are cached, so wrong secrets
-still pay full price, and the row is looked up by `id` before the check, so revoked tokens never
-reach the cache and no invalidation hooks are needed. Storage stays argon2id. Passwords are never
-cached. The signature didn't change, so projects copy the new method without other edits. See
-[10 › Memoized token verification](10-auth.md#memoized-token-verification).
+**Decision:** `hashed_token` holds the SHA3-256 of the secret as hex (`AuthUtils.hashTokenBase`,
+via `LCrypt.sha256` like reset tokens), compared timing-safe. NIST SP 800-63B-4 §3.1.2.2 draws the
+same line: an approved hash for random secrets of 112 bits or more, a password hashing scheme only
+below that. Passwords stay on argon2id. Rows that still hold an argon2id hash are accepted and
+rewritten to SHA3-256 the first time their token is used, so there is no migration file and nobody
+is logged out. `verifyHashedTokenBase` keeps its signature; `hashTokenBase` now returns the hash
+instead of a promise of it, which `await` callers don't notice (#26). See
+[10 › Token hashes](10-auth.md#token-hashes).
+
+**Rejected:**
+
+- An in-memory cache of successful argon2id checks: a process-wide map with eviction, and still
+  argon2id on each token's first request per process, to speed up a hash that adds no security
+  here.
+- HMAC with a server-side key: a database leak alone would reveal nothing even in theory, but it
+  needs a new required secret, and losing or rotating it logs everyone out and breaks every API
+  key, for no real gain with 256-bit secrets.
 
 ## 31. Server Nuxt apps: load-performance defaults
 
-**Context:** Projects built from the server templates measured several avoidable delays:
-
-- The route guard loaded the user, then the onboarding flag, one after another.
-- Static files, HTML and API responses were sent uncompressed.
-- With the API on its own domain, every new API URL waited for a CORS preflight, and the first
-  call for a second connection.
-- A layout and a page loading the same store at once sent the same request twice.
-- List endpoints returned full objects, most of which the list never showed.
-- `api.iconify.design` was a silent fallback for icons.
-
-The measure for every change: a difference users notice, for as little extra code as possible,
-and no workarounds around the behaviour of Nuxt, Nuxt UI or `@nuxt/icon`.
+**Context:** The server templates sent avoidable requests and bytes. The route guard loaded the
+user and then the onboarding flag, one after another. On a public page with a session, the layout
+and the page each requested the user at the same time. Static files went out uncompressed unless
+the proxy compressed them, and `@nuxt/icon` fell back to `api.iconify.design` whenever the local
+icon endpoint was slow.
 
 **Decision:**
 
-- `nuxt-app` and `fullstack-nuxt-app` set `nitro.compressPublicAssets: true` for static files.
-  HTML and API responses are compressed by the reverse proxy (one line in Caddy, `gzip_types` in
-  nginx), not by code in the apps ([14 › Compression](14-deployment.md#compression)).
-- An app that calls a separate API serves it a second time on its own domain, at `/api/v1/` like
-  the full-stack shape ([14 › The API's domains](14-deployment.md#the-apis-domains)). That removes
-  the preflights and the second connection, so a `preconnect` plugin is not needed.
-- `AbstractStore` shares a refresh in flight between callers, per Nuxt app instance; only the
-  newest `refresh()` writes the state and `clear()` discards one in flight
-  ([07 › AbstractStore](07-state-and-data.md#abstractstore)).
-- Independent requests run in one `Promise.all`, in the route guard and at login. Rarely used
-  heavy libraries are imported on demand (`await import(…)`), slow lists load without blocking
-  navigation, and list endpoints return list-sized items
-  ([05 › List endpoints](05-api-contract.md#list-endpoints)).
-- Icons keep `@nuxt/icon`'s runtime loading from the app's own endpoint, with
-  `icon.fallbackToApi: false`. Server rendering already sends the first page's icons with the HTML
-  and Nuxt UI bundles its own, so a `clientBundle.scan` would only save one small request per batch
-  while every visitor downloads all icons up front. Pages rendered with `ssr: false` scan.
+- `GET /account` includes `onboarding_completed`, so the guard needs one request;
+  `useOnboardingStore().update()` patches the user store's copy after saving.
+- On a public page with a session cookie, the guard loads the user before the page renders, so the
+  layout and the page find it loaded.
+- `nitro.compressPublicAssets: true` for static files; the reverse proxy compresses HTML and API
+  responses ([14 › Compression](14-deployment.md#compression)).
+- `icon.fallbackToApi: false`.
+- Serving a separate API on the app's domain as well is an option, not a rule
+  ([14](14-deployment.md#optional-the-api-on-the-apps-domain)).
 
-**Rejected:** a Nitro plugin that overrides the icon endpoint's `Cache-Control` so browsers keep
-runtime-loaded icons (it patches another module's responses to save one small request per full
-page load), and `hono/compress` in the API (the reverse proxy already compresses, including the
-HTML the API can't reach). See [06 › Load performance](06-frontend-nuxt.md#load-performance).
+**Rejected:**
+
+- Sharing requests in flight inside `AbstractStore`: about 30 lines in every store's base class,
+  with ordering rules (only the newest refresh writes, `clear()` discards one in flight) that are
+  easy to get wrong, to save the one duplicate request the guard now avoids.
+- Loading the user and the onboarding flag in one `Promise.all` in the guard and at login: still
+  two requests, and the login page had to know whether the onboarding gate is on.
+- Making the API on the app's domain mandatory: two public entry points for one API, and proxy
+  rules that must keep the path encoded, to save a preflight per new URL.
+- `hono/compress` in the API (the proxy already compresses, including HTML the API never sees), and
+  a Nitro plugin that overrides the icon endpoint's `Cache-Control` (it patches another module's
+  responses to save one small request per page load).
 
 ## Known future work (not yet decided)
 

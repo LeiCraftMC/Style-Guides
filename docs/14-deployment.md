@@ -18,44 +18,44 @@ In production, run HTTP apps behind a reverse proxy (Nginx/Caddy/Traefik) that t
 
 ## Reverse proxy
 
-### The API's domains
+### Compression
 
-A backend service gets **its own domain** (`api.example.com`), and **every web app that calls it
-serves it a second time on the app's own domain, under `/api/`**: `app.example.com/api/v1/…` is
-forwarded to the API's `/v1/…`. The app then points `APPPREFIX_API_URL` at its own domain:
-`https://app.example.com/api/v1`. That is the same URL layout as the full-stack shape, whose API is
-built in at `/api/v1`.
+The proxy compresses what the apps send uncompressed: the server-rendered HTML and the API's JSON.
+The apps don't compress responses themselves; only the Nuxt apps' static files come precompressed
+(`nitro.compressPublicAssets`), and the proxies pass responses that are already encoded through
+unchanged.
 
-- **Why the app's domain:** the browser then calls the API on the page's own origin.
-  - A cross-origin request with an `Authorization` header first sends a CORS preflight
-    (`OPTIONS`). The API lets browsers reuse it for ten minutes (`maxAge: 600`), but only for that
-    exact URL, so every new URL (another id, another filter) waits an extra round trip. Same-origin
-    requests never send one.
-  - The API calls reuse the connection that loaded the page instead of opening a second one (DNS,
-    TCP, TLS) to another host before the first call.
-- **Why keep `api.example.com`:** everything that isn't that app's browser uses it: API keys,
-  scripts, other services and apps, the API reference and `/health`.
-- **Forward `/api/v1/`, not all of `/api/`.** Nuxt serves its own routes under `/api/` too (the
-  icon endpoint `/api/_nuxt_icon`), and those must keep reaching the app. A new API version gets
-  its own `/api/v2/` route.
-- **Strip `/api`, but keep the path encoded.** The API expects `/v1/…`, so the proxy removes the
-  `/api` prefix. It must forward the rest exactly as the browser sent it: decoding it on the way
-  turns an encoded `/` (`%2F`) in an id or a name into a path separator. nginx does exactly that
-  with the obvious `proxy_pass http://127.0.0.1:12500/v1/;`, so its example below takes the path
-  from `$request_uri` instead.
-- **One proxy, one hop.** Serve both domains from the reverse proxy on the API's host. The API
-  listens on loopback only and takes the client address from the last `X-Forwarded-For` entry
-  ([10 › Client address](10-auth.md#client-address)). An app host's proxy that forwards
-  `/api/v1/` to `https://api.example.com` adds a second hop, and the API would see that proxy's
-  address for every visitor.
-- **Nothing else changes.** The API authenticates with the `Authorization` header only, so the
-  app's cookies, which the browser now sends along, grant nothing. CORS stays configured
-  (`APPPREFIX_APP_URL`) for browsers that call `api.example.com` directly. In dev the app keeps
-  calling `http://localhost:12500/v1`.
+- **Caddy:** `encode zstd gzip` in each site block; it covers the usual text types.
+- **nginx:** `gzip on;` alone compresses only `text/html`. List the other types:
 
-The full-stack shape needs none of this: its API already is on the app's origin (`/api/v1`).
+  ```nginx
+  gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
+  gzip_types application/json application/javascript text/css text/plain image/svg+xml
+      application/manifest+json;
+  ```
 
-Caddy:
+- **Traefik:** add the `compress` middleware to the routers.
+
+### Optional: the API on the app's domain
+
+A `nuxt-app` calls its API on another domain (`api.example.com`). Every request carries an
+`Authorization` header across origins, so the browser sends a CORS preflight (`OPTIONS`) before
+each new URL (it may reuse one per URL for ten minutes), and it opens a second connection for the
+API. When that delay matters, the proxy can serve the API on the app's domain as well, at
+`/api/v1/` like the full-stack shape: `app.example.com/api/v1/…` goes to the API's `/v1/…`, and
+the app's `APPPREFIX_API_URL` becomes `https://app.example.com/api/v1`.
+
+- Forward only `/api/v1/`. Nuxt serves its own routes under `/api/` (the icon endpoint
+  `/api/_nuxt_icon`).
+- Strip `/api` without decoding the rest of the path, or an encoded `/` (`%2F`) in an id turns into
+  a path separator. Caddy's `uri strip_prefix` keeps it encoded; nginx's
+  `proxy_pass http://127.0.0.1:12500/v1/;` doesn't.
+- Do it in the proxy on the API's host, so the API still finds the visitor's address in
+  `X-Forwarded-For` ([10 › Client address](10-auth.md#client-address)).
+- Keep `api.example.com` for everything else (API keys, scripts, the API reference, `/health`) and
+  keep CORS configured for it.
 
 ```caddy
 api.example.com {
@@ -76,77 +76,6 @@ app.example.com {
 	}
 }
 ```
-
-nginx (certificate lines left out):
-
-```nginx
-# In the http block: the request path as the browser sent it (still encoded, with the query
-# string), minus the /api prefix.
-map $request_uri $api_request_uri {
-	~^/api(/v1/.*)$ $1;
-}
-
-server {
-	listen 443 ssl;
-	http2 on;
-	server_name api.example.com;
-
-	location / {
-		proxy_pass http://127.0.0.1:12500;
-		proxy_set_header Host $host;
-		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-		proxy_set_header X-Forwarded-Proto $scheme;
-	}
-}
-
-server {
-	listen 443 ssl;
-	http2 on;
-	server_name app.example.com;
-
-	# The API a second time: /api/v1/… here is the API's /v1/…. With a variable in proxy_pass,
-	# nginx sends that URI as it is instead of a decoded one.
-	location /api/v1/ {
-		proxy_pass http://127.0.0.1:12500$api_request_uri;
-		proxy_set_header Host $host;
-		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-		proxy_set_header X-Forwarded-Proto $scheme;
-	}
-
-	location / {
-		proxy_pass http://127.0.0.1:12510;
-		proxy_set_header Host $host;
-		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-		proxy_set_header X-Forwarded-Proto $scheme;
-	}
-}
-```
-
-Traefik: give the API service a second router with the rule
-``Host(`app.example.com`) && PathPrefix(`/api/v1/`)`` and a `stripPrefix` middleware for `/api`.
-It wins over the app's ``Host(`app.example.com`)`` router because Traefik ranks longer rules
-first.
-
-### Compression
-
-The proxy compresses what the apps send uncompressed: the server-rendered HTML and the API's JSON,
-which typically shrink to a fraction of their size. The apps don't compress responses themselves.
-Only the Nuxt apps' static files come precompressed (`nitro.compressPublicAssets`, see
-[06 › Load performance](06-frontend-nuxt.md#load-performance)), and all three proxies pass
-responses that are already encoded through unchanged.
-
-- **Caddy:** `encode zstd gzip` in each site block (above); it covers the usual text types.
-- **nginx:** `gzip on;` alone compresses only `text/html`. List the other types:
-
-  ```nginx
-  gzip on;
-  gzip_vary on;
-  gzip_min_length 1024;
-  gzip_types application/json application/javascript text/css text/plain image/svg+xml
-      application/manifest+json;
-  ```
-
-- **Traefik:** add the `compress` middleware to the routers.
 
 ## Backend services
 
@@ -335,8 +264,9 @@ This shape is stateless — no volumes, and the `HEALTHCHECK` probes `/` because
 route. Run `bun run build` before `docker build` (GitLab's `build.docker.yml` does both and pushes
 `:latest` from the default branch). Point the app at its API at runtime with
 `APPPREFIX_API_URL` / `APPPREFIX_APP_URL` — `APPPREFIX_API_URL` is the full API base URL including
-the version prefix, used verbatim. In production that is the API on the app's own domain
-(`https://app.example.com/api/v1`, see [The API's domains](#the-apis-domains)). The Nitro banner in
+the version prefix (e.g. `https://api.example.com/v1`; the client uses it verbatim, so a proxy
+serving the API under a different path only changes this value, see
+[Optional: the API on the app's domain](#optional-the-api-on-the-apps-domain)). The Nitro banner in
 `nuxt.config.ts` maps them to the `NUXT_PUBLIC_*` overrides at server start (set `NUXT_PUBLIC_*`
 directly only to override the prefixed values). The compose file
 ([`docker/docker-compose.yml`](../templates/nuxt-app/docker/docker-compose.yml)) pulls the
@@ -488,8 +418,8 @@ GitHub-hosted static sites deploy the same way with the opt-in
 the same `bash .gitlab/ci/deploy.sh`. The four `DEPLOY_REMOTE_*` values are repository secrets
 (Settings → Secrets and variables → Actions). See [13](13-git-and-ci.md#ci--github).
 
-The usual target is an Apache host: [`public/.htaccess`](../templates/static-site/public/.htaccess)
-is copied into the output and
+The target is an Apache host: [`public/.htaccess`](../templates/static-site/public/.htaccess) is
+copied into the output and
 
 - lets `/.well-known/` (ACME) through untouched;
 - 301-redirects trailing slashes (`/about/` → `/about`) and `…/index.html` to the clean URL;
@@ -497,99 +427,8 @@ is copied into the output and
   `DirectorySlash Off` and no directory listings);
 - uses `/404.html` as the 404 page.
 
-It only does the routing. Caching and compression are left to the server or the hosting provider:
-most do them already or take cache rules in their settings. On Apache, set them in the vhost or the
-provider's settings with the values below.
-
-### Other web servers and hosting providers
-
-A static site can also run on another web server or a hosting provider, where the `.htaccess` does
-nothing. Upload `.output/public/` and port its rules, plus caching and compression where the server
-or provider doesn't already do them:
-
-| What | Setting |
-| --- | --- |
-| Clean URLs | `/about` serves `about/index.html` or `about.html` |
-| Redirects | `/about/` and `/about/index.html` → `/about` (301) |
-| 404 page | `/404.html`, with status 404 |
-| ACME and listings | `/.well-known/` reachable as is; no directory listings |
-| Build files | `/_nuxt/*`: `Cache-Control: public, max-age=31536000, immutable` (the file names carry a content hash) |
-| Deployment check | `/_nuxt/builds/latest.json`: `Cache-Control: no-cache`, not the year-long rule (open tabs read it to notice a new deployment; Nuxt's own server keeps it out of the long cache too) |
-| Everything else | `Cache-Control: no-cache`. Without any header, browsers guess a lifetime from the file's age (hours to days) and keep showing the previous version after a deployment; `no-cache` makes them ask, which costs a 304 when nothing changed |
-| Compression | HTML, JS, CSS, JSON, SVG and text |
-
-Hosting providers usually handle clean URLs, `404.html` and compression on their own; check how
-they treat trailing slashes, and add the two cache rules in their settings.
-
-nginx (certificate lines left out; `root` is the uploaded `.output/public/`):
-
-```nginx
-server {
-	listen 443 ssl;
-	http2 on;
-	server_name www.example.com;
-	root /var/www/example;
-
-	error_page 404 /404.html;
-
-	# /about/ → /about and /about/index.html → /about (301).
-	rewrite ^/(.+)/$ /$1 permanent;
-	location ~ ^(.+)/index\.html$ {
-		return 301 $1$is_args$args;
-	}
-
-	# /about → about.html or about/index.html. nginx lists no directories by default.
-	location / {
-		add_header Cache-Control "no-cache";
-		try_files $uri $uri.html $uri/index.html =404;
-	}
-
-	location /_nuxt/ {
-		add_header Cache-Control "public, max-age=31536000, immutable";
-	}
-	location = /_nuxt/builds/latest.json {
-		add_header Cache-Control "no-cache";
-	}
-
-	gzip on;
-	gzip_vary on;
-	gzip_types application/javascript application/json text/css text/plain image/svg+xml
-		application/xml;
-}
-```
-
-Caddy:
-
-```caddy
-www.example.com {
-	root * /var/www/example
-	encode zstd gzip
-
-	# /about/ → /about and /about/index.html → /about (301).
-	@trailing path_regexp trailing ^(/.+?)/(index\.html)?$
-	redir @trailing {re.trailing.1}{?query} 301
-
-	handle /_nuxt/builds/latest.json {
-		header Cache-Control "no-cache"
-		file_server
-	}
-	handle /_nuxt/* {
-		header Cache-Control "public, max-age=31536000, immutable"
-		file_server
-	}
-	# /about → about.html or about/index.html. file_server lists no directories by default.
-	handle {
-		header Cache-Control "no-cache"
-		try_files {path} {path}.html {path}/index.html
-		file_server
-	}
-
-	handle_errors 404 {
-		rewrite * /404.html
-		file_server
-	}
-}
-```
+Other hosts (S3, GitLab Pages, Nginx) work too — upload `.output/public/` and replicate the
+clean-URL rules.
 
 ## CLI tools
 
@@ -650,9 +489,6 @@ probe liveness only — e.g. the login UI does.
 ## Checklist
 
 - [ ] App uses its own 12xxx port everywhere (scripts, Dockerfile, compose, env).
-- [ ] The API has its own domain, and every web app using it also serves it at `/api/v1/` on the
-      app's domain (prefix stripped, path kept encoded, by the proxy on the API's host); the app's
-      `APPPREFIX_API_URL` is `https://<app domain>/api/v1`.
 - [ ] The reverse proxy compresses HTML, JSON, JS, CSS and SVG (nginx: `gzip_types`).
 - [ ] Backend: `bun run compile linux-x64-baseline --no-version-tag` + `docker/Dockerfile`
       (binary name = `AppConstants.BINARY_NAME`); no `dist/` build.
@@ -673,9 +509,7 @@ probe liveness only — e.g. the login UI does.
   `APPPREFIX_API_TRUST_PROXY: true`; volumes use absolute host paths.
 - [ ] Static site: `nitro.preset: "static"`, `bun run generate` → `.output/public/`, `deploy.sh`
       with the `DEPLOY_REMOTE_*` variables (GitLab CI variables or GitHub secrets),
-      `public/.htaccess` for Apache; on another server or provider its rules are ported, and
-      `/_nuxt/*` is cached for a year everywhere ([Other web servers and hosting
-      providers](#other-web-servers-and-hosting-providers)).
+      `public/.htaccess` for Apache.
 - [ ] CLI: `package.json` version bumped, then `v*` tag → GitHub Release (`release.yml` copied
       from `shared/config/github-actions/`).
 - [ ] Config injected at runtime via env vars; booleans set to exactly `true`/`false` — empty

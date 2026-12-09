@@ -27,8 +27,9 @@ There are two token kinds, dispatched by prefix (`AppConstants.APP_KEYS_PREFIX`,
 The full token is `<prefix><id>:<base>`:
 
 - `id` — 32 random bytes as hex; the row's primary key, so the lookup is O(1).
-- `base` — 32 random bytes as hex; stored only as `hashed_token = Bun.password.hash(base)` (Bun's
-  default, argon2id). The full token is returned to the client **once**, at creation.
+- `base` — 32 random bytes as hex; stored only as `hashed_token = AuthUtils.hashTokenBase(base)`,
+  its SHA3-256 as hex ([Token hashes](#token-hashes)). The full token is returned to the client
+  **once**, at creation.
 
 The OpenAPI `securitySchemes.bearerAuth` is `type: "http", scheme: "bearer"` (plus a description) —
 **no `bearerFormat: "JWT"`**; see [04 — OpenAPI setup](04-backend-hono.md#openapi-setup).
@@ -65,7 +66,7 @@ run inside a caller's transaction.
 
 | Class | Methods |
 | --- | --- |
-| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `hashTokenBase(base)`, `verifyHashedTokenBase(base, hash)` (memoized, see below), `clearVerifiedTokenCache()` |
+| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `hashTokenBase(base)` (SHA3-256 hex), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
 | `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes it if expired), `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
 | `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)`, `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)` |
 | `AuthHandler` | `getTokenType(token)`, `getAuthContext(fullToken)`, `isValidAuthContext(ctx)`, `invalidateAuthContext(ctx)`, `invalidateAllAuthContextsForUser(userID)` (sessions **and** API keys), `changeUserRoleInAuthContexts(userID, role)` |
@@ -73,53 +74,24 @@ run inside a caller's transaction.
 
 The DB column is `hashed_token` on both `sessions` and `api_keys`.
 
-### Memoized token verification
+### Token hashes
 
-argon2id is slow on purpose: tens to a few hundred milliseconds (depending on the hardware) and
-64 MB per `Bun.password.verify`. Every authenticated request has to check its token, so
-`verifyHashedTokenBase` remembers each
-successful check:
+`hashTokenBase` hashes `base` with `LCrypt.sha256` (SHA3-256), the same helper reset tokens use.
+`verifyHashedTokenBase` hashes the presented `base` and compares it with `hashed_token`
+timing-safe. A fast hash is enough because `base` is 32 random bytes: nobody can guess it, so a
+slow hash would cost every request time and memory without making a leaked database any less
+useful to an attacker ([17 #30](17-decisions.md#30-token-secrets-are-stored-as-sha3-256)).
+Passwords, anything else a person picks, and short codes still need `Bun.password`.
 
-```ts
-/** Stored `hashed_token` → SHA-256 of the token base that matched it (LRU by insertion order). */
-protected static readonly verifiedTokenBases = new Map<string, Buffer>();
-protected static readonly VERIFIED_TOKEN_BASES_MAX = 10_000;
+Template versions before the switch stored `Bun.password.hash(base)` (argon2id, `$argon2id$…`).
+`verifyHashedTokenBase` still accepts those (`isLegacyTokenHash`), and `getSession` / `getApiKey`
+rewrite such a row to SHA3-256 the first time its token is used. The column stays `text`, so there
+is no migration file:
 
-static async verifyHashedTokenBase(tokenBase: string, hashedToken: string) {
-	const cache = AuthUtils.verifiedTokenBases;
-	const digest = crypto_createHash("sha256").update(tokenBase).digest();
-
-	const known = cache.get(hashedToken);
-	if (known && crypto_timingSafeEqual(known, digest)) {
-		cache.delete(hashedToken); // refresh recency
-		cache.set(hashedToken, known);
-		return true;
-	}
-
-	if (!(await Bun.password.verify(tokenBase, hashedToken))) {
-		return false;
-	}
-
-	cache.set(hashedToken, digest);
-	if (cache.size > AuthUtils.VERIFIED_TOKEN_BASES_MAX) {
-		const oldest = cache.keys().next().value;
-		if (oldest !== undefined) cache.delete(oldest);
-	}
-	return true;
-}
-```
-
-- Only the first request per token pays for argon2id; later ones compare two SHA-256 digests
-  (timing-safe), which takes microseconds and no extra memory.
-- **Only successes are cached.** A wrong secret misses (or mismatches) and pays the full argon2id
-  cost every time, so the cache does not help guessing.
-- **It never outlives the row.** `getSession` / `getApiKey` look the row up by `id` first; a
-  logged-out session, a deleted key or an invalidated account never reaches the check, so the cache
-  needs no invalidation hooks. Expiry is checked on the row, too.
-- It holds a SHA-256 of a 256-bit random secret, never the secret, and lives in process memory only
-  (bounded to 10 000 entries, least recently used evicted). Each instance warms its own cache.
-- Use the same pattern for any other slow hash that is checked on every request. Never for
-  passwords: a login is rare, and caching password checks would only help an attacker.
+- Sessions are all converted or expired within 7 days.
+- An API key is converted on first use. An unused one keeps its old hash, so the fallback stays.
+- The switch is one-way: the older code can't verify a converted row. Rolling back logs those
+  sessions out and breaks those API keys until the new version is deployed again.
 
 ## Middleware and guards
 
@@ -414,7 +386,7 @@ The initial-admin seed writes a reset token to the same table with the same hash
 | Secret | Hash | Why |
 | --- | --- | --- |
 | Passwords | `Bun.password.hash` / `Bun.password.verify` (argon2id) | slow, salted |
-| Session / API-key `base` | `Bun.password.hash` / `verify` (argon2id), memoized per hash after the first success | same; the row is found by `id`; the [memo](#memoized-token-verification) keeps argon2id off the hot path |
+| Session / API-key `base` | SHA3-256 via `AuthUtils.hashTokenBase(base)` (`LCrypt.sha256`) | 32 random bytes can't be guessed, so a fast hash is enough; the row is found by `id` ([Token hashes](#token-hashes)) |
 | Reset tokens | SHA3-256 via `LCrypt.sha256(token).toHex()` | deterministic, so the row can be looked up by hash; tokens are 64 random bytes and short-lived |
 
 The server-side password policy is `UserDataPolicies.Password`: 8–50 characters with an upper-case
@@ -458,9 +430,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
-	// Fresh per-user state for the new session, loaded in parallel. Loading the onboarding flag here
-	// too means the route guard doesn't have to fetch it after the redirect below.
-	await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().refresh()]);
+	// Fresh per-user state for the new session.
+	await useUserInfoStore().refresh();
+	await useOnboardingStore().clear();
 
 	await navigateTo(redirectUrl);
 }
@@ -532,35 +504,24 @@ const REQUIRE_ONBOARDING = true;
 - `PROTECTED_PREFIXES` and `ONBOARDING_ROUTE` need a valid session (checked by loading
   `useUserInfoStore()`, i.e. `GET /v1/account`); otherwise the cookie is cleared and the user goes
   to `/auth/login?url=<target>`.
-- The guard **loads independent data in parallel**: the user and (when the onboarding gate applies)
-  the onboarding flag come from one `Promise.all`, not one after another. Both stores fetch with
-  the auth redirect off, so with a dead token the only cost is one wasted request. When the guard
-  or the default layout needs more per-user data (preferences, the user's workspaces, …), add it
-  to the same `Promise.all`:
-
-  ```ts
-  const checkOnboarding = REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE;
-  const onboardingStore = useOnboardingStore();
-  const [user] = await Promise.all([
-  	store.use(),
-  	checkOnboarding ? onboardingStore.refreshIfNeeded() : undefined,
-  ]);
-  ```
 - `PUBLIC_ROUTES` are exceptions inside a protected prefix, matched with `SimpleRouteMatcher`
   (`[param]` segments supported).
-- **Onboarding gate:** with `REQUIRE_ONBOARDING`, a signed-in user whose
-  `GET /v1/account/preferences/onboarding` says `completed: false` is sent to `/welcome` before any
-  other protected page; `/welcome` marks it complete (finish or skip).
+- **Onboarding gate:** with `REQUIRE_ONBOARDING`, a signed-in user whose `GET /v1/account` says
+  `onboarding_completed: false` is sent to `/welcome` before any other protected page; `/welcome`
+  marks it complete (finish or skip). The flag is part of the account response so the guard needs
+  one request; `useOnboardingStore().update()` updates the user store's copy after saving.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, otherwise → `HOME_ROUTE`.
   The UI hides admin navigation for non-admins too, but the backend admin guard is the real check.
-- Everything else (landing page, marketing pages) is public. For a login-only app use
-  `PROTECTED_PREFIXES = ["/"]` and `HOME_ROUTE = "/"`.
+- Everything else (landing page, marketing pages) is public. With a session cookie the guard still
+  loads the user there, so the layout's header and the page find it loaded instead of both
+  requesting it at once. For a login-only app use `PROTECTED_PREFIXES = ["/"]` and
+  `HOME_ROUTE = "/"`.
 
 ## Checklist
 
-- [ ] Tokens are opaque `<prefix>_<sess|apikey>_<id>:<base>`; `base` stored only as a
-  `Bun.password` hash in `hashed_token`; verification memoized per hash (successes only, digest
-  compared timing-safe, bounded LRU).
+- [ ] Tokens are opaque `<prefix>_<sess|apikey>_<id>:<base>`; `base` stored only as its SHA3-256
+  (`hashTokenBase`) in `hashed_token`, compared timing-safe; legacy argon2id rows are rewritten on
+  first use.
 - [ ] `bearerFormat: "JWT"` is **not** set in the OpenAPI security scheme.
 - [ ] `AuthContext` is the `session` / `apiKey` / `unauthenticated` union; read it via
   `AuthHandler.AuthContext.*`.
@@ -585,4 +546,4 @@ const REQUIRE_ONBOARDING = true;
   internal `url`s.
 - [ ] Logout, password change, and account deletion clear the store and the cookie.
 - [ ] Route guard constants (`PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, onboarding)
-  tuned per project; independent loads in the guard run in one `Promise.all`.
+  tuned per project.

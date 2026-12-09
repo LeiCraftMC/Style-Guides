@@ -31,12 +31,6 @@ template stores are in [`shared/frontend/app/composables/stores/`](../shared/fro
   session cookie first).
 - `use()` returns `Readonly<Ref<T | null>>`. Change state only through the store's own methods
   (subclasses write via `useRaw()`).
-- **Requests in flight are shared.** `refreshIfNeeded()`, and so an auto-fetching `use()`, joins a
-  refresh that is already running for the same store, so a guard, a layout and a page that need the
-  same data at once send one request. It is tracked per Nuxt app instance, which on the server
-  means per request, so users never share one. `refresh()` always fetches, and only the newest
-  `refresh()` writes the state; `clear()` discards the result of one still in flight, so a logout
-  during a load can't bring the previous user's data back.
 
 The template's user store,
 [`useUserStore.ts`](../shared/frontend/app/composables/stores/useUserStore.ts). The file exports
@@ -121,10 +115,11 @@ export function useAdminUsersStore() {
 ```
 
 Editable, backend-persisted store — the template's
-[`useOnboardingStore.ts`](../shared/frontend/app/composables/stores/useOnboardingStore.ts), which
-drives the onboarding gate in `auth.global.ts`:
+[`useOnboardingStore.ts`](../shared/frontend/app/composables/stores/useOnboardingStore.ts), used by
+`pages/welcome.vue`:
 
 ```ts
+import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import { ModifiableAbstractStore } from "~/utils/abstractStore";
 
 export interface OnboardingData {
@@ -173,6 +168,8 @@ class OnboardingStore extends ModifiableAbstractStore<OnboardingData, Partial<On
 		if (!response.success) {
 			throw new Error(response.message || "Failed to save onboarding state.");
 		}
+
+		await useUserInfoStore().update({ onboarding_completed: merged.completed });
 	}
 }
 
@@ -182,6 +179,9 @@ export function useOnboardingStore() {
 ```
 
 `update()` throws on failure so the caller (`pages/welcome.vue`) can toast and stay on the page.
+The onboarding gate in `auth.global.ts` reads the same flag from the user store
+(`onboarding_completed` in `GET /account`, so the guard needs one request), which is why `update()`
+patches that copy after saving.
 
 ### Using stores
 
@@ -200,12 +200,10 @@ if (!userInfoStore.isValid(user)) {
 ```
 
 - `store.isValid(await store.use())` is the one-line "signed in?" check (the guard uses it).
-- `refreshIfNeeded()` fetches only when empty (or waits for the refresh already in flight);
-  `refresh()` always refetches.
+- `refreshIfNeeded()` fetches only when empty; `refresh()` always refetches.
 - After a successful mutation, patch the store (`userInfoStore.update({ … })`) or `refresh()` it.
-- **Login** refreshes the user and onboarding stores in parallel, so the new session gets fresh
-  per-user state and the route guard finds the onboarding flag already loaded
-  (`pages/auth/login.vue`):
+- **Login** refreshes the user store and clears the onboarding store so the new session gets fresh
+  per-user state (`pages/auth/login.vue`):
 
   ```ts
   updateAPIClient(result.data.token);
@@ -213,11 +211,9 @@ if (!userInfoStore.isValid(user)) {
   	maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days with "remember me"
   });
 
-  await Promise.all([useUserInfoStore().refresh(), useOnboardingStore().refresh()]);
+  await useUserInfoStore().refresh();
+  await useOnboardingStore().clear();
   ```
-
-  A project that turns `REQUIRE_ONBOARDING` off should `clear()` the onboarding store here
-  instead, to skip a request it never needs.
 
 - **Logout** clears local state regardless of the API result (`components/dashboard/UserMenu.vue`):
 
@@ -588,23 +584,6 @@ Nuxt page
   └─ components read from stores / refs, never from static globals
 ```
 
-**Several independent loads** — start them together, not one after another. Every `await` in a
-row adds a full round trip before the page can render:
-
-```ts
-// ✅ one round trip
-const [user] = await Promise.all([
-	useUserInfoStore().use(),
-	useOnboardingStore().refreshIfNeeded(),
-]);
-
-// ❌ two round trips
-const user = await useUserInfoStore().use();
-await useOnboardingStore().refreshIfNeeded();
-```
-
-Only keep them sequential when the second request needs the first one's result.
-
 ## Don't do this
 
 - ❌ Static `export const store = reactive({ user: null })` — leaks across SSR requests.
@@ -615,18 +594,17 @@ Only keep them sequential when the second request needs the first one's result.
 - ❌ Calling `useUserInfoStore()` without importing it — stores in `composables/stores/` are not
   auto-imported.
 - ❌ Hand-written interfaces for API payloads — derive them from `~/api-client` types.
-- ❌ `await a(); await b();` for two independent requests — use `Promise.all`.
+- ❌ `await a(); await b();` for two independent loads — each `await` adds a round trip; start
+  them together with `Promise.all`.
 
 ## Checklist
 
-- [ ] Global state is stored via `useState` through `AbstractStore` (the current copy, which shares
-      requests in flight).
+- [ ] Global state is stored via `useState` through `AbstractStore`.
 - [ ] Stores are classes with a public constructor calling `super(key, options)`, created by
       `useXxxStore()` factories and imported explicitly from `~/composables/stores/`.
 - [ ] Store `fetchData()` returns `null` early without a session and uses `useAPI(…, true)`.
-- [ ] Login refreshes the user and onboarding stores in one `Promise.all`; logout clears
-      the user store and the cookie.
-- [ ] Independent loads run in one `Promise.all`.
+- [ ] Login refreshes the user store and clears the onboarding store; logout clears the user store
+      and the cookie.
 - [ ] Server data fetching uses `useAPIAsyncData` / `useAPILazyAsyncData` with unique keys.
 - [ ] Client-triggered actions use plain `useAPI` (or `useAPIAsyncRequestTask`) + a toast.
 - [ ] Nested routes share data via `useSubrouterInjectedData` and breadcrumbs/SEO/toolbar via

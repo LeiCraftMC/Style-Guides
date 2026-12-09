@@ -37,10 +37,13 @@ export default defineNuxtConfig({
 	css: ["~/assets/css/main.css"],
 
 	icon: {
+		// Load icons only from this app's own endpoint (/api/_nuxt_icon), never from api.iconify.design.
 		fallbackToApi: false,
 	},
 
 	nitro: {
+		// Write .gz/.br next to each compressible public file (≥ 1 KB) at build time; Nitro serves
+		// those instead of the original.
 		compressPublicAssets: true,
 
 		rollupConfig: {
@@ -252,34 +255,11 @@ Use Lucide icons through NuxtUI's icon naming: `i-lucide-house`, `i-lucide-setti
 `i-lucide-trash-2`. `UButton`, `UInput`, `UNavigationMenu` items, `UBadge` and `UIcon` accept them
 via `icon` / `trailing-icon` / `name`.
 
-**Server apps (`nuxt-app`, `fullstack-nuxt-app`) load icons from their own server.** They keep
-`@nuxt/icon`'s defaults and only set `icon: { fallbackToApi: false }`:
-
-- **Icons on the first page come with the HTML.** Server rendering writes the CSS of every icon on
-  the page into the HTML, from the installed `@iconify-json/lucide`, so the first render needs no
-  icon request.
-- **Nuxt UI's own icons are always bundled.** Nuxt UI adds the icons its components use (menu,
-  close, chevrons) to the client bundle itself.
-- **Any other icon loads when it first appears** (after a client-side navigation, in a menu or a
-  modal) from the app's `/api/_nuxt_icon` endpoint: one small same-origin request per batch, kept in
-  memory for the rest of the visit. Names built at runtime (`` `i-lucide-${name}` ``) work the same
-  way.
-- **`fallbackToApi: false`** keeps `api.iconify.design` out entirely. With the default (`true`),
-  browsers switch to Iconify whenever the local endpoint is slow or fails, which sends the visitor's
-  IP to a third party (see [Static content sites](#static-content-sites)), and the server fetches
-  any collection that isn't installed from Iconify.
-
-Don't set `icon.provider: "none"` in a server app (it turns the endpoint off, so icons outside the
-bundle render blank), and don't add `icon.clientBundle.scan` either: it would only save that one
-request per batch, and every visitor would download all of the app's icons up front.
-
-**Pages rendered only in the browser** (`ssr: false`, globally or through `routeRules`) are the
-exception: nothing comes with the HTML, so every icon on the first screen waits for the endpoint.
-Such apps set `icon.clientBundle.scan` with `globInclude: ["app/**/*.{vue,ts}"]` (the default scan
-skips `.ts` files such as navigation lists); runtime-built names still load from the endpoint.
-
-Static sites have no server to load from, so they bundle everything with `provider: "none"` (see
-[Static content sites](#static-content-sites)).
+The server apps (`nuxt-app`, `fullstack-nuxt-app`) keep `@nuxt/icon`'s defaults, so icons load
+from the app's own `/api/_nuxt_icon` endpoint, and set `icon: { fallbackToApi: false }`: with the
+default, a slow or failing endpoint makes browsers fetch from `api.iconify.design`, which sends
+visitors' IP addresses to a third party. Static sites have no server to load from, so they bundle
+every icon instead (see [Static content sites](#static-content-sites)).
 
 ## Public runtime config
 
@@ -469,7 +449,6 @@ export default defineNuxtRouteMiddleware((to) => {
 driven by the user store. Tune the constants per project:
 
 ```ts
-import { useOnboardingStore } from "~/composables/stores/useOnboardingStore";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
 const HOME_ROUTE = "/dashboard";
@@ -499,20 +478,20 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		return;
 	}
 
-	if (!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE])) return;
-	if (SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)) return;
+	if (
+		!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE]) ||
+		SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)
+	) {
+		// Public page. With a session, load the user here, once, so the layout and the page don't
+		// both request it at the same time.
+		if (token) await store.use();
+		return;
+	}
 
 	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
 	if (!token) return navigateTo(loginRoute);
 
-	// Independent requests, so load them in parallel instead of one after another. Both stores
-	// fetch with the auth redirect off, so a dead token only costs a wasted onboarding request.
-	const checkOnboarding = REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE;
-	const onboardingStore = useOnboardingStore();
-	const [user] = await Promise.all([
-		store.use(),
-		checkOnboarding ? onboardingStore.refreshIfNeeded() : undefined,
-	]);
+	const user = await store.use();
 	if (!store.isValid(user)) {
 		sessionToken.set(null);
 		return navigateTo(loginRoute);
@@ -520,7 +499,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
 	// page marks onboarding complete when the user finishes or skips it.
-	if (checkOnboarding && !onboardingStore.completed.value) {
+	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE && !user.value.onboarding_completed) {
 		return navigateTo(ONBOARDING_ROUTE);
 	}
 
@@ -533,56 +512,21 @@ export default defineNuxtRouteMiddleware(async (to) => {
 - **`/auth/*`** is for signed-out users: a valid session is sent on to `HOME_ROUTE`; a stale token
   is cleared and the user stays on the auth page.
 - **`PROTECTED_PREFIXES`** (and `ONBOARDING_ROUTE`) need a valid session, else
-  `/auth/login?url=<fullPath>`. Everything else (landing, marketing pages) is public.
+  `/auth/login?url=<fullPath>`. Everything else (landing, marketing pages) is public; with a
+  session cookie the guard still loads the user there, so the header and the page share it.
 - **`PUBLIC_ROUTES`** are exceptions inside a protected prefix, matched with
   [`SimpleRouteMatcher`](../shared/frontend/app/utils/routeMatcher.ts) (`[param]` segments work:
   `"/dashboard/share/[id]"`).
 - **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users who haven't completed onboarding
-  are sent to `/welcome` first (`/welcome` itself is excluded, so it never loops).
+  (`onboarding_completed` in `GET /account`) are sent to `/welcome` first (`/welcome` itself is
+  excluded, so it never loops).
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
-- **Parallel loading:** the guard runs on every navigation and blocks the page, so independent
-  requests go into one `Promise.all` (user + onboarding flag here). Add any further per-user data
-  the guard or the default layout waits for to the same `Promise.all`, never as another `await`
-  after it.
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
   match-all) and `HOME_ROUTE = "/"`; list any public pages in `PUBLIC_ROUTES`.
 
 The login page follows `?url=` only for internal paths (`/…`, not `//…`) and defaults to
 `/dashboard`. Signup lives at `/auth/signup` (UI only in the templates).
-
-## Load performance
-
-The shipped defaults, and what to keep when you add to an app:
-
-- **The API is served on the app's own domain too** in production
-  (`https://app.example.com/api/v1`, next to its own `api.example.com`). Same-origin calls need no CORS preflight before each new URL
-  and no second connection to open. See
-  [14 › The API's domains](14-deployment.md#the-apis-domains).
-- **Static files are precompressed.** The server templates set `nitro.compressPublicAssets: true`,
-  so the build writes `.gz` / `.br` next to every compressible public file of 1 KB or more (most of
-  `_nuxt/`), and Nitro serves those directly. The HTML and API responses are compressed by the
-  reverse proxy ([14 › Compression](14-deployment.md#compression)).
-- **Icons come with the page.** Server rendering puts the first page's icons into the HTML and Nuxt
-  UI bundles its own; the rest load from the app's own endpoint ([Icon system](#icon-system)).
-- **Independent requests run in parallel**: in the route guard, at login (the user and the
-  onboarding flag), and anywhere a page awaits several stores
-  (`await Promise.all([a.refreshIfNeeded(), b.refreshIfNeeded()])`, not two `await`s).
-- **Data that doesn't change per navigation lives in a store** (`AbstractStore` with
-  `refreshIfNeeded()`) instead of being refetched by every page, e.g. a per-account settings lookup
-  that several pages need. Callers that need it at the same time share one request
-  ([07 › AbstractStore](07-state-and-data.md#abstractstore)).
-- **Slow lists don't block navigation.** When a view waits on a slow source, load it with
-  `useAPILazyAsyncData` instead of `useAPIAsyncData` and show skeleton rows, so the page opens at
-  once ([07 › `useAPI` helpers](07-state-and-data.md#useapi-helpers)). Not worth it for fast
-  requests: the skeleton flashes and the layout shifts.
-- **Redirect-only routes redirect before rendering**: in `routeRules` (`redirect`) or the route
-  guard, not in a page that renders and then calls `navigateTo`.
-- **Rarely used heavy libraries are imported on demand**: `await import("…")` inside the handler
-  that needs it, not a top-level import, keeps them out of the bundle of everyone who never uses
-  them: editors, chart libraries, PDF/ZIP tooling and the like.
-- **Ask the API only for what the view shows.** A list endpoint returns list-sized items rather than
-  full objects; the details load when they open ([05 › List endpoints](05-api-contract.md#list-endpoints)).
 
 ## API access
 
@@ -875,12 +819,8 @@ It is `static-site` plus:
 - [ ] Nuxt 4 `app/` srcDir; no `compatibilityVersion`/`srcDir` settings; `compatibilityDate` pinned.
 - [ ] Tailwind v4 via CSS import; no `tailwind.config.js`.
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
-- [ ] Lucide icons only (`i-lucide-*`). Server apps: `icon.fallbackToApi: false`, no
-      `icon.provider: "none"`, no `clientBundle.scan` (unless pages render with `ssr: false`).
-- [ ] Server apps: `nitro.compressPublicAssets: true`. `nuxt-app` in production: `APPPREFIX_API_URL`
-      on the app's own domain ([14](14-deployment.md#the-apis-domains)).
-- [ ] Independent requests in one `Promise.all` (route guard, after login); heavy, rarely used
-      libraries loaded with `await import(…)`.
+- [ ] Lucide icons only (`i-lucide-*`); server apps set `icon.fallbackToApi: false`.
+- [ ] Server apps set `nitro.compressPublicAssets: true`.
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).
