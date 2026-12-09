@@ -210,7 +210,7 @@ if (!userInfoStore.isValid(user)) {
 
   ```ts
   updateAPIClient(result.data.token);
-  useAppCookies().sessionToken.set(result.data.token, {
+  await useAppCookies().sessionToken.set(result.data.token, {
   	maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days with "remember me"
   });
 
@@ -368,9 +368,14 @@ Use [`useAppCookies`](../shared/frontend/app/composables/useAppCookies.ts) for t
 const cookies = useAppCookies();
 const token = cookies.sessionToken.get().value; // get() returns the useCookie ref
 
-cookies.sessionToken.set(result.data.token, { maxAge: 60 * 60 * 24 * 30 }); // merged with defaults
+await cookies.sessionToken.set(result.data.token, { maxAge: 60 * 60 * 24 * 30 }); // merged with defaults
 cookies.sessionToken.set(null); // sign out
 ```
+
+`set()` resolves once the cookie is written. Await it before anything that reads the cookie back,
+such as a store refresh right after login: a cookie with `maxAge` or `expires` gets its own
+`useCookie` ref and is written only on Vue's next flush, so until then `get()` returns the old
+value.
 
 Defaults: `path: "/"`, `secure: true`, `sameSite: "lax"`, `httpOnly: false` (the client must read
 the token to feed `updateAPIClient`). The cookie name is `<PREFIX>_session_token` (e.g.

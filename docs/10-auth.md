@@ -429,7 +429,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	}
 
 	updateAPIClient(result.data.token);
-	useAppCookies().sessionToken.set(result.data.token, {
+	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
+	// refresh below reads the cookie to decide whether to fetch.
+	await useAppCookies().sessionToken.set(result.data.token, {
 		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 

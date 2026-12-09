@@ -30,9 +30,16 @@ class AppCookie<T extends string | null | undefined> {
 		return useCookie(this.name);
 	}
 
-	set(value: T, options?: CookieOptionsWithoutReadonly<T>) {
+	/**
+	 * Sets the cookie; the returned promise resolves once it is written. A cookie with `maxAge` or
+	 * `expires` gets its own `useCookie` ref, which writes `document.cookie` only when Vue flushes
+	 * its watchers, so until then `get()` still returns the old value. Await `set()` before code
+	 * that reads the cookie back, e.g. a store refresh right after login.
+	 */
+	async set(value: T, options?: CookieOptionsWithoutReadonly<T>) {
 		const merged = { ...this.options, ...options } as CookieOptionsWithoutReadonly<T> | undefined;
 		useCookie(this.name, merged).value = value;
+		await nextTick();
 	}
 }
 
