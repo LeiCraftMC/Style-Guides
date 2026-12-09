@@ -427,10 +427,15 @@ copied into the output and
 - 301-redirects trailing slashes (`/about/` → `/about`) and `…/index.html` to the clean URL;
 - serves `/folder/index.html` for `/folder` and `/about.html` for `/about` (clean URLs, with
   `DirectorySlash Off` and no directory listings);
-- uses `/404.html` as the 404 page.
+- uses `/404.html` as the 404 page;
+- sets `Cache-Control` (with `mod_headers`): `/_nuxt/*` build files, whose names carry a content
+  hash, for a year (`public, max-age=31536000, immutable`); everything else, including
+  `/_nuxt/builds/`, `no-cache`. `deploy.sh` deletes old files (`rsync --delete`), so a page a
+  browser kept from before a deployment could point at build files that are gone; `no-cache` makes
+  it ask, which costs a 304 when nothing changed.
 
 Other hosts (S3, GitLab Pages, Nginx) work too — upload `.output/public/` and replicate the
-clean-URL rules.
+clean-URL and cache rules.
 
 ## CLI tools
 

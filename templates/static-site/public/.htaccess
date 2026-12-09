@@ -37,3 +37,15 @@ RewriteCond %{REQUEST_FILENAME}.html -f
 RewriteRule ^(.*)$ $1.html [END]
 
 ErrorDocument 404 /404.html
+
+# 7. CACHING (needs mod_headers)
+# Build files under /_nuxt/ have a content hash in their names, so browsers keep them for a year.
+# Everything else, including /_nuxt/builds/ (open tabs read it to notice a new deployment), is
+# revalidated on every visit: deploy.sh replaces files with rsync --delete, so a cached page
+# could point at build files that no longer exist. Unchanged files then cost only a 304.
+<IfModule mod_headers.c>
+	Header set Cache-Control "no-cache"
+	<If "%{REQUEST_URI} =~ m#^/_nuxt/# && %{REQUEST_URI} !~ m#^/_nuxt/builds/#">
+		Header set Cache-Control "public, max-age=31536000, immutable"
+	</If>
+</IfModule>
