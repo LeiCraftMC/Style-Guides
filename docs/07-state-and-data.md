@@ -115,10 +115,11 @@ export function useAdminUsersStore() {
 ```
 
 Editable, backend-persisted store — the template's
-[`useOnboardingStore.ts`](../shared/frontend/app/composables/stores/useOnboardingStore.ts), which
-drives the onboarding gate in `auth.global.ts`:
+[`useOnboardingStore.ts`](../shared/frontend/app/composables/stores/useOnboardingStore.ts), used by
+`pages/welcome.vue`:
 
 ```ts
+import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import { ModifiableAbstractStore } from "~/utils/abstractStore";
 
 export interface OnboardingData {
@@ -155,7 +156,10 @@ class OnboardingStore extends ModifiableAbstractStore<OnboardingData, Partial<On
 
 	/** Updates the local state and persists it to the backend. */
 	override async update(updates: Partial<OnboardingData>) {
-		await this.refreshIfNeeded();
+		// Load the stored state only when the update leaves a field to merge.
+		if (updates.completed === undefined) {
+			await this.refreshIfNeeded();
+		}
 		const current = this.useRaw();
 
 		const merged: OnboardingData = {
@@ -167,6 +171,8 @@ class OnboardingStore extends ModifiableAbstractStore<OnboardingData, Partial<On
 		if (!response.success) {
 			throw new Error(response.message || "Failed to save onboarding state.");
 		}
+
+		await useUserInfoStore().update({ onboarding_completed: merged.completed });
 	}
 }
 
@@ -176,6 +182,9 @@ export function useOnboardingStore() {
 ```
 
 `update()` throws on failure so the caller (`pages/welcome.vue`) can toast and stay on the page.
+The onboarding gate in `auth.global.ts` reads the same flag from the user store
+(`onboarding_completed` in `GET /account`, so the guard needs one request), which is why `update()`
+patches that copy after saving.
 
 ### Using stores
 
@@ -201,7 +210,7 @@ if (!userInfoStore.isValid(user)) {
 
   ```ts
   updateAPIClient(result.data.token);
-  useAppCookies().sessionToken.set(result.data.token, {
+  await useAppCookies().sessionToken.set(result.data.token, {
   	maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days with "remember me"
   });
 
@@ -359,9 +368,14 @@ Use [`useAppCookies`](../shared/frontend/app/composables/useAppCookies.ts) for t
 const cookies = useAppCookies();
 const token = cookies.sessionToken.get().value; // get() returns the useCookie ref
 
-cookies.sessionToken.set(result.data.token, { maxAge: 60 * 60 * 24 * 30 }); // merged with defaults
+await cookies.sessionToken.set(result.data.token, { maxAge: 60 * 60 * 24 * 30 }); // merged with defaults
 cookies.sessionToken.set(null); // sign out
 ```
+
+`set()` resolves once the cookie is written. Await it before anything that reads the cookie back,
+such as a store refresh right after login: a cookie with `maxAge` or `expires` gets its own
+`useCookie` ref and is written only on Vue's next flush, so until then `get()` returns the old
+value.
 
 Defaults: `path: "/"`, `secure: true`, `sameSite: "lax"`, `httpOnly: false` (the client must read
 the token to feed `updateAPIClient`). The cookie name is `<PREFIX>_session_token` (e.g.
@@ -588,6 +602,8 @@ Nuxt page
 - ❌ Calling `useUserInfoStore()` without importing it — stores in `composables/stores/` are not
   auto-imported.
 - ❌ Hand-written interfaces for API payloads — derive them from `~/api-client` types.
+- ❌ `await a(); await b();` for two independent loads — each `await` adds a round trip; start
+  them together with `Promise.all`.
 
 ## Checklist
 

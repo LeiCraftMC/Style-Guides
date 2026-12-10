@@ -19,10 +19,10 @@ useSeoMeta({
 const toast = useToast();
 
 const onboardingStore = useOnboardingStore();
-const [user] = await Promise.all([useUserInfoStore().use(), onboardingStore.refreshIfNeeded()]);
+const user = await useUserInfoStore().use();
 
 // Already onboarded (e.g. opened /welcome directly) → nothing to do here.
-if (onboardingStore.completed.value) {
+if (user.value?.onboarding_completed) {
 	await navigateTo("/dashboard");
 }
 

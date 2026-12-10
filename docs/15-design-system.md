@@ -97,7 +97,9 @@ marks there: `AppIcon.vue`, `AppLogo.vue`, and the static sites' inline-SVG `LCM
 
 Static sites bundle every icon at build time and never fetch from the Iconify API (`icon.provider:
 "none"`, see [06](06-frontend-nuxt.md#static-content-sites)), so an icon whose name is built at
-runtime (`` `i-lucide-${name}` ``) must be listed in `icon.clientBundle.icons`.
+runtime (`` `i-lucide-${name}` ``) must be listed in `icon.clientBundle.icons`. Server apps load
+icons from their own endpoint and never from Iconify either (see
+[06 › Icon system](06-frontend-nuxt.md#icon-system)).
 
 **Code-block labels.** Nuxt UI shows a filename icon for ` ```lang [label] ` blocks and defaults to
 vscode-icons. static-site-with-docs maps every default key to Lucide in

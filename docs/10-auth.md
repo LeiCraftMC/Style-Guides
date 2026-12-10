@@ -27,8 +27,9 @@ There are two token kinds, dispatched by prefix (`AppConstants.APP_KEYS_PREFIX`,
 The full token is `<prefix><id>:<base>`:
 
 - `id` — 32 random bytes as hex; the row's primary key, so the lookup is O(1).
-- `base` — 32 random bytes as hex; stored only as `hashed_token = Bun.password.hash(base)` (Bun's
-  default, argon2id). The full token is returned to the client **once**, at creation.
+- `base` — 32 random bytes as hex; stored only as `hashed_token = AuthUtils.digestTokenBase(base)`,
+  its SHA3-256 as hex ([Token hashes](#token-hashes)). The full token is returned to the client
+  **once**, at creation.
 
 The OpenAPI `securitySchemes.bearerAuth` is `type: "http", scheme: "bearer"` (plus a description) —
 **no `bearerFormat: "JWT"`**; see [04 — OpenAPI setup](04-backend-hono.md#openapi-setup).
@@ -65,13 +66,35 @@ run inside a caller's transaction.
 
 | Class | Methods |
 | --- | --- |
-| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `hashTokenBase(base)`, `verifyHashedTokenBase(base, hash)` |
+| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `digestTokenBase(base)` (SHA3-256 hex), `hashTokenBase(base)` (`@deprecated`, argon2id), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
 | `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes it if expired), `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
 | `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)`, `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)` |
 | `AuthHandler` | `getTokenType(token)`, `getAuthContext(fullToken)`, `isValidAuthContext(ctx)`, `invalidateAuthContext(ctx)`, `invalidateAllAuthContextsForUser(userID)` (sessions **and** API keys), `changeUserRoleInAuthContexts(userID, role)` |
 | `AuthHandler.AuthContext` | `get(c)`, `getAsSession(c)`, `getAsApiKey(c)`, `set(c, ctx)` — the only way routes touch `c.get("authContext")` |
 
 The DB column is `hashed_token` on both `sessions` and `api_keys`.
+
+### Token hashes
+
+`digestTokenBase` hashes `base` with `LCrypt.sha256` (SHA3-256), the same helper reset tokens use.
+`verifyHashedTokenBase` hashes the presented `base` and compares it with `hashed_token`
+timing-safe. A fast hash is enough because `base` is 32 random bytes: nobody can guess it, so a
+slow hash would cost every request time and memory without making a leaked database any less
+useful to an attacker ([17 #30](17-decisions.md#30-token-secrets-are-stored-as-sha3-256)).
+Passwords, anything else a person picks, and short codes still need `Bun.password`.
+
+Template versions before the switch stored `Bun.password.hash(base)` (argon2id, `$argon2id$…`);
+`hashTokenBase` still returns that and is `@deprecated` in favour of `digestTokenBase`.
+`verifyHashedTokenBase` accepts both (`isLegacyTokenHash`), and `getSession` / `getApiKey` rewrite
+an argon2id row to SHA3-256 the first time its token is used. The column stays `text`, so there is
+no migration file:
+
+- Sessions are all converted or expired within 7 days.
+- An API key is converted on first use. An unused one keeps its old hash, so the fallback stays.
+- The switch is one-way: code from before it throws on a converted row, so after a rollback every
+  request with such a token fails with 500 until the new version is deployed again. The template
+  frontend then drops its cookie and asks the user to sign in; API-key clients see the 500s. The
+  same happens while an old and a new backend serve the same database side by side.
 
 ## Middleware and guards
 
@@ -366,7 +389,7 @@ The initial-admin seed writes a reset token to the same table with the same hash
 | Secret | Hash | Why |
 | --- | --- | --- |
 | Passwords | `Bun.password.hash` / `Bun.password.verify` (argon2id) | slow, salted |
-| Session / API-key `base` | `Bun.password.hash` / `verify` (argon2id) | same; the row is found by `id` |
+| Session / API-key `base` | SHA3-256 via `AuthUtils.digestTokenBase(base)` (`LCrypt.sha256`) | 32 random bytes can't be guessed, so a fast hash is enough; the row is found by `id` ([Token hashes](#token-hashes)) |
 | Reset tokens | SHA3-256 via `LCrypt.sha256(token).toHex()` | deterministic, so the row can be looked up by hash; tokens are 64 random bytes and short-lived |
 
 The server-side password policy is `UserDataPolicies.Password`: 8–50 characters with an upper-case
@@ -406,7 +429,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	}
 
 	updateAPIClient(result.data.token);
-	useAppCookies().sessionToken.set(result.data.token, {
+	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
+	// refresh below reads the cookie to decide whether to fetch.
+	await useAppCookies().sessionToken.set(result.data.token, {
 		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
 	});
 
@@ -486,18 +511,25 @@ const REQUIRE_ONBOARDING = true;
   to `/auth/login?url=<target>`.
 - `PUBLIC_ROUTES` are exceptions inside a protected prefix, matched with `SimpleRouteMatcher`
   (`[param]` segments supported).
-- **Onboarding gate:** with `REQUIRE_ONBOARDING`, a signed-in user whose
-  `GET /v1/account/preferences/onboarding` says `completed: false` is sent to `/welcome` before any
-  other protected page; `/welcome` marks it complete (finish or skip).
+- **Onboarding gate:** with `REQUIRE_ONBOARDING`, a signed-in user whose `GET /v1/account` says
+  `onboarding_completed: false` is sent to `/welcome` before any other protected page; `/welcome`
+  marks it complete (finish or skip). The flag is part of the account response so the guard needs
+  one request; `useOnboardingStore().update()` updates the user store's copy after saving. Only an
+  explicit `false` gates: when the flag is missing (a backend from before it, or a preference row
+  that can't be read) the gate is skipped rather than sending every user to `/welcome`. Deploy the
+  backend before the frontend when both change.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, otherwise → `HOME_ROUTE`.
   The UI hides admin navigation for non-admins too, but the backend admin guard is the real check.
-- Everything else (landing page, marketing pages) is public. For a login-only app use
-  `PROTECTED_PREFIXES = ["/"]` and `HOME_ROUTE = "/"`.
+- Everything else (landing page, marketing pages) is public. With a session cookie the guard still
+  loads the user there, so the layout's header and the page find it loaded instead of both
+  requesting it at once. For a login-only app use `PROTECTED_PREFIXES = ["/"]` and
+  `HOME_ROUTE = "/"`.
 
 ## Checklist
 
-- [ ] Tokens are opaque `<prefix>_<sess|apikey>_<id>:<base>`; `base` stored only as a
-  `Bun.password` hash in `hashed_token`.
+- [ ] Tokens are opaque `<prefix>_<sess|apikey>_<id>:<base>`; `base` stored only as its SHA3-256
+  (`digestTokenBase`) in `hashed_token`, compared timing-safe; legacy argon2id rows are rewritten on
+  first use.
 - [ ] `bearerFormat: "JWT"` is **not** set in the OpenAPI security scheme.
 - [ ] `AuthContext` is the `session` / `apiKey` / `unauthenticated` union; read it via
   `AuthHandler.AuthContext.*`.

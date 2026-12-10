@@ -82,8 +82,10 @@ duplicate (and drift from) it:
 ```
 
 Copy [`shared/config/renovate.json`](../shared/config/renovate.json) to `.gitlab/renovate.json`.
-Add project-specific rules there only when a project really needs them, and never one that holds a
-dependency on an old version — see [02 › Dependency versions](02-tooling.md#dependency-versions).
+Add project-specific rules there only when a project really needs them. A rule that holds a
+dependency on an old version is only for the exception in
+[02 › Dependency versions](02-tooling.md#dependency-versions): a major that a required tool can't
+run yet, such as TypeScript 7 in the Nuxt apps.
 
 ## CI / GitLab
 

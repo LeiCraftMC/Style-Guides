@@ -36,7 +36,16 @@ export default defineNuxtConfig({
 	ssr: true,
 	css: ["~/assets/css/main.css"],
 
+	icon: {
+		// Load icons only from this app's own endpoint (/api/_nuxt_icon), never from api.iconify.design.
+		fallbackToApi: false,
+	},
+
 	nitro: {
+		// Write .gz/.br next to each compressible public file (≥ 1 KB) at build time; Nitro serves
+		// those instead of the original.
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			output: {
 				banner: (function () {
@@ -86,6 +95,8 @@ The full-stack [`nuxt.config.ts`](../templates/fullstack-nuxt-app/nuxt.config.ts
 	compatibilityDate: "2026-09-01",
 
 	nitro: {
+		compressPublicAssets: true,
+
 		rollupConfig: {
 			external: ["bun:sqlite"],
 
@@ -243,6 +254,16 @@ MindCode. `neutral: slate` is org-wide. See [15 — Design system](15-design-sys
 Use Lucide icons through NuxtUI's icon naming: `i-lucide-house`, `i-lucide-settings`,
 `i-lucide-trash-2`. `UButton`, `UInput`, `UNavigationMenu` items, `UBadge` and `UIcon` accept them
 via `icon` / `trailing-icon` / `name`.
+
+The server apps (`nuxt-app`, `fullstack-nuxt-app`) keep `@nuxt/icon`'s defaults, so icons load
+from the app's own `/api/_nuxt_icon` endpoint, and set `icon: { fallbackToApi: false }`: with the
+default, a slow or failing endpoint makes browsers fetch from `api.iconify.design`, which sends
+visitors' IP addresses to a third party. The endpoint then serves only installed collections, so
+install an `@iconify-json/<set>` package for every icon set the app uses. An app that renders
+entirely in the browser (`ssr: false`) gets no icons with the HTML, so it also sets
+`icon.clientBundle.scan` with `globInclude: ["app/**/*.{vue,ts}"]` (the default scan skips `.ts`
+files). Static sites have no server to load from, so they bundle every icon instead (see
+[Static content sites](#static-content-sites)).
 
 ## Public runtime config
 
@@ -432,7 +453,6 @@ export default defineNuxtRouteMiddleware((to) => {
 driven by the user store. Tune the constants per project:
 
 ```ts
-import { useOnboardingStore } from "~/composables/stores/useOnboardingStore";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
 const HOME_ROUTE = "/dashboard";
@@ -462,8 +482,15 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		return;
 	}
 
-	if (!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE])) return;
-	if (SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)) return;
+	if (
+		!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE]) ||
+		SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)
+	) {
+		// Public page. With a session, load the user here, once, so the layout and the page don't
+		// both request it at the same time.
+		if (token) await store.use();
+		return;
+	}
 
 	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
 	if (!token) return navigateTo(loginRoute);
@@ -474,12 +501,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		return navigateTo(loginRoute);
 	}
 
-	if (REQUIRE_ONBOARDING && to.path !== ONBOARDING_ROUTE) {
-		const onboardingStore = useOnboardingStore();
-		await onboardingStore.refreshIfNeeded();
-		if (!onboardingStore.completed.value) {
-			return navigateTo(ONBOARDING_ROUTE);
-		}
+	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
+	// page marks onboarding complete when the user finishes or skips it. Only an explicit `false`
+	// gates: a backend that doesn't send the flag (older, or unreadable preference) skips the gate
+	// instead of sending every user to `/welcome`.
+	if (
+		REQUIRE_ONBOARDING &&
+		to.path !== ONBOARDING_ROUTE &&
+		user.value.onboarding_completed === false
+	) {
+		return navigateTo(ONBOARDING_ROUTE);
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
@@ -491,12 +522,14 @@ export default defineNuxtRouteMiddleware(async (to) => {
 - **`/auth/*`** is for signed-out users: a valid session is sent on to `HOME_ROUTE`; a stale token
   is cleared and the user stays on the auth page.
 - **`PROTECTED_PREFIXES`** (and `ONBOARDING_ROUTE`) need a valid session, else
-  `/auth/login?url=<fullPath>`. Everything else (landing, marketing pages) is public.
+  `/auth/login?url=<fullPath>`. Everything else (landing, marketing pages) is public; with a
+  session cookie the guard still loads the user there, so the header and the page share it.
 - **`PUBLIC_ROUTES`** are exceptions inside a protected prefix, matched with
   [`SimpleRouteMatcher`](../shared/frontend/app/utils/routeMatcher.ts) (`[param]` segments work:
   `"/dashboard/share/[id]"`).
-- **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users who haven't completed onboarding
-  are sent to `/welcome` first (`/welcome` itself is excluded, so it never loops).
+- **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users whose `GET /account` says
+  `onboarding_completed: false` are sent to `/welcome` first (`/welcome` itself is excluded, so it
+  never loops). A missing flag skips the gate, so deploy the backend before the frontend.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
@@ -796,7 +829,8 @@ It is `static-site` plus:
 - [ ] Nuxt 4 `app/` srcDir; no `compatibilityVersion`/`srcDir` settings; `compatibilityDate` pinned.
 - [ ] Tailwind v4 via CSS import; no `tailwind.config.js`.
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
-- [ ] Lucide icons only (`i-lucide-*`).
+- [ ] Lucide icons only (`i-lucide-*`); server apps set `icon.fallbackToApi: false`.
+- [ ] Server apps set `nitro.compressPublicAssets: true`.
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).

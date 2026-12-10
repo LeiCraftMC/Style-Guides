@@ -16,6 +16,67 @@ Every app keeps its own 12xxx port in dev and prod, never `3000` (see
 
 In production, run HTTP apps behind a reverse proxy (Nginx/Caddy/Traefik) that terminates TLS.
 
+## Reverse proxy
+
+### Compression
+
+The proxy compresses what the apps send uncompressed: the server-rendered HTML and the API's JSON.
+The apps don't compress responses themselves; only the Nuxt apps' static files come precompressed
+(`nitro.compressPublicAssets`), and the proxies pass responses that are already encoded through
+unchanged.
+
+- **Caddy:** `encode zstd gzip` in each site block; it covers the usual text types.
+- **nginx:** `gzip on;` alone compresses only `text/html`. List the other types:
+
+  ```nginx
+  gzip on;
+  gzip_vary on;
+  gzip_min_length 1024;
+  gzip_types application/json application/javascript text/css text/plain image/svg+xml
+      application/manifest+json;
+  ```
+
+- **Traefik:** add the `compress` middleware to the routers.
+
+### Optional: the API on the app's domain
+
+A `nuxt-app` calls its API on another domain (`api.example.com`). Every request carries an
+`Authorization` header across origins, so the browser sends a CORS preflight (`OPTIONS`) before
+each new URL (it may reuse one per URL for ten minutes), and it opens a second connection for the
+API. When that delay matters, the proxy can serve the API on the app's domain as well, at
+`/api/v1/` like the full-stack shape: `app.example.com/api/v1/…` goes to the API's `/v1/…`, and
+the app's `APPPREFIX_API_URL` becomes `https://app.example.com/api/v1`.
+
+- Forward only `/api/v1/`. Nuxt serves its own routes under `/api/` (the icon endpoint
+  `/api/_nuxt_icon`).
+- Strip `/api` without decoding the rest of the path, or an encoded `/` (`%2F`) in an id turns into
+  a path separator. Caddy's `uri strip_prefix` keeps it encoded; nginx's
+  `proxy_pass http://127.0.0.1:12500/v1/;` doesn't.
+- Do it in the proxy on the API's host, so the API still finds the visitor's address in
+  `X-Forwarded-For` ([10 › Client address](10-auth.md#client-address)).
+- Keep `api.example.com` for everything else (API keys, scripts, the API reference, `/health`) and
+  keep CORS configured for it.
+
+```caddy
+api.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:12500
+}
+
+app.example.com {
+	encode zstd gzip
+
+	# The API a second time: /api/v1/… here is the API's /v1/….
+	handle /api/v1/* {
+		uri strip_prefix /api
+		reverse_proxy 127.0.0.1:12500
+	}
+	handle {
+		reverse_proxy 127.0.0.1:12510
+	}
+}
+```
+
 ## Backend services
 
 Backend services deploy as a **compiled Bun binary** (with the Drizzle migrations embedded via
@@ -204,11 +265,14 @@ route. Run `bun run build` before `docker build` (GitLab's `build.docker.yml` do
 `:latest` from the default branch). Point the app at its API at runtime with
 `APPPREFIX_API_URL` / `APPPREFIX_APP_URL` — `APPPREFIX_API_URL` is the full API base URL including
 the version prefix (e.g. `https://api.example.com/v1`; the client uses it verbatim, so a proxy
-serving the API under a different path only changes this value). The Nitro banner in
+serving the API under a different path only changes this value, see
+[Optional: the API on the app's domain](#optional-the-api-on-the-apps-domain)). The Nitro banner in
 `nuxt.config.ts` maps them to the `NUXT_PUBLIC_*` overrides at server start (set `NUXT_PUBLIC_*`
 directly only to override the prefixed values). The compose file
 ([`docker/docker-compose.yml`](../templates/nuxt-app/docker/docker-compose.yml)) pulls the
-registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`.
+registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`. When an
+update changes both, deploy the backend first: the frontend may read fields only the new backend
+sends (e.g. `onboarding_completed` in `GET /account`).
 
 ### Full-stack Nuxt (Hono in `server/`)
 
@@ -363,10 +427,15 @@ copied into the output and
 - 301-redirects trailing slashes (`/about/` → `/about`) and `…/index.html` to the clean URL;
 - serves `/folder/index.html` for `/folder` and `/about.html` for `/about` (clean URLs, with
   `DirectorySlash Off` and no directory listings);
-- uses `/404.html` as the 404 page.
+- uses `/404.html` as the 404 page;
+- sets `Cache-Control` (with `mod_headers`): `/_nuxt/*` build files, whose names carry a content
+  hash, for a year (`public, max-age=31536000, immutable`); everything else, including
+  `/_nuxt/builds/`, `no-cache`. `deploy.sh` deletes old files (`rsync --delete`), so a page a
+  browser kept from before a deployment could point at build files that are gone; `no-cache` makes
+  it ask, which costs a 304 when nothing changed.
 
 Other hosts (S3, GitLab Pages, Nginx) work too — upload `.output/public/` and replicate the
-clean-URL rules.
+clean-URL and cache rules.
 
 ## CLI tools
 
@@ -427,6 +496,7 @@ probe liveness only — e.g. the login UI does.
 ## Checklist
 
 - [ ] App uses its own 12xxx port everywhere (scripts, Dockerfile, compose, env).
+- [ ] The reverse proxy compresses HTML, JSON, JS, CSS and SVG (nginx: `gzip_types`).
 - [ ] Backend: `bun run compile linux-x64-baseline --no-version-tag` + `docker/Dockerfile`
       (binary name = `AppConstants.BINARY_NAME`); no `dist/` build.
 - [ ] Backend image: binary (migrations embedded via `--asset`) + the `drizzle/migrations`

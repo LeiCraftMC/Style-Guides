@@ -3,7 +3,12 @@ import { randomUUID } from "crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { Hono } from "hono";
 import { API } from "../src/api";
-import { AuthHandler, AuthUtils, SessionHandler } from "../src/api/utils/authHandler";
+import {
+	APIKeyHandler,
+	AuthHandler,
+	AuthUtils,
+	SessionHandler,
+} from "../src/api/utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../src/api/utils/clientIP";
 import { AccountModel } from "../src/api/versions/v1/routes/account/model";
 import { AccountPreferencesModel } from "../src/api/versions/v1/routes/account/preferences/model";
@@ -665,6 +670,7 @@ describe("Account routes", async () => {
 		expect(data.display_name).toBe(testUser.display_name);
 		expect(data.email).toBe(testUser.email);
 		expect(data.role).toBe("user");
+		expect(data.onboarding_completed).toBe(false);
 	});
 
 	test("PUT /v1/account updates profile fields", async () => {
@@ -1116,6 +1122,13 @@ describe("Account Preferences Routes", async () => {
 
 		expect(data.completed).toBe(true);
 
+		// The route guard reads the same flag from GET /account.
+		const account = await makeAPIRequest("/v1/account", {
+			authToken: session_token,
+			expectedBodySchema: AccountModel.GetInfo.Response,
+		});
+		expect(account.onboarding_completed).toBe(true);
+
 		const dbresult = DB.instance()
 			.select()
 			.from(DB.Tables.userPreferences)
@@ -1131,6 +1144,22 @@ describe("Account Preferences Routes", async () => {
 
 	test("GET /v1/account/preferences/onboarding without auth fails", async () => {
 		await makeAPIRequest("/v1/account/preferences/onboarding", {}, 401);
+	});
+
+	test("GET /v1/account leaves onboarding_completed out when the stored preference can't be read", async () => {
+		const brokenUser = await seedUser("user");
+		const brokenSession = await seedSession(brokenUser.id).then((s) => s.token);
+		DB.instance()
+			.insert(DB.Tables.userPreferences)
+			.values({ user_id: brokenUser.id, key: "onboarding", data: { completed: "yes" } } as any)
+			.run();
+
+		const data = await makeAPIRequest("/v1/account", {
+			authToken: brokenSession,
+			expectedBodySchema: AccountModel.GetInfo.Response,
+		});
+		expect(data.id).toBe(brokenUser.id);
+		expect(data.onboarding_completed).toBeUndefined();
 	});
 
 	test("GET /v1/account/preferences returns every preference with defaults when nothing is saved yet", async () => {
@@ -1226,6 +1255,103 @@ describe("Account Preferences Routes", async () => {
 
 	test("GET /v1/account/preferences without auth fails", async () => {
 		await makeAPIRequest("/v1/account/preferences", {}, 401);
+	});
+});
+
+describe("Token hash storage", async () => {
+	let user: SeededUser;
+
+	beforeAll(async () => {
+		user = await seedUser("user");
+	});
+
+	function getSessionRow(id: string) {
+		return DB.instance().select().from(DB.Tables.sessions).where(eq(DB.Tables.sessions.id, id)).get();
+	}
+
+	/** A session row as template versions before the SHA3-256 switch stored it (argon2id). */
+	async function seedLegacySession() {
+		const id = AuthUtils.createRandomTokenID();
+		const base = AuthUtils.createBaseToken();
+		DB.instance()
+			.insert(DB.Tables.sessions)
+			.values({
+				id,
+				hashed_token: await Bun.password.hash(base),
+				user_id: user.id,
+				user_role: user.role,
+				expires_at: Date.now() + 60 * 60 * 1000,
+			})
+			.run();
+		return { id, token: AuthUtils.getFullToken(SessionHandler.SESSION_TOKEN_PREFIX, id, base) };
+	}
+
+	test("new session tokens are stored as the SHA3-256 of their base", async () => {
+		const { token } = await seedSession(user.id);
+		const tokenParts = AuthUtils.getTokenParts(token);
+		expect(tokenParts).not.toBeNull();
+		if (!tokenParts) return;
+
+		expect(getSessionRow(tokenParts.id)?.hashed_token).toBe(
+			AuthUtils.digestTokenBase(tokenParts.base),
+		);
+	});
+
+	test("the deprecated hashTokenBase still returns an argon2id hash that verifies", async () => {
+		const base = AuthUtils.createBaseToken();
+		const hash = await AuthUtils.hashTokenBase(base);
+
+		expect(AuthUtils.isLegacyTokenHash(hash)).toBe(true);
+		expect(await AuthUtils.verifyHashedTokenBase(base, hash)).toBe(true);
+	});
+
+	test("a legacy argon2id session keeps working and is rewritten to SHA3-256 on first use", async () => {
+		const legacy = await seedLegacySession();
+
+		await makeAPIRequest("/v1/auth/session", { authToken: legacy.token }, 200);
+		expect(AuthUtils.isLegacyTokenHash(getSessionRow(legacy.id)?.hashed_token ?? "$")).toBe(false);
+
+		await makeAPIRequest("/v1/auth/session", { authToken: legacy.token }, 200);
+	});
+
+	test("a wrong secret for a legacy session is rejected and leaves the row unchanged", async () => {
+		const legacy = await seedLegacySession();
+		const before = getSessionRow(legacy.id)?.hashed_token;
+		const wrongToken = AuthUtils.getFullToken(
+			SessionHandler.SESSION_TOKEN_PREFIX,
+			legacy.id,
+			AuthUtils.createBaseToken(),
+		);
+
+		await makeAPIRequest("/v1/auth/session", { authToken: wrongToken }, 401);
+		expect(getSessionRow(legacy.id)?.hashed_token).toBe(before);
+	});
+
+	test("a legacy argon2id API key keeps working and is rewritten to SHA3-256 on first use", async () => {
+		const id = AuthUtils.createRandomTokenID();
+		const base = AuthUtils.createBaseToken();
+		DB.instance()
+			.insert(DB.Tables.apiKeys)
+			.values({
+				id,
+				hashed_token: await Bun.password.hash(base),
+				user_id: user.id,
+				user_role: user.role,
+				description: "legacy key",
+				expires_at: null,
+			})
+			.run();
+		const token = AuthUtils.getFullToken(APIKeyHandler.API_KEY_PREFIX, id, base);
+
+		expect((await AuthHandler.getAuthContext(token))?.type).toBe("apiKey");
+		const row = DB.instance()
+			.select()
+			.from(DB.Tables.apiKeys)
+			.where(eq(DB.Tables.apiKeys.id, id))
+			.get();
+		expect(row?.hashed_token).toBe(AuthUtils.digestTokenBase(base));
+
+		expect((await AuthHandler.getAuthContext(token))?.type).toBe("apiKey");
 	});
 });
 

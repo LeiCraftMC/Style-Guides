@@ -204,8 +204,8 @@ remove it before committing.
 ## CLI env loading
 
 CLI tools that accept an explicit env-file option load it with `dotenv` in non-overwriting mode, so
-the file does not stomp already-set environment variables (the CLI template ships `dotenv` as a
-dependency but no env-file option — add one when you need it):
+the file does not stomp already-set environment variables (the CLI template ships neither an
+env-file option nor `dotenv` — add both when you need them):
 
 ```ts
 import { config as dotenvConfig } from "dotenv";

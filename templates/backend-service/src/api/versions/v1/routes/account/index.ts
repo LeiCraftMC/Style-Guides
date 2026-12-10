@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import { DB } from "../../../../../db";
-import { type DrizzleDB } from "../../../../../db/utils";
+import type { DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
@@ -54,7 +54,18 @@ router.get(
 			throw new Error("User not found but session exists");
 		}
 
-		const userWithoutSensitive = AccountModel.GetInfo.Response.parse(user);
+		// Included so the frontend's route guard needs only this one request. A stored preference
+		// that no longer parses leaves the flag out (the guard then skips the onboarding gate)
+		// instead of failing the whole request and with it every sign-in.
+		const onboarding = await UserPreferencesHandler.getOnboarding(user.id).catch((error) => {
+			Logger.error("Failed to read the onboarding preference", error.stack || error.message || error);
+			return null;
+		});
+
+		const userWithoutSensitive = AccountModel.GetInfo.Response.parse({
+			...user,
+			onboarding_completed: onboarding?.completed,
+		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
 	},

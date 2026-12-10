@@ -18,11 +18,10 @@
 	},
 	"dependencies": {
 		"@cleverjs/cli": "^2.4.0",
-		"@cleverjs/utils": "^1.2.5",
-		"dotenv": "^18.0.10"
+		"@cleverjs/utils": "^1.2.5"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.9",
+		"@biomejs/biome": "^2.6.10",
 		"@types/bun": "^1.4.5",
 		"typescript": "^7.0.2"
 	},

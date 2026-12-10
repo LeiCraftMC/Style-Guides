@@ -401,6 +401,64 @@ so no deprecation shim (#26). See
 [05 — API contract](05-api-contract.md#updateapiclient-and-useapi) and
 [06 — Frontend](06-frontend-nuxt.md#public-runtime-config).
 
+## 30. Token secrets are stored as SHA3-256
+
+**Context:** Session and API-key secrets were stored as argon2id hashes (`Bun.password.hash`), so
+every authenticated request ran argon2id: tens to hundreds of milliseconds and 64 MB of memory per
+request. A slow hash only slows down guessing. These secrets are 32 random bytes (2²⁵⁶ values), so
+guessing one is out of reach at any hash speed, even with the database in hand.
+
+**Decision:** `hashed_token` holds the SHA3-256 of the secret as hex (`AuthUtils.digestTokenBase`,
+via `LCrypt.sha256` like reset tokens), compared timing-safe. NIST SP 800-63B-4 §3.1.2.2 draws the
+same line: an approved hash for random secrets of 112 bits or more, a password hashing scheme only
+below that. Passwords stay on argon2id. Rows that still hold an argon2id hash are accepted and
+rewritten to SHA3-256 the first time their token is used, so there is no migration file and nobody
+is logged out. Per #26 the new hash got a new name: `hashTokenBase` keeps returning an argon2id
+hash and is `@deprecated`, and `verifyHashedTokenBase` keeps its signature and accepts both. See
+[10 › Token hashes](10-auth.md#token-hashes).
+
+**Rejected:**
+
+- An in-memory cache of successful argon2id checks: a process-wide map with eviction, and still
+  argon2id on each token's first request per process, to speed up a hash that adds no security
+  here.
+- HMAC with a server-side key: a database leak alone would reveal nothing even in theory, but it
+  needs a new required secret, and losing or rotating it logs everyone out and breaks every API
+  key, for no real gain with 256-bit secrets.
+
+## 31. Server Nuxt apps: load-performance defaults
+
+**Context:** The server templates sent avoidable requests and bytes. The route guard loaded the
+user and then the onboarding flag, one after another. On a public page with a session, the layout
+and the page each requested the user at the same time. Static files went out uncompressed unless
+the proxy compressed them, and `@nuxt/icon` fell back to `api.iconify.design` whenever the local
+icon endpoint was slow.
+
+**Decision:**
+
+- `GET /account` includes `onboarding_completed`, so the guard needs one request;
+  `useOnboardingStore().update()` patches the user store's copy after saving.
+- On a public page with a session cookie, the guard loads the user before the page renders, so the
+  layout and the page find it loaded.
+- `nitro.compressPublicAssets: true` for static files; the reverse proxy compresses HTML and API
+  responses ([14 › Compression](14-deployment.md#compression)).
+- `icon.fallbackToApi: false`.
+- Serving a separate API on the app's domain as well is an option, not a rule
+  ([14](14-deployment.md#optional-the-api-on-the-apps-domain)).
+
+**Rejected:**
+
+- Sharing requests in flight inside `AbstractStore`: about 30 lines in every store's base class,
+  with ordering rules (only the newest refresh writes, `clear()` discards one in flight) that are
+  easy to get wrong, to save the one duplicate request the guard now avoids.
+- Loading the user and the onboarding flag in one `Promise.all` in the guard and at login: still
+  two requests, and the login page had to know whether the onboarding gate is on.
+- Making the API on the app's domain mandatory: two public entry points for one API, and proxy
+  rules that must keep the path encoded, to save a preflight per new URL.
+- `hono/compress` in the API (the proxy already compresses, including HTML the API never sees), and
+  a Nitro plugin that overrides the icon endpoint's `Cache-Control` (it patches another module's
+  responses to save one small request per page load).
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
