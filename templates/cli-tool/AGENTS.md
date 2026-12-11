@@ -3,6 +3,14 @@
 You are working in a LeiCraftMC CLI tool. Follow the LeiCraftMC Style Guides:
 https://github.com/LeiCraftMC/Style-Guides.
 
+## Style guide sync
+
+Created from the `cli-tool` template. Last synced with the guide at commit
+`<style-guide-commit>` (`<YYYY-MM-DD>`). To sync, list what changed since then in a clone of the
+guide, apply what fits this project, run the checks and update both values:
+`git log --oneline <style-guide-commit>..main -- templates/cli-tool shared docs`
+([docs/16](https://github.com/LeiCraftMC/Style-Guides/blob/main/docs/16-ai-tooling.md#syncing-a-project-with-the-guide)).
+
 ## Must read
 
 - [docs/00-overview.md](https://github.com/LeiCraftMC/Style-Guides/blob/main/docs/00-overview.md)

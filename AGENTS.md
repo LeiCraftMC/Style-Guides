@@ -71,6 +71,10 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
   package rather than coding around it. Never update blindly: read the changelog of every major
   for breaking changes, then run all checks and a build ([`docs/02`](docs/02-tooling.md#updating-safely)).
 - If you created a new project from a template, replace `<ProjectName>`, the `APPPREFIX` /
-  `appprefix` prefixes, the `<PREFIX>` cookie name and the default port.
+  `appprefix` prefixes, the `<PREFIX>` cookie name and the default port, and fill in the
+  **Style guide sync** section of its `AGENTS.md` (template, guide commit, date).
+- To sync a project with the guide, start from the commit in that section: apply what changed
+  since then in `templates/<template>/`, `shared/` and `docs/` where it fits, then update the commit
+  and date ([`docs/16`](docs/16-ai-tooling.md#syncing-a-project-with-the-guide)).
 
 When unsure about a convention, search [`docs/`](docs/) and [`shared/`](shared/) first.

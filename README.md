@@ -64,8 +64,10 @@ delete what your project doesn't need.
 `README.md`: replace `<ProjectName>`, the `APPPREFIX` env prefix / `appprefix` token prefix, the
 `<PREFIX>` session-cookie name (Nuxt), and give the app its **own port** (the defaults above, never
 `3000`; see [docs/02 — Ports](docs/02-tooling.md#ports--one-unique-port-per-app-dev--prod)).
+Fill in the **Style guide sync** section of its `AGENTS.md` with the guide commit you copied from.
 In an existing project, pull the core files from [`shared/`](shared/) — they sit at the same paths as
-in the templates — rather than re-implementing them.
+in the templates — rather than re-implementing them. To sync a project with the guide, start from
+the commit in that section ([docs/16](docs/16-ai-tooling.md#syncing-a-project-with-the-guide)).
 
 **Contributing to an existing project** — read the relevant [`docs/`](docs/) pages first. When in
 doubt, the existing codebase + this guide are the authority; generic internet advice is not.

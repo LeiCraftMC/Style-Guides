@@ -459,12 +459,28 @@ icon endpoint was slow.
   a Nitro plugin that overrides the icon endpoint's `Cache-Control` (it patches another module's
   responses to save one small request per page load).
 
+## 32. Projects copy guide code and record their last synced commit
+
+**Context:** Projects get the guide's code by copying a template and, later, files from `shared/`.
+A fix reaches a project only when someone copies it again: in December 2026 every derived project
+was behind the templates' auth fixes. Publishing the security core from this repo as versioned
+packages was considered.
+
+**Decision:** Keep copying, and re-implementing where a project differs; syncing is done by hand,
+with AI tools. Each project's `AGENTS.md` names the template it came from and the guide commit it
+was last synced with, so a sync starts from the changes since that commit
+([16 › Syncing a project with the guide](16-ai-tooling.md#syncing-a-project-with-the-guide)).
+
+**Rejected for now:** packages. A fix would arrive with `bun update`, but every change needs a
+release, projects can't adapt package code, and the routes, schema and UI, where many fixes land,
+would still be copied. Packaging selected components may come later.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
 taken: accessibility/contrast standards, i18n/localization, observability/metrics, pagination
-envelope extension, backup/restore for SQLite beyond the Vault CLI, and a `shared/` package
-publishing roadmap.
+envelope extension, and backup/restore for SQLite beyond the Vault CLI. (Publishing `shared/` as
+packages: not for now, see #32.)
 
 **TypeScript 7 for the Nuxt templates.** The backend template is on TypeScript 7; the Nuxt
 templates stay on 6 because vue-tsc doesn't support 7 yet, and on Bun they don't type-check

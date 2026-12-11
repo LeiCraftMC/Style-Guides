@@ -14,7 +14,9 @@ application repos, keep them short: point to this guide, then list repo-specific
 
 Every template ships both files, ready to adapt:
 
-- `AGENTS.md` — "Must read" links into this guide for the shape, then the shape's non-negotiables
+- `AGENTS.md` — a **Style guide sync** section
+  ([below](#syncing-a-project-with-the-guide)), "Must read" links into this guide for the shape,
+  then the shape's non-negotiables
   (e.g. `useAPI` only, never hand-edit `*.gen.ts`, Biome before finishing, Conventional Commits).
   `static-site-with-docs` adds a **Docs** section (new pages go in `content/docs/`, register them in
   `app/data/docs.ts`).
@@ -168,9 +170,28 @@ shortcuts:
 - ESLint / Prettier — Biome is the formatter/linter.
 - `@hono/swagger-ui` — use Scalar via `@scalar/hono-api-reference`.
 
+## Syncing a project with the guide
+
+Projects copy the guide's code instead of installing it
+([17 #32](17-decisions.md#32-projects-copy-guide-code-and-record-their-last-synced-commit)), so a
+fix reaches a project only when someone syncs it. Every template's `AGENTS.md` therefore has a
+**Style guide sync** section: the template the project was created from, and the guide commit and
+date it was last synced with.
+
+- **New project:** fill in the guide commit you copied from (`git rev-parse --short HEAD` in the
+  guide) and the date.
+- **Sync:** in a clone of the guide, list what changed since that commit:
+  `git log --oneline <commit>..main -- templates/<template> shared docs`. Apply what fits the
+  project — a breaking change comes with a `@deprecated` path and a migration note
+  ([17 #26](17-decisions.md#26-breaking-template-changes-go-through-deprecation)) — run the
+  project's checks, then update the commit and the date.
+- Keep deliberate differences, and note them in the project's `AGENTS.md` or `CLAUDE.md` so the
+  next sync doesn't undo them.
+
 ## Checklist
 
 - [ ] `AGENTS.md` and `CLAUDE.md` in every repo root (Nuxt apps keep the Frontend conventions).
+- [ ] `AGENTS.md` has a filled-in **Style guide sync** section (template, guide commit, date).
 - [ ] `.claude/settings.json` copied from the matching `shared/config/claude-settings.*.json`, with
       `commands` + `fileScan.exclude` adjusted to the project.
 - [ ] No `permissions.allow` rules shipped in `.claude/settings.json`.
