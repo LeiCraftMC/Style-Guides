@@ -22,7 +22,7 @@ export namespace AdminUsersModel.GetAll {
 	});
 	export type Query = z.infer<typeof Query>;
 
-	export const Response = z.array(SafeUser);
+	export const Response = z.array(AdminUsersModel.SafeUser);
 	export type Response = z.infer<typeof Response>;
 }
 
@@ -42,7 +42,7 @@ export namespace AdminUsersModel.Create {
 	});
 	export type Body = z.infer<typeof Body>;
 
-	export const Response = SafeUser;
+	export const Response = AdminUsersModel.SafeUser;
 	export type Response = z.infer<typeof Response>;
 }
 

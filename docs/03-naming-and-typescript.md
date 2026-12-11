@@ -141,7 +141,12 @@ Every Zod schema has a co-exported type. Models live in a namespace with `Body` 
   }
   ```
   Schemas shared by several operations go in a plain `namespace <Resource>Model { … }` block in
-  the same file (e.g. `AdminUsersModel.SafeUser`, reused by `AdminUsersModel.GetAll`).
+  the same file (e.g. `AdminUsersModel.SafeUser`, reused by `AdminUsersModel.GetAll`). Refer to
+  them by their **full name** in the other blocks: `z.array(AdminUsersModel.SafeUser)`, not
+  `z.array(SafeUser)`. TypeScript accepts the bare name, and tsc, esbuild and Bun compile it to the
+  full one, but oxc — the compiler inside Rolldown (Vite 8, and Nitro 3 in Nuxt 5) — leaves it bare,
+  which throws a `ReferenceError` at startup, or when a function that uses it is called. Inside a
+  single block (the nested form below) bare names are fine.
 - **Nested** — one top-level `<Resource>Model` namespace with a nested namespace per operation
   (API-Server, Status-Page, MindCode). Fine for small, tightly-grouped schemas (one level of
   nesting):
