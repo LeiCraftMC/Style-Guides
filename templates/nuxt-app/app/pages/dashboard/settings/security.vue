@@ -148,7 +148,7 @@ async function onDeleteAccount() {
 				<UFormField
 					name="new_password"
 					label="New Password"
-					description="12–128 characters. Common passwords are refused."
+					description="15–128 characters. Common passwords are refused."
 					required
 					class="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 max-sm:flex-col"
 					:ui="{ root: 'w-full sm:w-auto', container: 'w-full sm:w-auto' }"

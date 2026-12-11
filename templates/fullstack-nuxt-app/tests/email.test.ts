@@ -167,7 +167,7 @@ describe("Password reset email integration", () => {
 		const flowUser = await seedUser("user");
 		capturedEmails.length = 0;
 
-		const newPassword = "N3wP@ssw0rd!";
+		const newPassword = "N3wP@ssw0rd!2345";
 
 		// 1. Request reset
 		await makeAPIRequest(
@@ -240,7 +240,7 @@ describe("Password reset email integration", () => {
 				method: "POST",
 				body: {
 					reset_token: expiredToken,
-					new_password: "N3wP@ssw0rd!",
+					new_password: "N3wP@ssw0rd!2345",
 				},
 			},
 			400,
@@ -269,7 +269,7 @@ describe("Password reset email integration", () => {
 				method: "POST",
 				body: {
 					reset_token: token1,
-					new_password: "An0therP@ss!",
+					new_password: "An0therP@ss!2345",
 				},
 			},
 			200,

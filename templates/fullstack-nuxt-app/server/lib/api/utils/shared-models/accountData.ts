@@ -14,15 +14,15 @@ export namespace UserDataPolicies {
 	export type Username = z.infer<typeof Username>;
 
 	/**
-	 * A password being set: 12–128 characters of any kind, no character-class rules (OWASP ASVS 5.0
+	 * A password being set: 15–128 characters of any kind, no character-class rules (OWASP ASVS 5.0
 	 * 6.2, NIST SP 800-63B-4; docs/10 › Password policy). Logins don't check it, so existing
 	 * passwords keep working. Every handler that sets a password also checks `isCommonPassword`.
 	 */
 	export const Password = z
 		.string()
-		.min(12, "Must be at least 12 characters")
+		.min(15, "Must be at least 15 characters")
 		.max(128, "Must be at most 128 characters")
-		.describe("New password for the account: 12–128 characters, not a common password");
+		.describe("New password for the account: 15–128 characters, not a common password");
 
 	export type Password = z.infer<typeof Password>;
 

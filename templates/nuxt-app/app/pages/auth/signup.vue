@@ -39,7 +39,7 @@ const fields: AuthFormField[] = [
 		label: "Password",
 		type: "password",
 		placeholder: "Enter your password",
-		description: "12–128 characters. Common passwords are refused.",
+		description: "15–128 characters. Common passwords are refused.",
 		required: true,
 	},
 	{

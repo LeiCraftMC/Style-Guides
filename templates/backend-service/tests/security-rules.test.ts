@@ -203,7 +203,7 @@ describe("Common passwords", () => {
 		await expectRefused(
 			"/v1/account/password",
 			"PUT",
-			{ current_password: user.password, new_password: "QWERTY123456" },
+			{ current_password: user.password, new_password: "QAZWSXEDCRFVTGB" },
 			session.token,
 		);
 	});
@@ -213,7 +213,7 @@ describe("Common passwords", () => {
 		const token = insertResetLink(user.id, "reset");
 		await expectRefused("/v1/auth/reset-password", "POST", {
 			reset_token: token,
-			new_password: "1qaz2wsx3edc",
+			new_password: "1qaz2wsx3edc4rfv",
 		});
 		// The link stays usable.
 		expect(resetLinksOf(user.id)).toHaveLength(1);
@@ -230,14 +230,14 @@ describe("Common passwords", () => {
 				display_name: "Common",
 				email: `${randomUUID()}@example.com`,
 				role: "user",
-				password: "qwerty123456",
+				password: "123456789qwerty",
 			},
 			token,
 		);
 		await expectRefused(
 			`/v1/admin/users/${user.id}/password`,
 			"PUT",
-			{ password: "Q1W2E3R4T5Y6" },
+			{ password: "1QAZ2WSX3EDC4RFV" },
 			token,
 		);
 	});

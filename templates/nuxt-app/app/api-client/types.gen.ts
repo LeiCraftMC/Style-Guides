@@ -140,7 +140,7 @@ export type PostAuthResetPasswordData = {
     body: {
         reset_token: string;
         /**
-         * New password for the account: 12–128 characters, not a common password
+         * New password for the account: 15–128 characters, not a common password
          */
         new_password: string;
     };
@@ -380,7 +380,7 @@ export type PutAccountPasswordData = {
          */
         current_password: string;
         /**
-         * New password for the account: 12–128 characters, not a common password
+         * New password for the account: 15–128 characters, not a common password
          */
         new_password: string;
     };
@@ -720,7 +720,7 @@ export type PostAdminUsersData = {
         email: string;
         role?: 'admin' | 'user';
         /**
-         * New password for the account: 12–128 characters, not a common password
+         * New password for the account: 15–128 characters, not a common password
          */
         password: string;
     };
@@ -941,7 +941,7 @@ export type PutAdminUsersByUserIdResponse = PutAdminUsersByUserIdResponses[keyof
 export type PutAdminUsersByUserIdPasswordData = {
     body: {
         /**
-         * New password for the account: 12–128 characters, not a common password
+         * New password for the account: 15–128 characters, not a common password
          */
         password: string;
     };

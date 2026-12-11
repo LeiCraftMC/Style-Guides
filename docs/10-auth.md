@@ -422,10 +422,11 @@ Never store plaintext; test fixtures hash a known password (`seedUser`).
 
 ### Password policy
 
-A password being set must be **12–128 characters** of any kind, and **not one of the 3000 most
-common passwords** in any case. There are no character-class rules ("an upper-case letter, a
-digit…"): they make passwords harder to remember, not harder to guess (OWASP ASVS 5.0 6.2,
-NIST SP 800-63B-4; [17 #34](17-decisions.md#34-password-policy-length-and-a-common-password-list)).
+A password being set must be **15–128 characters** of any kind, and **not one of the 3000 most
+common passwords** in any case. 15 is NIST SP 800-63B-4's minimum for a password that is the only
+factor. There are no character-class rules ("an upper-case letter, a digit…"): they make
+passwords harder to remember, not harder to guess (OWASP ASVS 5.0 6.2;
+[17 #34](17-decisions.md#34-password-policy-length-and-a-common-password-list)).
 Logins don't check the policy, so existing passwords keep working.
 
 - `UserDataPolicies.Password` (Zod) checks the length. The frontend forms take that rule from the
@@ -435,7 +436,7 @@ Logins don't check the policy, so existing passwords keep working.
   not the schema, because zValidator's own 400 carries no message the frontend can show
   ([05](05-api-contract.md)). In the template that is reset, change password, admin create-user
   and admin set-password; add it to every new route that sets a password.
-- The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 12–128
+- The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 15–128
   characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
 
 ## Frontend session handling
@@ -595,7 +596,7 @@ const REQUIRE_ONBOARDING = true;
   64 random bytes, SHA3-256 hash, 1-hour expiry; nothing happens without email; requests replace
   only `reset` links, never `setup` links; consuming one invalidates sessions **and** API keys;
   any password change deletes open links.
-- [ ] Password policy: 12–128 characters, no character-class rules, common passwords refused in
+- [ ] Password policy: 15–128 characters, no character-class rules, common passwords refused in
   every handler that sets a password.
 - [ ] `APIRouteSpec.authenticated` / `unauthenticated` used consistently.
 - [ ] Session cookie only via `useAppCookies()`; `maxAge` only with "remember me".

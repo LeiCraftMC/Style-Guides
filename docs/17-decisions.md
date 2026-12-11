@@ -524,7 +524,7 @@ lower-case letter, a digit and a special character. Admin user creation checked 
 did the frontend forms. Such rules let `Password1!` through and push people towards patterns like
 it, and the 50-character cap refused long passphrases.
 
-**Decision:** A password being set is **12–128 characters** of any kind and **not one of the 3000
+**Decision:** A password being set is **15–128 characters** of any kind and **not one of the 3000
 most common passwords** of that length, compared case-insensitively. The list comes from SecLists'
 `xato-net-10-million-passwords-1000000.txt` (MIT License) and ships as
 `shared-models/commonPasswords.ts`. One schema, `UserDataPolicies.Password`, serves every route that
@@ -534,14 +534,14 @@ Logins don't check the policy, so existing passwords keep working until they are
 [10 › Password policy](10-auth.md#password-policy).
 
 This follows OWASP ASVS 5.0 V6.2: no composition rules, at least 64 characters allowed, and a check
-against at least the 3000 most common passwords that fit the policy. **12** sits between ASVS's
-minimum of 8 and the 15 that ASVS strongly recommends and NIST SP 800-63B-4 requires for a password
-used as the only factor. A project that must meet NIST raises the minimum to 15 and builds the list
-again for that length.
+against at least the 3000 most common passwords that fit the policy. **15** is the minimum NIST
+SP 800-63B-4 requires for a password used as the only factor, which every account is until it has
+a second factor, and the length ASVS strongly recommends.
 
 **Rejected:**
 
 - Composition rules (the old policy): ASVS 5.0 and NIST both rule them out.
+- A minimum of 12: easier to type, but below NIST's minimum for password-only accounts.
 - Asking a breached-password service such as Have I Been Pwned on every new password: a network
   call and a third-party dependency in every password change. A project may add it.
 

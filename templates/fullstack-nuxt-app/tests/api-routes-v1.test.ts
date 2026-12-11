@@ -505,10 +505,10 @@ describe("Admin user validation", async () => {
 				expectedCode,
 			);
 
-		// Shorter than 12 characters.
-		await createWithPassword("short-pass1", 400);
+		// Shorter than 15 characters.
+		await createWithPassword("short-pass1234", 400);
 		// One of the most common passwords, in any case.
-		await createWithPassword("Qwerty123456", 400);
+		await createWithPassword("Qazwsxedcrfvtgb", 400);
 		// No character-class rules: a lower-case passphrase is fine.
 		await createWithPassword("plain lowercase passphrase", 201);
 	});
@@ -578,7 +578,7 @@ describe("Auth reset-password routes", async () => {
 				method: "POST",
 				body: {
 					reset_token: "invalid-token",
-					new_password: "ResetP@ssw0rd1",
+					new_password: "ResetP@ssw0rd123!",
 				},
 			},
 			400,
@@ -587,7 +587,7 @@ describe("Auth reset-password routes", async () => {
 
 	test("POST /v1/auth/reset-password updates credentials for a valid reset token", async () => {
 		const validResetToken = `reset_${randomUUID().replace(/-/g, "")}`;
-		const nextPassword = "ResetP@ssw0rd1";
+		const nextPassword = "ResetP@ssw0rd123!";
 		const wrongLoginIP = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
 		const correctLoginIP = `203.0.114.${Math.floor(Math.random() * 200) + 1}`;
 
@@ -738,7 +738,7 @@ describe("Account routes", async () => {
 			{
 				method: "PUT",
 				authToken: token,
-				body: { current_password: "WrongP@ss1", new_password: "NewP@ssw0rd1" },
+				body: { current_password: "WrongP@ss1", new_password: "NewP@ssw0rd1234!" },
 			},
 			400,
 		);
@@ -757,7 +757,7 @@ describe("Account routes", async () => {
 
 	test("PUT /v1/account/password rotates credentials and invalidates old sessions", async () => {
 		const oldPassword = testUser.password;
-		const newPassword = "NewP@ssw0rd1";
+		const newPassword = "NewP@ssw0rd1234!";
 
 		await makeAPIRequest("/v1/account/password", {
 			method: "PUT",
