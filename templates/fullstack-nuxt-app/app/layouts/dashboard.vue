@@ -50,6 +50,11 @@ const adminItems: NavigationMenuItem[] = [
 		icon: "i-lucide-users",
 		to: "/dashboard/admin/users",
 	},
+	{
+		label: "Audit Log",
+		icon: "i-lucide-scroll-text",
+		to: "/dashboard/admin/audit-log",
+	},
 ];
 
 const footerItems: NavigationMenuItem[] = [

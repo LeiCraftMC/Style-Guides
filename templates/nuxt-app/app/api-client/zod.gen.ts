@@ -68,12 +68,12 @@ export const zPostAuthResetPasswordRequestBody = z.object({
 });
 
 /**
- * If the username exists, a password reset has been requested
+ * If an account uses this email address, a reset link has been sent to it
  */
 export const zPostAuthResetPasswordRequestResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('If the username exists, a password reset has been requested'),
+    message: z.literal('If an account uses this email address, a reset link has been sent to it'),
     data: z.null()
 });
 
@@ -377,4 +377,62 @@ export const zPutAdminUsersByUserIdPasswordResponse = z.object({
     code: z.literal(200),
     message: z.literal('Password reset successfully'),
     data: z.null()
+});
+
+export const zGetAdminAuditLogQuery = z.object({
+    limit: z.int().gte(1).lte(200).optional().default(50),
+    before: z.int().gt(0).lte(9007199254740991).optional(),
+    action: z.string().min(1).max(64).optional(),
+    outcome: z.enum([
+        'success',
+        'failure',
+        'denied'
+    ]).optional(),
+    user_id: z.int().gt(0).lte(9007199254740991).optional(),
+    actor_user_id: z.int().gt(0).lte(9007199254740991).optional(),
+    target_type: z.enum([
+        'user',
+        'session',
+        'api_key'
+    ]).optional(),
+    target_id: z.string().min(1).max(128).optional(),
+    from: z.int().gte(0).lte(9007199254740991).optional(),
+    to: z.int().gte(0).lte(9007199254740991).optional()
+});
+
+/**
+ * Audit log entries retrieved successfully
+ */
+export const zGetAdminAuditLogResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Audit log entries retrieved successfully'),
+    data: z.object({
+        items: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            actor_type: z.enum([
+                'user',
+                'api_key',
+                'system',
+                'anonymous'
+            ]),
+            actor_user_id: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            actor_label: z.string().nullable(),
+            auth_context_id: z.string().nullable(),
+            action: z.string(),
+            outcome: z.enum([
+                'success',
+                'failure',
+                'denied'
+            ]),
+            target_type: z.string().nullable(),
+            target_id: z.string().nullable(),
+            target_label: z.string().nullable(),
+            ip: z.string().nullable(),
+            user_agent: z.string().nullable(),
+            details: z.record(z.string(), z.unknown()).nullable()
+        })),
+        next_cursor: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+    })
 });

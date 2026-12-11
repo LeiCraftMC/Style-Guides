@@ -378,7 +378,7 @@ has two unauthenticated endpoints (authenticated callers get 401):
 
 **`POST /v1/auth/reset-password/request`** — body `{ email }`.
 
-- Always answers 200 `"If the username exists, a password reset has been requested"` — no account
+- Always answers 200 `"If an account uses this email address, a reset link has been sent to it"` — no account
   enumeration.
 - **Without email** (`EmailService.isEnabled()` false) it does nothing: no link could be delivered,
   and replacing links would let anyone invalidate the initial admin's setup link, whose address is
@@ -438,6 +438,50 @@ Logins don't check the policy, so existing passwords keep working.
   and admin set-password; add it to every new route that sets a password.
 - The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 15–128
   characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
+
+## Audit log
+
+[`auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) keeps a security trail in the
+`audit_log` table: who did what to which account, from where, and with what outcome
+([17 #38](17-decisions.md#38-the-audit-log-is-a-security-trail)). It is not an activity feed;
+record security-relevant actions only.
+
+| Action | Recorded |
+| --- | --- |
+| `auth.login` | success; failure (wrong password, unknown username); denied (rate limited) |
+| `auth.logout` | |
+| `password.change`, `password.reset_request`, `password.reset` | also a wrong current password and an invalid reset link |
+| `api_key.create`, `api_key.delete` | |
+| `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
+| `user.create`, `user.update`, `user.password_set`, `user.delete` | an admin's actions; a changed role, username or email from → to |
+
+An entry has an actor (`user` for a session, `api_key`, `system` for the server itself,
+`anonymous`) with the actor's user id and username at the time and the session's or API key's
+id, the action, the outcome (`success`, `failure`, `denied`), a target (type, id and a label such
+as the username), the client's IP address and user agent, and `details`.
+
+- **Record a change in its transaction:** `AuditLog.record(c, event, tx)` inside the change's
+  `DB.transaction`. The entry commits or rolls back with the change, and a failed write undoes it.
+- **Record a refused or failed attempt with `AuditLog.recordFailure(c, event)`**, outside any
+  transaction. It never throws and records at most 20 per client within 15 minutes; requests
+  without a known address share one such limit, so a flood can't fill the table.
+- **Never record secrets:** no password, token or request body in `details`, and not the username
+  typed into a failed login when no such account exists, since it may be a password typed into the
+  wrong field. A wrong password for an existing account names that account as the target.
+- Every entry is also logged as one line (`[audit] {…}`) once its transaction has committed
+  (`DB.afterCommit`), without IP address and user agent: a copy outside the database.
+- **No foreign keys:** an entry keeps its actor's and target's id and username after the account
+  is deleted, until retention removes it.
+- **Retention:** the nightly housekeeping job deletes entries older than
+  `AUDIT_LOG_RETENTION_DAYS` (365) and clears IP address and user agent after
+  `AUDIT_LOG_IP_RETENTION_DAYS` (30); `0` keeps them forever. State both in the privacy notice.
+- **Reading it:** `GET /v1/admin/audit-log` (admins only) returns `{ items, next_cursor }`, newest
+  first; pass `next_cursor` as `before` for the next page. Filters: `action` (an action, or the
+  part before the dot), `outcome`, `user_id` (by or about that user), `actor_user_id`,
+  `target_type` + `target_id`, `from` / `to`. The page `/dashboard/admin/audit-log` filters by a
+  click on an actor or target. No endpoint changes or deletes entries.
+- **Your own actions:** add them to `AuditLog.ACTIONS`, and a label in the frontend's
+  `utils/auditLog.ts`.
 
 ## Frontend session handling
 
@@ -598,6 +642,8 @@ const REQUIRE_ONBOARDING = true;
   any password change deletes open links.
 - [ ] Password policy: 15–128 characters, no character-class rules, common passwords refused in
   every handler that sets a password.
+- [ ] Security-relevant changes write an audit entry with `AuditLog.record(c, event, tx)` in their
+  transaction, refused attempts with `recordFailure`; no secrets or typed usernames in entries.
 - [ ] `APIRouteSpec.authenticated` / `unauthenticated` used consistently.
 - [ ] Session cookie only via `useAppCookies()`; `maxAge` only with "remember me".
 - [ ] `useAPI` redirects on a missing cookie or any `code === 401`; login redirects only to

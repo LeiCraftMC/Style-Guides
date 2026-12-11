@@ -408,6 +408,7 @@ Delete whatever your project doesn't need.
 | `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
 | `/dashboard/admin/users` | `dashboard` | Admin-only user management |
+| `/dashboard/admin/audit-log` | `dashboard` | Admin-only audit log: security events, filters, paging |
 
 Trimming it down:
 

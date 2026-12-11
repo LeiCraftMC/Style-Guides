@@ -60,7 +60,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 			},
 			{
 				name: DOCS_TAGS.ADMIN_API.BASE,
-				tags: [DOCS_TAGS.ADMIN_API.USERS],
+				tags: [DOCS_TAGS.ADMIN_API.USERS, DOCS_TAGS.ADMIN_API.AUDIT_LOG],
 			},
 		],
 
@@ -98,6 +98,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "Users",
 				parent: DOCS_TAGS.ADMIN_API.BASE,
 				description: "Endpoints for user management",
+			},
+			{
+				name: DOCS_TAGS.ADMIN_API.AUDIT_LOG,
+				// @ts-ignore
+				"x-displayName": "Audit Log",
+				summary: "Audit Log",
+				parent: DOCS_TAGS.ADMIN_API.BASE,
+				description: "The security trail: logins, password and API key changes, admin actions",
 			},
 		],
 	},

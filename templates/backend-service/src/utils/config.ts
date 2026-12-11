@@ -156,6 +156,10 @@ export class ConfigHandler {
 		SMTP_PASSWORD: CS.string().optional(),
 		SMTP_FROM: CS.string().optional(),
 		SMTP_SECURE: CS.boolean().optional(),
+
+		// Days to keep audit log entries, and their IP addresses and user agents; 0 keeps them forever.
+		AUDIT_LOG_RETENTION_DAYS: CS.number().default(365),
+		AUDIT_LOG_IP_RETENTION_DAYS: CS.number().default(30),
 	});
 
 	private static config: ParsedConfig | null = null;

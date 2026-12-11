@@ -5,6 +5,7 @@ import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
 import type { DrizzleDB } from "../../../../../../db/utils";
 import { APIResponse } from "../../../../../utils/api-res";
+import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
 import { UserPreferencesHandler } from "../../../../../utils/preferences";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
@@ -41,6 +42,20 @@ function findConflictingUser(
 	}
 
 	return null;
+}
+
+/**
+ * The audit details of an admin's change: which fields changed, with the old and new value for the
+ * ones that identify the account or grant rights (username, email, role).
+ */
+function describeChanges(user: DB.Models.User, updates: Partial<AdminUsersModel.Update.Body>) {
+	const details: Record<string, unknown> = {};
+	for (const field of ["username", "display_name", "email", "role"] as const) {
+		const value = updates[field];
+		if (value === undefined || value === user[field]) continue;
+		details[field] = field === "display_name" ? "changed" : { from: user[field], to: value };
+	}
+	return details;
 }
 
 export const router = new Hono<{ Variables: { targetUser: DB.Models.User } }>().basePath("/users");
@@ -133,7 +148,7 @@ router.post(
 		const createdUser = DB.transaction((tx) => {
 			if (findConflictingUser(userData, null, tx)) return null;
 
-			return tx
+			const user = tx
 				.insert(DB.Tables.users)
 				.values({
 					...userData,
@@ -141,6 +156,18 @@ router.post(
 				})
 				.returning()
 				.get();
+
+			AuditLog.record(
+				c,
+				{
+					action: "user.create",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { role: user.role },
+				},
+				tx,
+			);
+
+			return user;
 		});
 
 		if (!createdUser) {
@@ -243,6 +270,16 @@ router.put(
 				AuthHandler.changeUserRoleInAuthContexts(user.id, updates.role, tx);
 			}
 
+			AuditLog.record(
+				c,
+				{
+					action: "user.update",
+					target: { type: "user", id: user.id, label: user.username },
+					details: describeChanges(user, updates),
+				},
+				tx,
+			);
+
 			return {
 				user: tx.select().from(DB.Tables.users).where(eq(DB.Tables.users.id, user.id)).get(),
 			} as const;
@@ -306,6 +343,12 @@ router.put(
 
 			// A reset link mailed earlier must not undo this change.
 			tx.delete(DB.Tables.passwordResets).where(eq(DB.Tables.passwordResets.user_id, user.id)).run();
+
+			AuditLog.record(
+				c,
+				{ action: "user.password_set", target: { type: "user", id: user.id, label: user.username } },
+				tx,
+			);
 		});
 
 		return APIResponse.successNoData(c, "Password reset successfully");
@@ -340,6 +383,12 @@ router.delete(
 			UserPreferencesHandler.deleteAllForUser(user.id, tx);
 
 			tx.delete(DB.Tables.users).where(eq(DB.Tables.users.id, user.id)).run();
+
+			AuditLog.record(
+				c,
+				{ action: "user.delete", target: { type: "user", id: user.id, label: user.username } },
+				tx,
+			);
 			return true;
 		});
 

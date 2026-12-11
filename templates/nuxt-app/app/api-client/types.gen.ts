@@ -216,12 +216,12 @@ export type PostAuthResetPasswordRequestError = PostAuthResetPasswordRequestErro
 
 export type PostAuthResetPasswordRequestResponses = {
     /**
-     * If the username exists, a password reset has been requested
+     * If an account uses this email address, a reset link has been sent to it
      */
     200: {
         success: true;
         code: 200;
-        message: 'If the username exists, a password reset has been requested';
+        message: 'If an account uses this email address, a reset link has been sent to it';
         data: null;
     };
 };
@@ -986,3 +986,89 @@ export type PutAdminUsersByUserIdPasswordResponses = {
 };
 
 export type PutAdminUsersByUserIdPasswordResponse = PutAdminUsersByUserIdPasswordResponses[keyof PutAdminUsersByUserIdPasswordResponses];
+
+export type GetAdminAuditLogData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        /**
+         * Only entries older than this id: the previous page's `next_cursor`
+         */
+        before?: number;
+        /**
+         * An action (`auth.login`), or the part before the dot (`auth`) for all of its actions
+         */
+        action?: string;
+        outcome?: 'success' | 'failure' | 'denied';
+        /**
+         * Entries by or about this user
+         */
+        user_id?: number;
+        actor_user_id?: number;
+        target_type?: 'user' | 'session' | 'api_key';
+        target_id?: string;
+        /**
+         * Earliest `created_at`, in ms
+         */
+        from?: number;
+        /**
+         * Latest `created_at`, in ms
+         */
+        to?: number;
+    };
+    url: '/admin/audit-log';
+};
+
+export type GetAdminAuditLogErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+};
+
+export type GetAdminAuditLogError = GetAdminAuditLogErrors[keyof GetAdminAuditLogErrors];
+
+export type GetAdminAuditLogResponses = {
+    /**
+     * Audit log entries retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Audit log entries retrieved successfully';
+        data: {
+            items: Array<{
+                id: number;
+                created_at: number;
+                actor_type: 'user' | 'api_key' | 'system' | 'anonymous';
+                actor_user_id: number | null;
+                actor_label: string | null;
+                auth_context_id: string | null;
+                /**
+                 * `<resource>.<verb>`, e.g. `auth.login`
+                 */
+                action: string;
+                outcome: 'success' | 'failure' | 'denied';
+                target_type: string | null;
+                target_id: string | null;
+                target_label: string | null;
+                ip: string | null;
+                user_agent: string | null;
+                details: {
+                    [key: string]: unknown;
+                } | null;
+            }>;
+            /**
+             * Pass as `before` to get the next page; null on the last page
+             */
+            next_cursor: number | null;
+        };
+    };
+};
+
+export type GetAdminAuditLogResponse = GetAdminAuditLogResponses[keyof GetAdminAuditLogResponses];

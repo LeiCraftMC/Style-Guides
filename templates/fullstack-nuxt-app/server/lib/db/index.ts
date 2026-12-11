@@ -14,6 +14,11 @@ type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
 export class DB {
 	protected static db: DrizzleDB.BunSQLite;
 
+	/** How many `DB.transaction` calls are open (more than one when they nest). */
+	private static transactionDepth = 0;
+	/** `afterCommit` callbacks of the open transactions, run once the outermost one commits. */
+	private static afterCommitCallbacks: Array<() => void> = [];
+
 	static async init(
 		path: string,
 		autoMigrate: boolean,
@@ -163,15 +168,56 @@ export class DB {
 	 * `.get()` and `.all()`, and helpers that do the same (e.g. `SessionHandler.createSession`).
 	 */
 	static transaction<T>(fn: (tx: DrizzleDB) => NotPromise<T>): T {
-		return this.instance().transaction((tx) => {
-			const result: unknown = fn(tx as DrizzleDB);
-			if (typeof (result as PromiseLike<unknown> | undefined)?.then === "function") {
-				// The callback keeps running after its first `await`; only the part before it is undone.
-				(result as Promise<unknown>).catch(() => {});
-				throw new Error("DB.transaction() callbacks must be synchronous (no async/await)");
-			}
-			return result as T;
-		});
+		const callbacksBefore = this.afterCommitCallbacks.length;
+		this.transactionDepth++;
+		let committed = false;
+
+		try {
+			const result = this.instance().transaction((tx) => {
+				const result: unknown = fn(tx as DrizzleDB);
+				if (typeof (result as PromiseLike<unknown> | undefined)?.then === "function") {
+					// The callback keeps running after its first `await`; only the part before it is undone.
+					(result as Promise<unknown>).catch(() => {});
+					throw new Error("DB.transaction() callbacks must be synchronous (no async/await)");
+				}
+				return result as T;
+			});
+			committed = true;
+			return result;
+		} finally {
+			this.transactionDepth--;
+			// A transaction that rolled back drops its own callbacks, also when it was nested.
+			if (!committed) this.afterCommitCallbacks.length = callbacksBefore;
+			if (this.transactionDepth === 0) this.runAfterCommitCallbacks();
+		}
+	}
+
+	/**
+	 * Run `fn` once the open `DB.transaction` has committed, or right away outside of one. If the
+	 * transaction rolls back, `fn` never runs. For side effects that must not happen for a change
+	 * that was undone, such as sending an email or writing the audit log's log line. Errors in `fn`
+	 * are logged; the change stays committed.
+	 */
+	static afterCommit(fn: () => void) {
+		if (this.transactionDepth === 0) {
+			this.runCallback(fn);
+			return;
+		}
+		this.afterCommitCallbacks.push(fn);
+	}
+
+	private static runAfterCommitCallbacks() {
+		const callbacks = this.afterCommitCallbacks;
+		this.afterCommitCallbacks = [];
+		for (const callback of callbacks) this.runCallback(callback);
+	}
+
+	private static runCallback(fn: () => void) {
+		try {
+			fn();
+		} catch (error: any) {
+			Logger.error("An after-commit callback failed:", error?.stack || error?.message || error);
+		}
 	}
 
 	static async close() {
@@ -195,6 +241,8 @@ export namespace DB.Tables {
 	export const passwordResets = TableSchema.passwordResets;
 	export const apiKeys = TableSchema.apiKeys;
 
+	export const auditLog = TableSchema.auditLog;
+
 	export const userPreferences = TableSchema.userPreferences;
 
 	export const scheduled_tasks = TableSchema.scheduled_tasks;
@@ -208,6 +256,8 @@ export namespace DB.Models {
 	export type Session = typeof DB.Tables.sessions.$inferSelect;
 	export type PasswordReset = typeof DB.Tables.passwordResets.$inferSelect;
 	export type ApiKey = typeof DB.Tables.apiKeys.$inferSelect;
+
+	export type AuditLogEntry = typeof DB.Tables.auditLog.$inferSelect;
 
 	export type UserPreference = typeof DB.Tables.userPreferences.$inferSelect;
 

@@ -30,6 +30,9 @@ function setTestEnv(rootDir: string) {
 		APPPREFIX_SMTP_PASSWORD: "",
 		APPPREFIX_SMTP_FROM: '"App Test" <test@app.local>',
 		APPPREFIX_SMTP_SECURE: false,
+
+		APPPREFIX_AUDIT_LOG_RETENTION_DAYS: 365,
+		APPPREFIX_AUDIT_LOG_IP_RETENTION_DAYS: 30,
 	} as const satisfies ENVConfigLike;
 
 	for (const [key, value] of Object.entries(envVars)) {

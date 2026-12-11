@@ -626,6 +626,36 @@ round 2 (OIDC callbacks, passkeys) are also simpler on one origin. See
   for each `/api` request. `getServerFetch` hands each request to exactly one of two apps.
 - Serving the API only under `/api`: every client that calls `api.example.com/v1` would break.
 
+## 38. The audit log is a security trail
+
+**Context:** The derived projects kept activity histories rather than security trails. Their
+entries were written outside the change's transaction, deleting a user set the actor to null, and
+logins were rarely recorded. Entries never expired, including the personal data in their texts.
+
+**Decision:**
+
+- One `audit_log` table in the templates. `AuditLog.record(c, event, tx)` writes in the same
+  synchronous transaction as the change, so both commit or neither does.
+- Failed and refused attempts go through `recordFailure`: outside transactions, never failing the
+  request, at most 20 per client within 15 minutes.
+- No foreign keys: an entry keeps its actor's and target's id and a label after deletion.
+- Actions are codes such as `auth.login`, and the frontend has the labels: no prose in the table.
+- Each committed entry is also logged as a JSON line without IP address and user agent, a copy
+  outside the database that a log shipper can forward (ASVS 5.0 16.4.3).
+- Entries are kept 365 days and their IP addresses and user agents 30 days; both are configurable.
+- `DB.afterCommit` runs code once the transaction has committed; the log line uses it.
+
+See [10 › Audit log](10-auth.md#audit-log).
+
+**Rejected:**
+
+- A hash chain over the entries: the log line copy is simpler and lives outside the database an
+  attacker would edit.
+- `ON DELETE SET NULL` on the actor: accountability would end with the account.
+- A `request_id` column: the template has no request-scoped logging to link it to.
+- Writing failed attempts in a transaction, or failing the request when their write fails: an
+  audit table that can't be written would block logins.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

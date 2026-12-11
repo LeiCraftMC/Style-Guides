@@ -4,6 +4,7 @@ import { validator } from "hono-openapi";
 import { DB } from "../../../../../db";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
+import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { UserPreferencesHandler } from "../../../../utils/preferences";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
@@ -12,6 +13,23 @@ import { DOCS_TAGS } from "../../docs";
 import { AccountModel } from "./model";
 
 export const router = new Hono().basePath("/account");
+
+/**
+ * The audit details of a profile change: which fields changed, with the old and new value for the
+ * ones that identify the account (username, email).
+ */
+function describeChanges(
+	user: DB.Models.User,
+	updates: Partial<Pick<DB.Models.User, "username" | "display_name" | "email">>,
+) {
+	const details: Record<string, unknown> = {};
+	for (const field of ["username", "display_name", "email"] as const) {
+		const value = updates[field];
+		if (value === undefined || value === user[field]) continue;
+		details[field] = field === "display_name" ? "changed" : { from: user[field], to: value };
+	}
+	return details;
+}
 
 // all routes below require authentication via session
 router.use("*", async (c, next) => {
@@ -111,6 +129,11 @@ router.put(
 
 		// 400, not 401: the frontend treats every 401 as an expired session and logs the user out.
 		if (!(await Bun.password.verify(current_password, user.password_hash))) {
+			AuditLog.recordFailure(c, {
+				action: "account.update",
+				target: { type: "user", id: user.id, label: user.username },
+				details: { reason: "wrong_current_password" },
+			});
 			return APIResponse.badRequest(c, "Current password is incorrect");
 		}
 
@@ -137,6 +160,16 @@ router.put(
 			}
 
 			tx.update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
+
+			AuditLog.record(
+				c,
+				{
+					action: "account.update",
+					target: { type: "user", id: user.id, label: user.username },
+					details: describeChanges(user, updates),
+				},
+				tx,
+			);
 			return "updated";
 		});
 
@@ -191,6 +224,11 @@ router.put(
 			}
 
 			if ((await Bun.password.verify(body.current_password, user.password_hash)) === false) {
+				AuditLog.recordFailure(c, {
+					action: "password.change",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { reason: "wrong_current_password" },
+				});
 				return APIResponse.badRequest(c, "Current password is incorrect");
 			}
 
@@ -212,6 +250,12 @@ router.put(
 					.delete(DB.Tables.passwordResets)
 					.where(eq(DB.Tables.passwordResets.user_id, authContext.user_id))
 					.run();
+
+				AuditLog.record(
+					c,
+					{ action: "password.change", target: { type: "user", id: user.id, label: user.username } },
+					tx,
+				);
 			});
 
 			return APIResponse.successNoData(c, "Password changed successfully");
@@ -260,6 +304,13 @@ router.delete(
 
 				// delete stored preferences
 				UserPreferencesHandler.deleteAllForUser(authContext.user_id, tx);
+
+				// Recorded before the delete, while the username can still be looked up.
+				AuditLog.record(
+					c,
+					{ action: "account.delete", target: { type: "user", id: authContext.user_id } },
+					tx,
+				);
 
 				// finally, delete the user account
 				tx.delete(DB.Tables.users).where(eq(DB.Tables.users.id, authContext.user_id)).run();

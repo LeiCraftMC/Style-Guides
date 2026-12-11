@@ -56,6 +56,51 @@ describe("DB.transaction", () => {
 		).toThrow("must be synchronous");
 		expect(userByUsername(values.username)).toBeUndefined();
 	});
+
+	test("afterCommit runs once the transaction commits, never for a rollback", () => {
+		const calls: string[] = [];
+
+		DB.transaction(() => {
+			DB.afterCommit(() => calls.push("committed"));
+			expect(calls).toEqual([]);
+		});
+		expect(() =>
+			DB.transaction(() => {
+				DB.afterCommit(() => calls.push("rolled back"));
+				throw new Error("undo");
+			}),
+		).toThrow("undo");
+		DB.afterCommit(() => calls.push("outside a transaction"));
+
+		expect(calls).toEqual(["committed", "outside a transaction"]);
+	});
+
+	test("afterCommit drops the callbacks of a nested transaction that rolled back", () => {
+		const calls: string[] = [];
+
+		DB.transaction(() => {
+			DB.afterCommit(() => calls.push("outer"));
+			expect(() =>
+				DB.transaction(() => {
+					DB.afterCommit(() => calls.push("inner"));
+					throw new Error("inner");
+				}),
+			).toThrow("inner");
+		});
+
+		expect(calls).toEqual(["outer"]);
+	});
+
+	test("a failing afterCommit callback leaves the change committed", () => {
+		const values = newUserValues();
+		DB.transaction((tx) => {
+			tx.insert(DB.Tables.users).values(values).run();
+			DB.afterCommit(() => {
+				throw new Error("mail server down");
+			});
+		});
+		expect(userByUsername(values.username)).toBeDefined();
+	});
 });
 
 describe("RateLimiter", () => {

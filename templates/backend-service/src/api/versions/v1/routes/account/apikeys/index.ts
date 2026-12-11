@@ -5,17 +5,13 @@ import z from "zod";
 import { DB } from "../../../../../../db";
 import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
-import {
-	APIKeyHandler,
-	AuthHandler,
-	AuthUtils,
-	SessionHandler,
-} from "../../../../../utils/authHandler";
+import { AuditLog } from "../../../../../utils/auditLog";
+import { APIKeyHandler, AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
 import { AccountAPIKeysModel } from "./model";
 
-export const router = new Hono().basePath("/apikeys");
+export const router = new Hono<{ Variables: { apiKey: DB.Models.ApiKey } }>().basePath("/apikeys");
 
 router.get(
 	"/",
@@ -97,15 +93,31 @@ router.post(
 		}
 
 		try {
-			const key = DB.transaction((tx) =>
-				APIKeyHandler.createApiKey(authContext.user_id, apiKeyData.description, expirationInDays, tx),
-			);
+			const { key, tokenID } = DB.transaction((tx) => {
+				const key = APIKeyHandler.createApiKey(
+					authContext.user_id,
+					apiKeyData.description,
+					expirationInDays,
+					tx,
+				);
 
-			const tokenID = AuthUtils.getTokenParts(key.token)?.id;
+				const tokenID = AuthUtils.getTokenParts(key.token)?.id;
+				if (!tokenID) {
+					throw new Error("Failed to parse token ID from generated API key");
+				}
 
-			if (!tokenID) {
-				throw new Error("Failed to parse token ID from generated API key");
-			}
+				AuditLog.record(
+					c,
+					{
+						action: "api_key.create",
+						target: { type: "api_key", id: tokenID, label: key.description },
+						details: { expires_at: key.expires_at },
+					},
+					tx,
+				);
+
+				return { key, tokenID };
+			});
 
 			const keyWithoutSensitive = {
 				id: tokenID,
@@ -137,7 +149,7 @@ router.use(
 	async (c, next) => {
 		const authContext = AuthHandler.AuthContext.getAsSession(c);
 
-		// @ts-ignore
+		// @ts-ignore - hono-openapi does not type "param" yet
 		const apiKeyID = (c.req.valid("param") as { apiKeyID: string }).apiKeyID;
 
 		const apiKey = await DB.instance()
@@ -152,7 +164,6 @@ router.use(
 			return APIResponse.notFound(c, "API key not found");
 		}
 
-		// @ts-ignore
 		c.set("apiKey", apiKey);
 
 		await next();
@@ -175,8 +186,7 @@ router.get(
 	}),
 
 	async (c) => {
-		// @ts-ignore
-		const apiKey = c.get("apiKey") as DB.Models.ApiKey;
+		const apiKey = c.get("apiKey");
 
 		const apiKeyWithoutSensitive = {
 			id: apiKey.id,
@@ -208,10 +218,19 @@ router.delete(
 	}),
 
 	async (c) => {
-		// @ts-ignore
-		const apiKey = c.get("apiKey") as DB.Models.ApiKey;
+		const apiKey = c.get("apiKey");
 
-		await APIKeyHandler.deleteApiKey(apiKey.id);
+		DB.transaction((tx) => {
+			APIKeyHandler.deleteApiKey(apiKey.id, tx);
+			AuditLog.record(
+				c,
+				{
+					action: "api_key.delete",
+					target: { type: "api_key", id: apiKey.id, label: apiKey.description },
+				},
+				tx,
+			);
+		});
 
 		return APIResponse.successNoData(c, "API key deleted successfully");
 	},

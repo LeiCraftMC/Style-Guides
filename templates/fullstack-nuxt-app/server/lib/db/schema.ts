@@ -1,6 +1,6 @@
 import type { TaskHandler } from "@cleverjs/utils";
 import { desc, eq, sql } from "drizzle-orm";
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { UserAccountSettings } from "../api/utils/shared-models/accountData";
 import { SQLUtils } from "./utils";
 
@@ -81,6 +81,49 @@ export const apiKeys = sqliteTable("api_keys", {
 	created_at: SQLUtils.getCreatedAtColumn(),
 	expires_at: integer(),
 });
+
+/**
+ * The security trail (docs/10 › Audit log). Rows are never updated, except that `ip` and
+ * `user_agent` are cleared after `AUDIT_LOG_IP_RETENTION_DAYS`, and never deleted before
+ * `AUDIT_LOG_RETENTION_DAYS`. Write them with `AuditLog.record`.
+ *
+ * @deprecated Use DB.Tables.auditLog to access this table.
+ */
+export const auditLog = sqliteTable(
+	"audit_log",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement("id"),
+		// Milliseconds, set in code: the column default has whole seconds only.
+		created_at: integer().notNull(),
+
+		actor_type: text({ enum: ["user", "api_key", "system", "anonymous"] }).notNull(),
+		// No foreign key: an entry keeps its actor's id and label after the user is deleted.
+		actor_user_id: integer(),
+		actor_label: text(),
+		// The session's or API key's id, never its secret.
+		auth_context_id: text(),
+
+		// `<resource>.<verb>`, one of `AuditLog.ACTIONS`.
+		action: text().notNull(),
+		outcome: text({ enum: ["success", "failure", "denied"] }).notNull(),
+
+		target_type: text(),
+		target_id: text(),
+		target_label: text(),
+
+		ip: text(),
+		user_agent: text(),
+
+		// Allow-listed, non-secret values only, e.g. a changed field's old and new value.
+		details: text({ mode: "json" }).$type<Record<string, unknown>>(),
+	},
+	(table) => [
+		index("audit_log_created_at_idx").on(table.created_at),
+		index("audit_log_actor_user_id_idx").on(table.actor_user_id),
+		index("audit_log_target_idx").on(table.target_type, table.target_id),
+		index("audit_log_action_idx").on(table.action),
+	],
+);
 
 /**
  * @deprecated Use DB.Tables.userPreferences to access this table.

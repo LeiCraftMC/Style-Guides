@@ -1,0 +1,75 @@
+/**
+ * Display helpers for the audit log. The backend stores actions as codes (`auth.login`), so the
+ * labels live here; an action without a label shows its code.
+ */
+import { formatDate } from "./format";
+import type { AuditLogEntry } from "./types";
+
+const ACTION_LABELS: Record<string, string> = {
+	"auth.login": "Sign-in",
+	"auth.logout": "Sign-out",
+	"password.change": "Password change",
+	"password.reset_request": "Password reset request",
+	"password.reset": "Password reset",
+	"api_key.create": "API key created",
+	"api_key.delete": "API key deleted",
+	"account.update": "Profile update",
+	"account.delete": "Account deleted",
+	"user.create": "User created",
+	"user.update": "User updated",
+	"user.password_set": "Password set by an admin",
+	"user.delete": "User deleted",
+};
+
+/** Filter choices: the part of an action before the dot matches all of its actions. */
+export const AUDIT_ACTION_GROUPS = [
+	{ label: "All actions", value: "all" },
+	{ label: "Sign-in and sign-out", value: "auth" },
+	{ label: "Passwords", value: "password" },
+	{ label: "API keys", value: "api_key" },
+	{ label: "Own account", value: "account" },
+	{ label: "User management", value: "user" },
+];
+
+export const AUDIT_OUTCOMES = [
+	{ label: "All outcomes", value: "all" },
+	{ label: "Success", value: "success" },
+	{ label: "Failure", value: "failure" },
+	{ label: "Denied", value: "denied" },
+];
+
+export function auditActionLabel(action: string): string {
+	return ACTION_LABELS[action] ?? action;
+}
+
+export function auditOutcomeColor(
+	outcome: AuditLogEntry["outcome"],
+): "success" | "warning" | "error" {
+	switch (outcome) {
+		case "success":
+			return "success";
+		case "failure":
+			return "warning";
+		default:
+			return "error";
+	}
+}
+
+/** One readable line per detail, e.g. `role: user → admin` or `reason: rate limited`. */
+export function auditDetailLines(details: AuditLogEntry["details"]): string[] {
+	if (!details) return [];
+	return Object.entries(details).map(
+		([key, value]) => `${key.replaceAll("_", " ")}: ${describe(value)}`,
+	);
+}
+
+function describe(value: unknown): string {
+	if (value === null || value === undefined) return "none";
+	if (typeof value === "object" && "from" in value && "to" in value) {
+		return `${describe(value.from)} → ${describe(value.to)}`;
+	}
+	if (typeof value === "string") return value.replaceAll("_", " ");
+	// Millisecond timestamps (e.g. an API key's `expires_at`).
+	if (typeof value === "number" && value > 1e12) return formatDate(value);
+	return JSON.stringify(value);
+}

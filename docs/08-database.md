@@ -167,6 +167,7 @@ The template's tables:
 | `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`. |
 | `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable. |
 | `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
+| `audit_log` | `auditLog` | The security trail ([10 › Audit log](10-auth.md#audit-log)): actor, action, outcome, target, IP address, user agent, details; no foreign keys. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |
 | `scheduled_tasks` (+ `scheduled_tasks_paused_state`) | `scheduled_tasks`, `scheduled_tasks_paused_state` | `TaskScheduler` persistence. |
 | `metadata` | `metadata` | Global schemaless JSON key/value — used by `RuntimeMetadata`. |
@@ -590,6 +591,10 @@ back. `DB.transaction` makes an `async` callback a type error; at runtime it rol
   `UserPreferencesHandler.deleteAllForUser`, …) take an optional trailing
   `tx: DrizzleDB = DB.instance()` and run their statements synchronously; awaiting them still works.
 - Return what the response needs from the callback and build the response outside it.
+- Side effects that must not happen for an undone change, such as sending an email or the audit
+  log's log line, go in `DB.afterCommit(fn)`. It runs once the outermost transaction has
+  committed, never after a rollback, and right away outside a transaction; an error in `fn` is
+  logged and the change stays committed.
 
 From the reset-password route:
 
@@ -643,7 +648,7 @@ See [12 — Testing](12-testing.md).
 - [ ] Writes that must succeed together run in `DB.transaction(fn)` with a **synchronous** callback:
   slow work before it, `.run()`/`.get()`/`.all()` inside.
 - [ ] Tables exported under `DB.Tables`; row types under `DB.Models`; raw consts `@deprecated`.
-- [ ] Standard tables: `users`, `sessions`, `api_keys`, `password_resets`, `user_preferences`,
+- [ ] Standard tables: `users`, `sessions`, `api_keys`, `password_resets`, `audit_log`, `user_preferences`,
   `metadata` (+ `scheduled_tasks*` when using `TaskScheduler`).
 - [ ] Roles via `UserAccountSettings.Roles` (`["admin", "user"]`) / `Role`, not a boolean `is_admin`.
 - [ ] Column helpers `SQLUtils.getCreatedAtColumn()` / `primaryKeyIntAutoIncrement()`; timestamps in

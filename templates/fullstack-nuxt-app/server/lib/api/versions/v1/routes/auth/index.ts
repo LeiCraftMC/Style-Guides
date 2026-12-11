@@ -4,7 +4,8 @@ import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../db";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
-import { AuthHandler, SessionHandler } from "../../../../utils/authHandler";
+import { AuditLog } from "../../../../utils/auditLog";
+import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
 import { RateLimiter } from "../../../../utils/rateLimiter";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
@@ -111,6 +112,11 @@ router.post(
 
 			const releaseLoginAttempt = tryRegisterLoginAttempt(clientIP, usernameKey);
 			if (!releaseLoginAttempt) {
+				AuditLog.recordFailure(c, {
+					action: "auth.login",
+					outcome: "denied",
+					details: { reason: "rate_limited" },
+				});
 				const retrySeconds = Math.max(1, Math.ceil(LOGIN_WINDOW_MS / 1000));
 				c.header("Retry-After", retrySeconds.toString());
 				return APIResponse.tooManyRequests(c, `Too many login attempts. Try again in ${retrySeconds}s`);
@@ -124,17 +130,43 @@ router.post(
 			if (!user) {
 				// Timing-normalized: always run a bcrypt call to prevent username enumeration
 				await Bun.password.verify("dummy-timing-constant", DUMMY_PASSWORD_HASH);
+				// No target: the typed name is not an account, and may be a password typed into the wrong field.
+				AuditLog.recordFailure(c, {
+					action: "auth.login",
+					details: { reason: "invalid_credentials" },
+				});
 				return APIResponse.unauthorized(c, "Invalid username or password");
 			}
 
 			const passwordMatch = await Bun.password.verify(password, user.password_hash);
 			if (!passwordMatch) {
+				AuditLog.recordFailure(c, {
+					action: "auth.login",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { reason: "invalid_credentials" },
+				});
 				return APIResponse.unauthorized(c, "Invalid username or password");
 			}
 
 			releaseLoginAttempt();
 
-			const session = DB.transaction((tx) => SessionHandler.createSession(user.id, tx));
+			const session = DB.transaction((tx) => {
+				const session = SessionHandler.createSession(user.id, tx);
+				AuditLog.record(
+					c,
+					{
+						action: "auth.login",
+						actor: {
+							type: "user",
+							userID: user.id,
+							label: user.username,
+							authContextID: AuthUtils.getTokenParts(session.token)?.id,
+						},
+					},
+					tx,
+				);
+				return session;
+			});
 
 			return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
 		} catch (error: any) {
@@ -198,7 +230,10 @@ router.post(
 			return APIResponse.unauthorized(c, "Your Auth Context is not a session");
 		}
 
-		await SessionHandler.inValidateSession(authContext.id);
+		DB.transaction((tx) => {
+			SessionHandler.inValidateSession(authContext.id, tx);
+			AuditLog.record(c, { action: "auth.logout" }, tx);
+		});
 
 		return APIResponse.successNoData(c, "Logout successful");
 	},

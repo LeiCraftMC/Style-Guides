@@ -7,6 +7,7 @@ import type { DrizzleDB } from "../../../../../../db/utils";
 import { LCrypt } from "../../../../../../utils/crypto/lcrypt";
 import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
+import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler } from "../../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
@@ -67,6 +68,11 @@ router.post(
 		const clientIP = getClientIP(c);
 		const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
 		if (clientKey !== null && resetFailuresByClient.isLimited(clientKey)) {
+			AuditLog.recordFailure(c, {
+				action: "password.reset",
+				outcome: "denied",
+				details: { reason: "rate_limited" },
+			});
 			const retrySeconds = resetFailuresByClient.retryAfterSeconds(clientKey);
 			c.header("Retry-After", retrySeconds.toString());
 			return APIResponse.tooManyRequests(
@@ -89,6 +95,10 @@ router.post(
 
 			if (!findUsableResetToken()) {
 				if (clientKey !== null) resetFailuresByClient.hit(clientKey);
+				AuditLog.recordFailure(c, {
+					action: "password.reset",
+					details: { reason: "invalid_token" },
+				});
 				return APIResponse.badRequest(c, "Invalid reset token");
 			}
 
@@ -118,6 +128,16 @@ router.post(
 					.where(eq(DB.Tables.passwordResets.user_id, resetToken.user_id))
 					.run();
 
+				AuditLog.record(
+					c,
+					{
+						action: "password.reset",
+						target: { type: "user", id: resetToken.user_id },
+						details: { link: resetToken.purpose },
+					},
+					tx,
+				);
+
 				return true;
 			});
 
@@ -138,11 +158,13 @@ router.post(
 
 	APIRouteSpec.unauthenticated({
 		summary: "Request Password Reset",
-		description: "Request a password reset for a user using their username",
+		description: "Send a password reset link to the account that uses this email address",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
-			APIResponseSpec.successNoData("If the username exists, a password reset has been requested"),
+			APIResponseSpec.successNoData(
+				"If an account uses this email address, a reset link has been sent to it",
+			),
 		),
 	}),
 
@@ -158,7 +180,10 @@ router.post(
 		const email = requestData.email.toLowerCase();
 
 		const genericResponse = () =>
-			APIResponse.successNoData(c, "If the username exists, a password reset has been requested");
+			APIResponse.successNoData(
+				c,
+				"If an account uses this email address, a reset link has been sent to it",
+			);
 
 		// Without email the link can't be delivered: don't create one, and don't replace the links that
 		// exist (the initial admin's setup link uses a guessable address).
@@ -202,6 +227,15 @@ router.post(
 							expires_at: Date.now() + 60 * 60 * 1000,
 						})
 						.run();
+
+					AuditLog.record(
+						c,
+						{
+							action: "password.reset_request",
+							target: { type: "user", id: user.id, label: user.username },
+						},
+						tx,
+					);
 				});
 			} catch (error: any) {
 				Logger.error("Failed to request password reset", error.stack || error.message || error);

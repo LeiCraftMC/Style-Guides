@@ -50,6 +50,8 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
 - Writes that belong together go in `DB.transaction((tx) => …)`. The callback is **synchronous**:
   `.run()` / `.get()` / `.all()`, no `await`; hash passwords before it
   ([`docs/08`](docs/08-database.md#transaction-boundaries)).
+- Security-relevant changes write an audit entry with `AuditLog.record(c, event, tx)` inside their
+  `DB.transaction` ([`docs/10`](docs/10-auth.md#audit-log)).
 - Emails are stored lower-cased and looked up by `lower(email)`. Every route that sets a password
   also checks `UserDataPolicies.isCommonPassword`
   ([`docs/10`](docs/10-auth.md#password-policy)).
