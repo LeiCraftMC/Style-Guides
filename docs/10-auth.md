@@ -21,7 +21,7 @@ There are two token kinds, dispatched by prefix (`AppConstants.APP_KEYS_PREFIX`,
 
 | Kind | Prefix | Table | Lifetime |
 | --- | --- | --- | --- |
-| Session | `appprefix_sess_` | `sessions` | 7 days; an expired session is deleted when it is next presented |
+| Session | `appprefix_sess_` | `sessions` | ends after 7 days without use and 30 days after login ([Session lifetime](#session-lifetime)) |
 | API key | `appprefix_apikey_` | `api_keys` | 7 / 30 / 90 / 180 / 365 days or never; an expired key is rejected (the row stays until deleted) |
 
 The full token is `<prefix><id>:<base>`:
@@ -62,17 +62,29 @@ So a handler reads `ctx.user_id`, `ctx.user_role`, `ctx.expires_at`, and (API ke
 
 `src/api/utils/authHandler.ts` is split into static classes, matching the house style. Every
 method that touches the DB takes an optional trailing `tx: DrizzleDB = DB.instance()`, so it can
-run inside a caller's transaction.
+run inside a caller's transaction. The ones that write run their statements synchronously, so they
+stay inside a `DB.transaction` callback ([08](08-database.md#transaction-boundaries)).
 
 | Class | Methods |
 | --- | --- |
 | `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `digestTokenBase(base)` (SHA3-256 hex), `hashTokenBase(base)` (`@deprecated`, argon2id), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
-| `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes it if expired), `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
+| `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes an ended session, renews a valid one), `renewSession(session)`, `getAbsoluteExpiry(session)`, `SESSION_IDLE_TIMEOUT_MS` / `SESSION_ABSOLUTE_TIMEOUT_MS` / `SESSION_RENEW_INTERVAL_MS`, `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
 | `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)`, `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)` |
 | `AuthHandler` | `getTokenType(token)`, `getAuthContext(fullToken)`, `isValidAuthContext(ctx)`, `invalidateAuthContext(ctx)`, `invalidateAllAuthContextsForUser(userID)` (sessions **and** API keys), `changeUserRoleInAuthContexts(userID, role)` |
 | `AuthHandler.AuthContext` | `get(c)`, `getAsSession(c)`, `getAsApiKey(c)`, `set(c, ctx)` — the only way routes touch `c.get("authContext")` |
 
 The DB column is `hashed_token` on both `sessions` and `api_keys`.
+
+### Session lifetime
+
+A session ends after **7 days without a request** (`SESSION_IDLE_TIMEOUT_MS`) and **30 days after
+login** at the latest (`SESSION_ABSOLUTE_TIMEOUT_MS`), however active it is. `isValidSession`
+deletes an ended session and renews a valid one: `renewSession` moves `expires_at` to 7 days from
+now, capped by the absolute limit. It writes only when that moves `expires_at` by at least an hour
+(`SESSION_RENEW_INTERVAL_MS`), so most requests don't write. `expires_at` in the login response and
+in `GET /v1/auth/session` is the current idle limit. The nightly housekeeping job deletes ended
+sessions that are never presented again ([04 › Service utilities](04-backend-hono.md#service-utilities)).
+Why these limits: [17 #35](17-decisions.md#35-sessions-slide-7-days-idle-30-days-at-most).
 
 ### Token hashes
 
@@ -194,17 +206,16 @@ takes `{ username, password }` and does four things:
    the counters effectively count failures. The take-back only touches the window the attempt was
    counted in, so a login that outlives its window cannot cancel newer failures. The client +
    username key is `JSON.stringify([client, username])` — a `:`-joined key would be ambiguous with
-   IPv6. Over a limit → 429 with `Retry-After: 300` (the window, in seconds). An `unref`'d interval
-   purges expired entries.
+   IPv6. Over a limit → 429 with `Retry-After: 300` (the window, in seconds). The counters are
+   [`RateLimiter`](../shared/backend/src/api/utils/rateLimiter.ts)s: fixed windows per key with a
+   synchronous check-and-count, take-back, and bounded memory.
 3. **Timing-safe failure.** For an unknown username it verifies against `DUMMY_PASSWORD_HASH`
    (a real `Bun.password` hash computed at module load), so a missing user costs the same time as a
    wrong password; both return 401 `"Invalid username or password"`.
 4. **Session creation** in a transaction:
 
    ```ts
-   const session = await DB.instance().transaction(async (tx: DrizzleDB) => {
-   	return await SessionHandler.createSession(user.id, tx);
-   });
+   const session = DB.transaction((tx) => SessionHandler.createSession(user.id, tx));
 
    return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
    ```
@@ -224,6 +235,8 @@ the client's IP or `null`:
   the compose files bind the port to loopback for exactly this reason, see
   [14](14-deployment.md)). Behind two proxies (a CDN in front of nginx) the last entry is the
   CDN's; adapt the helper there.
+- Never use h3's `getRequestIP(event, { xForwardedFor: true })`: it returns the **first**
+  `X-Forwarded-For` entry, which the client controls.
 - With it off, a `clientIP` env binding (the full-stack bridge passes
   `app.fetch(request, { clientIP })`), else the Bun server's socket address via `getConnInfo(c)`
   from `hono/bun`. That works in the backend shape (`Bun.serve({ fetch: app.fetch })` passes the
@@ -244,8 +257,8 @@ their reverse proxy.
 
 Without an address every visitor shares one `"unknown"` client: the per-client limit is skipped (it
 would block everyone), the per-client + username limit becomes a per-username limit again, and the
-first such login logs a warning. The counters live in process memory; multi-instance deployments
-need a shared store.
+first such login logs a warning. The password-reset limit per client is skipped the same way. The
+counters live in process memory; multi-instance deployments need a shared store.
 
 ## Authorization
 
@@ -274,11 +287,14 @@ answers 409. The seed admin is only created on an empty `users` table, so withou
 recovery means editing the database. The check is synchronous; call it right before the write,
 with no `await` in between.
 
-Services that need more than two roles use **full RBAC** (API-Server's pattern, not in the
-templates): a `PermissionHelper` static class with an `OrgRoles` enum
-(`admin / maintainer / developer / viewer`), a per-resource permission matrix, and a
-`can({ authContext, … })` check that returns a boolean the handler turns into
-`APIResponse.forbidden`. RBAC checks live inside handlers, not in middleware.
+Services that need roles per resource keep them next to the site role (LeiOS's API-Server, not in
+the templates): a `PermissionHelper` static class with an `OrgRoles` enum (`ADMIN`, `MAINTAINER`,
+`DEVELOPER`, `VIEWER`), granted per publisher and per package (the higher of the two counts), and a
+role → permissions matrix. `await PermissionHelper.can({ authContext, publisher | publisherId,
+packageId?, check })` is `true` for site admins and the publisher's owner, and otherwise applies
+`check(permissions, role)` to the effective role; the handler turns `false` into
+`APIResponse.forbidden`. It is async because it reads the memberships. These checks live inside
+handlers, not in middleware.
 
 ## Route-level security
 
@@ -325,8 +341,8 @@ Account endpoints (all session-only):
 | Endpoint | Notes |
 | --- | --- |
 | `GET /v1/account` | Profile without `password_hash`. |
-| `PUT /v1/account` | Partial profile update (`username`, `display_name`, `email`); requires `current_password`; 409 on a taken username/email. `role` is not part of the body — only admins change roles. |
-| `PUT /v1/account/password` | `{ current_password, new_password }`; invalidates **all sessions** of the user (API keys survive). |
+| `PUT /v1/account` | Partial profile update of exactly `username`, `display_name` and `email` (an allow-list, [08](08-database.md#zod-schemas-from-tables)); requires `current_password`; 409 on a taken username or email (any case). `role` is not part of the body — only admins change roles. |
+| `PUT /v1/account/password` | `{ current_password, new_password }`; invalidates **all sessions** of the user (API keys survive) and deletes their open reset links. |
 | `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last admin. |
 
 A wrong `current_password` answers **400** `"Current password is incorrect"`, never 401: `useAPI`
@@ -364,24 +380,34 @@ has two unauthenticated endpoints (authenticated callers get 401):
 
 - Always answers 200 `"If the username exists, a password reset has been requested"` — no account
   enumeration.
+- **Without email** (`EmailService.isEnabled()` false) it does nothing: no link could be delivered,
+  and replacing links would let anyone invalidate the initial admin's setup link, whose address is
+  guessable.
 - Rate limit: 1 request per email per 15 minutes; a limited request gets the same 200 and does
   nothing.
-- For a known email, in one transaction: delete the user's existing reset rows, then insert
-  `hashResetToken(token)` with a **1-hour** expiry, where `token = randomBytes(64)` as hex and
-  `hashResetToken` is `LCrypt.sha256(token).toHex()` — **SHA3-256**.
-- Emails `{APP_URL}/auth/reset-password?token=<token>` **only if `EmailService.isEnabled()`**
-  (fire-and-forget; failures are logged). Without SMTP no mail is sent.
+- The email is matched in any case. For a known one, in one transaction: delete the user's earlier
+  **`reset`** links, then insert `hashResetToken(token)` with purpose `reset` and a **1-hour**
+  expiry, where `token = randomBytes(64)` as hex and `hashResetToken` is
+  `LCrypt.sha256(token).toHex()` — **SHA3-256**. Links with purpose **`setup`** stay valid.
+- Emails `{APP_URL}/auth/reset-password?token=<token>` (fire-and-forget; failures are logged).
 
-**`POST /v1/auth/reset-password`** — body `{ reset_token, new_password }` (`new_password` must pass
-`UserDataPolicies.Password`).
+**`POST /v1/auth/reset-password`** — body `{ reset_token, new_password }`; `new_password` follows
+the [password policy](#password-policy).
 
-- At most 3 attempts per token per 15 minutes. Unknown, expired, or rate-limited tokens → 400
-  `"Invalid reset token"`.
-- On success, in one transaction: set the new `password_hash`, invalidate **all sessions and API
-  keys** of the user (`AuthHandler.invalidateAllAuthContextsForUser`), and delete all of the
-  user's reset rows.
+- An unknown or expired token → 400 `"Invalid reset token"`. After 10 of those from one client
+  (IPv6 by /64) within 15 minutes → 429 with `Retry-After`. Tokens are 64 random bytes, so this
+  doesn't stop guessing (nothing needs to); it keeps one client from hammering the endpoint.
+  Without a client address the limit is skipped.
+- The new password is hashed first. Then, in one transaction, the token is checked again, the new
+  `password_hash` is set, **all sessions and API keys** of the user are invalidated
+  (`AuthHandler.invalidateAllAuthContextsForUser`), and all of the user's links are deleted,
+  whatever their purpose.
 
-The initial-admin seed writes a reset token to the same table with the same hash (see
+Setting a password any other way — `PUT /v1/account/password` or an admin's
+`PUT /v1/admin/users/:userId/password` — also deletes the user's open links, so a link mailed earlier
+can't undo the change. The nightly housekeeping job deletes expired links.
+
+The initial-admin seed writes a `setup` link to the same table with the same hash (see
 [08 — Database](08-database.md#initial-admin-user)). Never store reset tokens in plaintext.
 
 ## Passwords and hashing
@@ -392,11 +418,25 @@ The initial-admin seed writes a reset token to the same table with the same hash
 | Session / API-key `base` | SHA3-256 via `AuthUtils.digestTokenBase(base)` (`LCrypt.sha256`) | 32 random bytes can't be guessed, so a fast hash is enough; the row is found by `id` ([Token hashes](#token-hashes)) |
 | Reset tokens | SHA3-256 via `LCrypt.sha256(token).toHex()` | deterministic, so the row can be looked up by hash; tokens are 64 random bytes and short-lived |
 
-The server-side password policy is `UserDataPolicies.Password`: 8–50 characters with an upper-case
-letter, a lower-case letter, a digit, and a special character. It applies to reset, change
-password, and admin set-password; the admin create-user route only requires 8–128 characters, and
-the frontend forms validate 8–128 — the server policy decides. Never store plaintext; test fixtures
-hash a known password (`seedUser`).
+Never store plaintext; test fixtures hash a known password (`seedUser`).
+
+### Password policy
+
+A password being set must be **12–128 characters** of any kind, and **not one of the 3000 most
+common passwords** in any case. There are no character-class rules ("an upper-case letter, a
+digit…"): they make passwords harder to remember, not harder to guess (OWASP ASVS 5.0 6.2,
+NIST SP 800-63B-4; [17 #34](17-decisions.md#34-password-policy-length-and-a-common-password-list)).
+Logins don't check the policy, so existing passwords keep working.
+
+- `UserDataPolicies.Password` (Zod) checks the length. The frontend forms take that rule from the
+  generated client (`zPutAccountPasswordBody.shape.new_password`), so both sides agree.
+- Every handler that sets a password also checks `UserDataPolicies.isCommonPassword(password)`
+  and answers 400 with `UserDataPolicies.COMMON_PASSWORD_MESSAGE`. The check sits in the handler,
+  not the schema, because zValidator's own 400 carries no message the frontend can show
+  ([05](05-api-contract.md)). In the template that is reset, change password, admin create-user
+  and admin set-password; add it to every new route that sets a password.
+- The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 12–128
+  characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
 
 ## Frontend session handling
 
@@ -409,10 +449,8 @@ to hand it to `updateAPIClient`.
 **Login** ([`pages/auth/login.vue`](../templates/nuxt-app/app/pages/auth/login.vue), trimmed):
 
 ```ts
-// Only follow internal redirects (`/…`, not `//evil.example`); default to the dashboard.
-const requestedUrl = route.query.url?.toString() ?? "";
-const redirectUrl =
-	requestedUrl.startsWith("/") && !requestedUrl.startsWith("//") ? requestedUrl : "/dashboard";
+// Only follow paths on this site (`/…`, never `//evil.example` or `/\evil.example`).
+const redirectUrl = safeRedirectPath(route.query.url, "/dashboard");
 
 async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	const result = await useAPI(
@@ -432,7 +470,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
 	// refresh below reads the cookie to decide whether to fetch.
 	await useAppCookies().sessionToken.set(result.data.token, {
-		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
+		// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
+		// the cookie lasts until the browser closes.
+		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined,
 	});
 
 	// Fresh per-user state for the new session.
@@ -445,8 +485,12 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 
 - `useAPI(..., true)` disables the auth redirect, so a wrong password shows a toast instead of
   bouncing to the login page.
-- Without "remember me" the cookie is a browser-session cookie; with it, 30 days. The server session
-  always expires after 7 days — the 401 handling below cleans up the stale cookie.
+- Without "remember me" the cookie is a browser-session cookie; with it, 30 days, the session's
+  absolute limit. The session also ends after 7 days without use
+  ([Session lifetime](#session-lifetime)); the 401 handling below cleans up the stale cookie.
+- `safeRedirectPath(requested, fallback)` (`app/utils/`) parses the target the way a browser does
+  and keeps it only if it stays on this site: `//host`, `/\host` and paths with tabs or line breaks
+  are refused.
 
 **`useAPI` redirect rules** (client side, unless `disableAuthRedirect`): no cookie → navigate to
 `/auth/login?url=<current path>`; any result with `code === 401` → clear the client token and the
@@ -542,16 +586,21 @@ const REQUIRE_ONBOARDING = true;
   that appends `X-Forwarded-For` (always for full-stack deployments, and for a backend behind a
   proxy on another address).
 - [ ] A wrong `current_password` answers 400, not 401.
-- [ ] Sessions expire after 7 days (deleted on access); expired API keys rejected.
+- [ ] Sessions end after 7 days without use and 30 days after login (deleted on access and by the
+  nightly job); renewal writes at most once an hour; expired API keys rejected.
 - [ ] Role changes update the cached `user_role` (`changeUserRoleInAuthContexts`).
 - [ ] The last admin cannot be demoted or deleted (`AuthUtils.isLastAdmin`, 409).
 - [ ] API keys: no scopes, token returned once, managed from a session.
-- [ ] Password reset: enumeration-safe, rate-limited, 64 random bytes, SHA3-256 hash, 1-hour
-  expiry, consuming it invalidates sessions **and** API keys; email only when SMTP is configured.
+- [ ] Password reset: enumeration-safe, rate-limited per email and (invalid tokens) per client,
+  64 random bytes, SHA3-256 hash, 1-hour expiry; nothing happens without email; requests replace
+  only `reset` links, never `setup` links; consuming one invalidates sessions **and** API keys;
+  any password change deletes open links.
+- [ ] Password policy: 12–128 characters, no character-class rules, common passwords refused in
+  every handler that sets a password.
 - [ ] `APIRouteSpec.authenticated` / `unauthenticated` used consistently.
 - [ ] Session cookie only via `useAppCookies()`; `maxAge` only with "remember me".
 - [ ] `useAPI` redirects on a missing cookie or any `code === 401`; login redirects only to
-  internal `url`s.
+  paths on this site (`safeRedirectPath`).
 - [ ] Logout, password change, and account deletion clear the store and the cookie.
 - [ ] Route guard constants (`PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, onboarding)
   tuned per project.

@@ -1,61 +1,36 @@
 import { randomBytes as crypto_randomBytes } from "crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
-import { type DrizzleDB } from "../../../../../../db/utils";
+import type { DrizzleDB } from "../../../../../../db/utils";
 import { LCrypt } from "../../../../../../utils/crypto/lcrypt";
 import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
-import { AuthHandler, SessionHandler } from "../../../../../utils/authHandler";
+import { AuthHandler } from "../../../../../utils/authHandler";
+import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
+import { RateLimiter } from "../../../../../utils/rateLimiter";
+import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
 import { ResetPasswordModel } from "./model";
 
-// In-memory rate limiter for password reset requests
-const RESET_REQUEST_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const RESET_REQUEST_MAX_PER_EMAIL = 1;
-const RESET_CONSUME_MAX_PER_TOKEN = 3;
-const resetRequestAttempts = new Map<string, { count: number; resetAt: number }>();
-const resetConsumeAttempts = new Map<string, { count: number; resetAt: number }>();
-
-// Periodic cleanup to prevent memory leaks
-const RESET_CLEANUP_INTERVAL = setInterval(() => {
-	const now = Date.now();
-	for (const [key, entry] of resetRequestAttempts) {
-		if (entry.resetAt <= now) resetRequestAttempts.delete(key);
-	}
-	for (const [key, entry] of resetConsumeAttempts) {
-		if (entry.resetAt <= now) resetConsumeAttempts.delete(key);
-	}
-}, RESET_REQUEST_WINDOW_MS);
-RESET_CLEANUP_INTERVAL.unref();
+const RESET_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+// One reset request per email address and window.
+const resetRequestsByEmail = new RateLimiter({ windowMs: RESET_WINDOW_MS, max: 1 });
+// Invalid reset tokens per client (IPv6 by /64). Tokens are 64 random bytes, so guessing one is
+// hopeless anyway; this only keeps a single client from hammering the endpoint.
+const RESET_MAX_FAILURES_PER_CLIENT = 10;
+const resetFailuresByClient = new RateLimiter({
+	windowMs: RESET_WINDOW_MS,
+	max: RESET_MAX_FAILURES_PER_CLIENT,
+});
 
 // Tokens are stored hashed, never in plaintext. Uses LCrypt.sha256 (sha3-256)
 // so init-time tokens (db/index) and endpoint tokens share one algorithm.
 export function hashResetToken(resetToken: string) {
 	return LCrypt.sha256(resetToken).toHex();
-}
-
-function checkRateLimit(
-	map: Map<string, { count: number; resetAt: number }>,
-	key: string,
-	maxAttempts: number,
-	windowMs: number,
-): boolean {
-	const now = Date.now();
-	let entry = map.get(key);
-	if (!entry || entry.resetAt <= now) {
-		entry = { count: 1, resetAt: now + windowMs };
-		map.set(key, entry);
-		return true; // allowed
-	}
-	entry.count += 1;
-	if (entry.count > maxAttempts) {
-		return false; // blocked
-	}
-	return true;
 }
 
 export const router = new Hono().basePath("/reset-password");
@@ -71,6 +46,9 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.badRequest("Invalid reset token"),
 			APIResponseSpec.unauthorized("You are already authenticated"),
+			APIResponseSpec.tooManyRequests(
+				"Too many invalid reset tokens from this client. Try again later.",
+			),
 			APIResponseSpec.successNoData("Password has been reset successfully"),
 		),
 	}),
@@ -85,63 +63,67 @@ router.post(
 
 		const resetData = c.req.valid("json");
 
+		// Without a client address, skip this limit rather than share one counter between everyone.
+		const clientIP = getClientIP(c);
+		const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
+		if (clientKey !== null && resetFailuresByClient.isLimited(clientKey)) {
+			const retrySeconds = resetFailuresByClient.retryAfterSeconds(clientKey);
+			c.header("Retry-After", retrySeconds.toString());
+			return APIResponse.tooManyRequests(
+				c,
+				`Too many invalid reset tokens. Try again in ${retrySeconds}s`,
+			);
+		}
+
 		try {
 			const hashedResetToken = hashResetToken(resetData.reset_token);
 
-			// Rate limit: max 3 attempts per token
-			if (
-				!checkRateLimit(
-					resetConsumeAttempts,
-					hashedResetToken,
-					RESET_CONSUME_MAX_PER_TOKEN,
-					RESET_REQUEST_WINDOW_MS,
-				)
-			) {
+			const findUsableResetToken = (tx: DrizzleDB = DB.instance()) => {
+				const resetToken = tx
+					.select()
+					.from(DB.Tables.passwordResets)
+					.where(eq(DB.Tables.passwordResets.token, hashedResetToken))
+					.get();
+				return resetToken && resetToken.expires_at >= Date.now() ? resetToken : null;
+			};
+
+			if (!findUsableResetToken()) {
+				if (clientKey !== null) resetFailuresByClient.hit(clientKey);
 				return APIResponse.badRequest(c, "Invalid reset token");
 			}
 
-			let checkToken = DB.instance()
-				.select()
-				.from(DB.Tables.passwordResets)
-				.where(eq(DB.Tables.passwordResets.token, hashedResetToken))
-				.get();
-
-			if (!checkToken) {
-				return APIResponse.badRequest(c, "Invalid reset token");
+			if (UserDataPolicies.isCommonPassword(resetData.new_password)) {
+				return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
 			}
 
-			if (checkToken.expires_at < Date.now()) {
-				return APIResponse.badRequest(c, "Invalid reset token");
-			}
-
-			const user = DB.instance()
-				.select()
-				.from(DB.Tables.users)
-				.where(eq(DB.Tables.users.id, checkToken.user_id))
-				.get();
-
-			if (!user) {
-				throw new Error("User for reset token not found");
-			}
-
+			// Hashed before the transaction, which must not await. The token is checked again inside
+			// it, in case it was used or expired while the hash ran.
 			const newPasswordHash = await Bun.password.hash(resetData.new_password);
 
-			await DB.instance().transaction(async (tx: DrizzleDB) => {
-				await tx
+			const passwordReset = DB.transaction((tx) => {
+				const resetToken = findUsableResetToken(tx);
+				if (!resetToken) return false;
+
+				tx
 					.update(DB.Tables.users)
-					.set({
-						password_hash: newPasswordHash,
-					})
-					.where(eq(DB.Tables.users.id, user.id))
+					.set({ password_hash: newPasswordHash })
+					.where(eq(DB.Tables.users.id, resetToken.user_id))
 					.run();
 
-				await AuthHandler.invalidateAllAuthContextsForUser(user.id, tx);
+				AuthHandler.invalidateAllAuthContextsForUser(resetToken.user_id, tx);
 
-				await tx
+				// Every open link of this user, whatever its purpose: the password is set now.
+				tx
 					.delete(DB.Tables.passwordResets)
-					.where(eq(DB.Tables.passwordResets.user_id, user.id))
+					.where(eq(DB.Tables.passwordResets.user_id, resetToken.user_id))
 					.run();
+
+				return true;
 			});
+
+			if (!passwordReset) {
+				return APIResponse.badRequest(c, "Invalid reset token");
+			}
 
 			return APIResponse.successNoData(c, "Password has been reset successfully");
 		} catch (error: any) {
@@ -173,46 +155,51 @@ router.post(
 		}
 
 		const requestData = c.req.valid("json");
+		const email = requestData.email.toLowerCase();
 
-		// Rate limit: max 1 reset request per email per 15 minutes
-		if (
-			!checkRateLimit(
-				resetRequestAttempts,
-				requestData.email.toLowerCase(),
-				RESET_REQUEST_MAX_PER_EMAIL,
-				RESET_REQUEST_WINDOW_MS,
-			)
-		) {
-			return APIResponse.successNoData(
-				c,
-				"If the username exists, a password reset has been requested",
-			);
+		const genericResponse = () =>
+			APIResponse.successNoData(c, "If the username exists, a password reset has been requested");
+
+		// Without email the link can't be delivered: don't create one, and don't replace the links that
+		// exist (the initial admin's setup link uses a guessable address).
+		if (!EmailService.isEnabled()) {
+			return genericResponse();
+		}
+
+		if (!resetRequestsByEmail.tryHit(email)) {
+			return genericResponse();
 		}
 
 		const user = DB.instance()
 			.select()
 			.from(DB.Tables.users)
-			.where(eq(DB.Tables.users.email, requestData.email))
+			.where(eq(sql`lower(${DB.Tables.users.email})`, email))
 			.get();
 
 		if (user) {
 			const resetToken = crypto_randomBytes(64).toString("hex");
 
 			try {
-				await DB.instance().transaction(async (tx: DrizzleDB) => {
-					// Delete any existing reset tokens for this user
-					await tx
+				DB.transaction((tx) => {
+					// Replaces the user's earlier requests only; "setup" links stay valid.
+					tx
 						.delete(DB.Tables.passwordResets)
-						.where(eq(DB.Tables.passwordResets.user_id, user.id))
+						.where(
+							and(
+								eq(DB.Tables.passwordResets.user_id, user.id),
+								eq(DB.Tables.passwordResets.purpose, "reset"),
+							),
+						)
 						.run();
 
-					// Create new reset token — 1 hour expiry (OWASP recommendation: 15-60 min)
-					await tx
+					// 1 hour expiry (OWASP recommendation: 15-60 min)
+					tx
 						.insert(DB.Tables.passwordResets)
 						.values({
 							user_id: user.id,
 							token: hashResetToken(resetToken),
-							expires_at: Date.now() + 60 * 60 * 1000, // 1 hour
+							purpose: "reset",
+							expires_at: Date.now() + 60 * 60 * 1000,
 						})
 						.run();
 				});
@@ -222,14 +209,9 @@ router.post(
 			}
 
 			// send email with reset token (fire-and-forget — errors are logged server-side)
-			if (EmailService.isEnabled()) {
-				EmailService.sendPasswordResetEmail(user.email, resetToken);
-			}
+			EmailService.sendPasswordResetEmail(user.email, resetToken);
 		}
 
-		return APIResponse.successNoData(
-			c,
-			"If the username exists, a password reset has been requested",
-		);
+		return genericResponse();
 	},
 );

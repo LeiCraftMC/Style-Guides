@@ -140,7 +140,7 @@ export type PostAuthResetPasswordData = {
     body: {
         reset_token: string;
         /**
-         * New password for the account
+         * New password for the account: 12–128 characters, not a common password
          */
         new_password: string;
     };
@@ -165,6 +165,14 @@ export type PostAuthResetPasswordErrors = {
         success: false;
         code: 401;
         message: 'You are already authenticated';
+    };
+    /**
+     * Too many invalid reset tokens from this client. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many invalid reset tokens from this client. Try again later.';
     };
 };
 
@@ -372,7 +380,7 @@ export type PutAccountPasswordData = {
          */
         current_password: string;
         /**
-         * New password for the account
+         * New password for the account: 12–128 characters, not a common password
          */
         new_password: string;
     };
@@ -712,7 +720,7 @@ export type PostAdminUsersData = {
         email: string;
         role?: 'admin' | 'user';
         /**
-         * New password for the account
+         * New password for the account: 12–128 characters, not a common password
          */
         password: string;
     };
@@ -933,7 +941,7 @@ export type PutAdminUsersByUserIdResponse = PutAdminUsersByUserIdResponses[keyof
 export type PutAdminUsersByUserIdPasswordData = {
     body: {
         /**
-         * New password for the account
+         * New password for the account: 12–128 characters, not a common password
          */
         password: string;
     };

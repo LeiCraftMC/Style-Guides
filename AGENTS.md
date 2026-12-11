@@ -45,7 +45,14 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
 - Routes live in `routes/<resource>/{index.ts, model.ts}`. `model.ts` groups Zod schemas in a
   `namespace <ResourceModel>.<Operation>` with paired `export type X = z.infer<typeof X>`.
 - Derive request/response schemas from Drizzle with `drizzle-zod` (`createSelectSchema` / `createInsertSchema`
-  + `.omit()/.extend()/.partial()/.refine()`).
+  + `.omit()/.extend()/.partial()/.refine()`). A request body that writes a table lists its fields
+  with `.pick()`, never `.omit()`.
+- Writes that belong together go in `DB.transaction((tx) => …)`. The callback is **synchronous**:
+  `.run()` / `.get()` / `.all()`, no `await`; hash passwords before it
+  ([`docs/08`](docs/08-database.md#transaction-boundaries)).
+- Emails are stored lower-cased and looked up by `lower(email)`. Every route that sets a password
+  also checks `UserDataPolicies.isCommonPassword`
+  ([`docs/10`](docs/10-auth.md#password-policy)).
 - Document with `APIRouteSpec.authenticated/unauthenticated` + `APIResponseSpec.*`; centralize tags
   in `DOCS_TAGS`.
 

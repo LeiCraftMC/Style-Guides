@@ -28,6 +28,8 @@ guide, apply what fits this project, run the checks and update both values:
   See docs/10-auth.md.
 - Never hand-edit generated files (Drizzle migrations in `drizzle/migrations/`).
 - Static classes for services (`API`, `DB`, `Logger`, `ConfigHandler`, `AuthHandler`).
+- `DB.transaction` callbacks are synchronous: `.run()` / `.get()` / `.all()`, no `await` inside
+  (docs/08-database.md › Transaction boundaries).
 - Format with Biome before finishing (`bun run check:ci`).
 - Conventional Commits.
 

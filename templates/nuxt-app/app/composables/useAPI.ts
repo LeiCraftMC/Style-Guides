@@ -1,12 +1,13 @@
 /**
  * useAPI — the single gateway to the generated API SDK.
  *
- * On the server it applies the session cookie's token and calls the SDK; on the client it reads the session cookie,
- * applies it to the generated client via `updateAPIClient`, redirects to `/auth/login` on a missing
- * or 401 token, and always returns the backend's `{ success, code, message, data }` envelope
- * (errors are normalized into the envelope, never thrown). Callers branch on `result.success`.
- * See docs/07-state-and-data.md.
+ * On the server it calls the SDK with a client of its own that carries the session cookie's token;
+ * on the client it reads the session cookie, applies it to the generated client via
+ * `updateAPIClient`, redirects to `/auth/login` on a missing or 401 token, and always returns the
+ * backend's `{ success, code, message, data }` envelope (errors are normalized into the envelope,
+ * never thrown). Callers branch on `result.success`. See docs/07-state-and-data.md.
  */
+import { createClient, createConfig } from "@/api-client/client";
 import * as baseAPIClient from "@/api-client/sdk.gen";
 
 export namespace UseAPITypes {
@@ -142,8 +143,7 @@ export async function useAPI<TReturn>(
 	try {
 		if (import.meta.server) {
 			const sessionToken = useAppCookies().sessionToken.get().value;
-			updateAPIClient(sessionToken ?? null);
-			return await handler(baseAPIClient);
+			return await handler(createRequestAPIClient(sessionToken ?? null));
 		} else if (import.meta.client) {
 			const sessionToken = useAppCookies().sessionToken.get();
 
@@ -177,6 +177,25 @@ export async function useAPI<TReturn>(
 			data: null,
 		} as const;
 	}
+}
+
+/**
+ * The SDK bound to a client of its own that carries `token`. On the server every request being
+ * rendered shares the module-level client, so writing one request's token into it could let
+ * another request send it after an `await`. Each SDK function takes `options.client`.
+ */
+function createRequestAPIClient(token: string | null): UseAPITypes.APIClient {
+	const requestClient = createClient(createConfig(getAPIClientConfig(token)));
+
+	return Object.fromEntries(
+		Object.entries(baseAPIClient).map(([name, value]) => [
+			name,
+			typeof value === "function"
+				? (options?: object) =>
+						(value as (options: object) => unknown)({ ...options, client: requestClient })
+				: value,
+		]),
+	) as UseAPITypes.APIClient;
 }
 
 export async function useAPIAsyncData<TReturn>(name: string, handler: () => Promise<TReturn>) {

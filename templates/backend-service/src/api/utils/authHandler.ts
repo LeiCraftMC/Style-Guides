@@ -13,14 +13,18 @@ import type { UserAccountSettings } from "./shared-models/accountData";
 //   base   — 32 random bytes hex; stored ONLY as its SHA3-256 hash (digestTokenBase)
 // The full token is handed to the client once at creation; the server re-resolves
 // it against the DB on every request (no JWT, no signed claims).
+//
+// The helpers that write run their statements synchronously (`.run()`/`.get()`), so they stay
+// inside a `DB.transaction` callback. Awaiting them, as older callers do, still works.
 
 export class AuthUtils {
-	static async getUserRole(userID: number, tx: DrizzleDB = DB.instance()) {
-		const user = await tx.select().from(DB.Tables.users).where(eq(DB.Tables.users.id, userID)).get();
-		if (!user) {
-			return null;
-		}
-		return user.role;
+	static getUserRole(userID: number, tx: DrizzleDB = DB.instance()) {
+		const user = tx
+			.select({ role: DB.Tables.users.role })
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.id, userID))
+			.get();
+		return user?.role ?? null;
 	}
 
 	/**
@@ -114,20 +118,30 @@ export class AuthUtils {
 export class SessionHandler {
 	static readonly SESSION_TOKEN_PREFIX = `${AppConstants.APP_KEYS_PREFIX}_sess_`;
 
-	static async createSession(userID: number, tx: DrizzleDB = DB.instance()) {
+	/** A session ends after this long without a request… */
+	static readonly SESSION_IDLE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
+	/** …and this long after login, however active it is. */
+	static readonly SESSION_ABSOLUTE_TIMEOUT_MS = 30 * 24 * 60 * 60 * 1000;
+	/** `expires_at` moves forward at most this often per session, so most requests don't write. */
+	static readonly SESSION_RENEW_INTERVAL_MS = 60 * 60 * 1000;
+
+	static createSession(userID: number, tx: DrizzleDB = DB.instance()) {
 		const tokenID = AuthUtils.createRandomTokenID();
 		const tokenBase = AuthUtils.createBaseToken();
 
 		const fullToken = AuthUtils.getFullToken(this.SESSION_TOKEN_PREFIX, tokenID, tokenBase);
 
-		const result = await tx
+		const now = Date.now();
+		const result = tx
 			.insert(DB.Tables.sessions)
 			.values({
 				id: tokenID,
 				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
-				user_role: (await AuthUtils.getUserRole(userID, tx)) || "user",
-				expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).getTime(), // 7 days from now
+				user_role: AuthUtils.getUserRole(userID, tx) || "user",
+				// Set here, in milliseconds: the absolute timeout counts from it.
+				created_at: now,
+				expires_at: now + this.SESSION_IDLE_TIMEOUT_MS,
 			})
 			.returning()
 			.get();
@@ -161,56 +175,91 @@ export class SessionHandler {
 
 		if (AuthUtils.isLegacyTokenHash(session.hashed_token)) {
 			session.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
-			await tx
+			tx
 				.update(DB.Tables.sessions)
 				.set({ hashed_token: session.hashed_token })
-				.where(eq(DB.Tables.sessions.id, session.id));
+				.where(eq(DB.Tables.sessions.id, session.id))
+				.run();
 		}
 
 		return session;
 	}
 
+	/**
+	 * Whether the session is still valid: not idle for `SESSION_IDLE_TIMEOUT_MS` and younger than
+	 * `SESSION_ABSOLUTE_TIMEOUT_MS`. A valid session is renewed (see `renewSession`), an expired one
+	 * deleted.
+	 */
 	static async isValidSession(session: DB.Models.Session, tx: DrizzleDB = DB.instance()) {
 		if (!session) {
 			return false;
 		}
 
-		if (session.expires_at < Date.now()) {
-			// Delete expired session
-			await tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.id, session.id));
-
+		const now = Date.now();
+		if (session.expires_at <= now || this.getAbsoluteExpiry(session) <= now) {
+			tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.id, session.id)).run();
 			return false;
 		}
 
+		this.renewSession(session, now, tx);
 		return true;
 	}
 
-	static async inValidateAllSessionsForUser(userID: number, tx: DrizzleDB = DB.instance()) {
-		await tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.user_id, userID));
+	/**
+	 * Move `expires_at` to a full idle timeout from now, capped by the absolute timeout. Writes only
+	 * when that moves it by at least `SESSION_RENEW_INTERVAL_MS`; updates `session` in place.
+	 */
+	static renewSession(
+		session: DB.Models.Session,
+		now: number = Date.now(),
+		tx: DrizzleDB = DB.instance(),
+	) {
+		const renewedExpiry = Math.min(
+			now + this.SESSION_IDLE_TIMEOUT_MS,
+			this.getAbsoluteExpiry(session),
+		);
+		if (renewedExpiry - session.expires_at < this.SESSION_RENEW_INTERVAL_MS) return;
+
+		tx
+			.update(DB.Tables.sessions)
+			.set({ expires_at: renewedExpiry })
+			.where(eq(DB.Tables.sessions.id, session.id))
+			.run();
+		session.expires_at = renewedExpiry;
 	}
 
-	static async inValidateSession(tokenID: string, tx: DrizzleDB = DB.instance()) {
-		await tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.id, tokenID));
+	/** When the session ends at the latest, however active it is. */
+	static getAbsoluteExpiry(session: Pick<DB.Models.Session, "created_at">) {
+		return session.created_at + this.SESSION_ABSOLUTE_TIMEOUT_MS;
 	}
 
-	static async changeUserRoleInSessions(
+	static inValidateAllSessionsForUser(userID: number, tx: DrizzleDB = DB.instance()) {
+		tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.user_id, userID)).run();
+	}
+
+	static inValidateSession(tokenID: string, tx: DrizzleDB = DB.instance()) {
+		tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.id, tokenID)).run();
+	}
+
+	static changeUserRoleInSessions(
 		userID: number,
 		newRole: UserAccountSettings.Role,
 		tx: DrizzleDB = DB.instance(),
 	) {
-		await tx
+		tx
 			.update(DB.Tables.sessions)
 			.set({
 				user_role: newRole,
 			})
-			.where(eq(DB.Tables.sessions.user_id, userID));
+			.where(eq(DB.Tables.sessions.user_id, userID))
+			.run();
 	}
 }
 
 export class APIKeyHandler {
 	static readonly API_KEY_PREFIX = `${AppConstants.APP_KEYS_PREFIX}_apikey_`;
 
-	static async createApiKey(
+	static createApiKey(
 		userID: number,
 		description: string,
 		expiresInDays?: number,
@@ -225,13 +274,13 @@ export class APIKeyHandler {
 
 		const fullToken = AuthUtils.getFullToken(this.API_KEY_PREFIX, tokenID, tokenBase);
 
-		const result = await tx
+		const result = tx
 			.insert(DB.Tables.apiKeys)
 			.values({
 				id: tokenID,
 				hashed_token: AuthUtils.digestTokenBase(tokenBase),
 				user_id: userID,
-				user_role: (await AuthUtils.getUserRole(userID, tx)) || "user",
+				user_role: AuthUtils.getUserRole(userID, tx) || "user",
 				description: description,
 				expires_at: expiresAt,
 			})
@@ -269,10 +318,11 @@ export class APIKeyHandler {
 
 		if (AuthUtils.isLegacyTokenHash(key.hashed_token)) {
 			key.hashed_token = AuthUtils.digestTokenBase(tokenParts.base);
-			await tx
+			tx
 				.update(DB.Tables.apiKeys)
 				.set({ hashed_token: key.hashed_token })
-				.where(eq(DB.Tables.apiKeys.id, key.id));
+				.where(eq(DB.Tables.apiKeys.id, key.id))
+				.run();
 		}
 
 		return key;
@@ -290,25 +340,26 @@ export class APIKeyHandler {
 		return true;
 	}
 
-	static async deleteAllApiKeysForUser(userID: number, tx: DrizzleDB = DB.instance()) {
-		await tx.delete(DB.Tables.apiKeys).where(eq(DB.Tables.apiKeys.user_id, userID));
+	static deleteAllApiKeysForUser(userID: number, tx: DrizzleDB = DB.instance()) {
+		tx.delete(DB.Tables.apiKeys).where(eq(DB.Tables.apiKeys.user_id, userID)).run();
 	}
 
-	static async deleteApiKey(apiKeyID: string, tx: DrizzleDB = DB.instance()) {
-		await tx.delete(DB.Tables.apiKeys).where(eq(DB.Tables.apiKeys.id, apiKeyID));
+	static deleteApiKey(apiKeyID: string, tx: DrizzleDB = DB.instance()) {
+		tx.delete(DB.Tables.apiKeys).where(eq(DB.Tables.apiKeys.id, apiKeyID)).run();
 	}
 
-	static async changeUserRoleInApiKeys(
+	static changeUserRoleInApiKeys(
 		userID: number,
 		newRole: UserAccountSettings.Role,
 		tx: DrizzleDB = DB.instance(),
 	) {
-		await tx
+		tx
 			.update(DB.Tables.apiKeys)
 			.set({
 				user_role: newRole,
 			})
-			.where(eq(DB.Tables.apiKeys.user_id, userID));
+			.where(eq(DB.Tables.apiKeys.user_id, userID))
+			.run();
 	}
 }
 
@@ -373,43 +424,29 @@ export class AuthHandler {
 		}
 	}
 
-	static async invalidateAuthContext(
-		authContext: AuthHandler.AuthContext,
-		tx: DrizzleDB = DB.instance(),
-	): Promise<void> {
+	static invalidateAuthContext(authContext: AuthHandler.AuthContext, tx: DrizzleDB = DB.instance()) {
 		switch (authContext.type) {
 			case "session":
-				await SessionHandler.inValidateSession(authContext.id, tx);
+				SessionHandler.inValidateSession(authContext.id, tx);
 				break;
 			case "apiKey":
-				await APIKeyHandler.deleteApiKey(authContext.id, tx);
+				APIKeyHandler.deleteApiKey(authContext.id, tx);
 				break;
 		}
 	}
 
-	static async invalidateAllAuthContextsForUser(
-		userID: number,
-		tx: DrizzleDB = DB.instance(),
-	): Promise<void> {
-		return await Promise.all([
-			SessionHandler.inValidateAllSessionsForUser(userID, tx),
-			APIKeyHandler.deleteAllApiKeysForUser(userID, tx),
-		]).then(() => {
-			return;
-		});
+	static invalidateAllAuthContextsForUser(userID: number, tx: DrizzleDB = DB.instance()) {
+		SessionHandler.inValidateAllSessionsForUser(userID, tx);
+		APIKeyHandler.deleteAllApiKeysForUser(userID, tx);
 	}
 
-	static async changeUserRoleInAuthContexts(
+	static changeUserRoleInAuthContexts(
 		userID: number,
 		newRole: UserAccountSettings.Role,
 		tx: DrizzleDB = DB.instance(),
-	): Promise<void> {
-		return await Promise.all([
-			SessionHandler.changeUserRoleInSessions(userID, newRole, tx),
-			APIKeyHandler.changeUserRoleInApiKeys(userID, newRole, tx),
-		]).then(() => {
-			return;
-		});
+	) {
+		SessionHandler.changeUserRoleInSessions(userID, newRole, tx);
+		APIKeyHandler.changeUserRoleInApiKeys(userID, newRole, tx);
 	}
 }
 

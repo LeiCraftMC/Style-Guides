@@ -7,22 +7,28 @@ import { SQLUtils } from "./utils";
 /**
  * @deprecated Use DB.Tables.users to access this table.
  */
-export const users = sqliteTable("users", {
-	id: SQLUtils.primaryKeyIntAutoIncrement("id"),
+export const users = sqliteTable(
+	"users",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement("id"),
 
-	username: text().notNull().unique(),
-	display_name: text().notNull(),
-	email: text().notNull().unique(),
-	password_hash: text().notNull(),
+		username: text().notNull().unique(),
+		display_name: text().notNull(),
+		// Stored lower-cased; compare with `lower(email)` (docs/08 › Emails).
+		email: text().notNull().unique(),
+		password_hash: text().notNull(),
 
-	role: text({
-		enum: UserAccountSettings.Roles,
-	})
-		.default("user")
-		.notNull(),
+		role: text({
+			enum: UserAccountSettings.Roles,
+		})
+			.default("user")
+			.notNull(),
 
-	created_at: SQLUtils.getCreatedAtColumn(),
-});
+		created_at: SQLUtils.getCreatedAtColumn(),
+	},
+	// Also keeps out emails that differ only in case, whatever code wrote them.
+	(table) => [uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`)],
+);
 
 /**
  * @deprecated Use DB.Tables.passwordResets to access this table.
@@ -32,6 +38,11 @@ export const passwordResets = sqliteTable("password_resets", {
 	user_id: integer()
 		.notNull()
 		.references(() => users.id, { onDelete: "cascade" }),
+	// "reset": requested by the user, replaced by their next request. "setup": issued by the server
+	// or an admin (e.g. the initial admin's first-boot link), which a reset request never touches.
+	purpose: text({ enum: ["reset", "setup"] })
+		.notNull()
+		.default("reset"),
 	created_at: SQLUtils.getCreatedAtColumn(),
 	expires_at: integer().notNull(),
 });

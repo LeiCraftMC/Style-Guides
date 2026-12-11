@@ -488,21 +488,29 @@ describe("Admin user validation", async () => {
 	});
 
 	test("POST /v1/admin/users applies the password policy", async () => {
-		await makeAPIRequest(
-			"/v1/admin/users",
-			{
-				method: "POST",
-				authToken: adminToken,
-				body: {
-					username: `weak_${randomUUID().slice(0, 8)}`,
-					display_name: "Weak Password",
-					email: `${randomUUID()}@example.com`,
-					role: "user",
-					password: "alllowercase",
+		const createWithPassword = (password: string, expectedCode: number) =>
+			makeAPIRequest(
+				"/v1/admin/users",
+				{
+					method: "POST",
+					authToken: adminToken,
+					body: {
+						username: `pw_${randomUUID().slice(0, 8)}`,
+						display_name: "Password Policy",
+						email: `${randomUUID()}@example.com`,
+						role: "user",
+						password,
+					},
 				},
-			},
-			400,
-		);
+				expectedCode,
+			);
+
+		// Shorter than 12 characters.
+		await createWithPassword("short-pass1", 400);
+		// One of the most common passwords, in any case.
+		await createWithPassword("Qwerty123456", 400);
+		// No character-class rules: a lower-case passphrase is fine.
+		await createWithPassword("plain lowercase passphrase", 201);
 	});
 });
 

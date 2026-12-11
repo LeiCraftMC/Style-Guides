@@ -9,14 +9,18 @@
 import { client } from "@/api-client/client.gen";
 import { useRuntimeAppConfigs } from "./useRuntimeAppConfigs";
 
-export function updateAPIClient(token: string | null) {
+/** The SDK client config for `token` (`null`: no token). `useAPI` also builds per-request clients from it. */
+export function getAPIClientConfig(token: string | null) {
 	const appUrl = useRuntimeAppConfigs().appUrl.replace(/\/$/, "");
-	const apiURL = `${appUrl}/api/v1`;
 
-	client.setConfig({
-		baseURL: apiURL,
+	return {
+		baseURL: `${appUrl}/api/v1`,
 		// `null` deletes the header; omitting it would keep the previous token
 		headers: { Authorization: token ? `Bearer ${token}` : null },
 		ignoreResponseError: true,
-	});
+	};
+}
+
+export function updateAPIClient(token: string | null) {
+	client.setConfig(getAPIClientConfig(token));
 }

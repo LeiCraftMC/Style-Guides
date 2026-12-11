@@ -16,10 +16,8 @@ useSeoMeta({
 const route = useRoute();
 const toast = useToast();
 
-// Only follow internal redirects (`/…`, not `//evil.example`); default to the dashboard.
-const requestedUrl = route.query.url?.toString() ?? "";
-const redirectUrl =
-	requestedUrl.startsWith("/") && !requestedUrl.startsWith("//") ? requestedUrl : "/dashboard";
+// Only follow paths on this site (`/…`, never `//evil.example` or `/\evil.example`).
+const redirectUrl = safeRedirectPath(route.query.url, "/dashboard");
 
 const fields: AuthFormField[] = [
 	{
@@ -40,7 +38,7 @@ const fields: AuthFormField[] = [
 		name: "remember",
 		label: "Remember me",
 		type: "checkbox",
-		description: "You will stay logged in for 30 days.",
+		description: "Keeps you logged in for up to 30 days if you use the app at least once a week.",
 	},
 ];
 
@@ -84,7 +82,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
 	// refresh below reads the cookie to decide whether to fetch.
 	await useAppCookies().sessionToken.set(result.data.token, {
-		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days only with "remember me"
+		// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
+		// the cookie lasts until the browser closes.
+		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined,
 	});
 
 	// Fresh per-user state for the new session.

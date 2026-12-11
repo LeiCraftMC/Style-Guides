@@ -29,11 +29,13 @@ my-service/
 │   │   │   ├── api-res.ts          # `APIResponse` — envelope helpers + Schema/Utils/Types
 │   │   │   ├── apiVersionRouter.ts # `APIVersionRouter` base class
 │   │   │   ├── authHandler.ts      # AuthUtils, SessionHandler, APIKeyHandler, AuthHandler
+│   │   │   ├── clientIP.ts         # `getClientIP` / `getClientRateLimitKey`
+│   │   │   ├── rateLimiter.ts      # `RateLimiter` — in-memory fixed-window counters
 │   │   │   ├── specHelpers.ts      # `APIRouteSpec` / `APIResponseSpec`
 │   │   │   ├── email.ts            # `EmailService` (nodemailer)
 │   │   │   ├── metadata.ts         # runtime metadata (key/value table)
 │   │   │   ├── preferences.ts      # user preferences
-│   │   │   └── shared-models/{accountData,api-helper-models}.ts
+│   │   │   └── shared-models/{accountData,api-helper-models,commonPasswords}.ts
 │   │   └── versions/v1/
 │   │       ├── index.ts            # `APIv1Router` — openAPIConfig + one router (auth middleware, mounts routes)
 │   │       ├── docs/index.ts       # `DOCS_TAGS`
@@ -48,6 +50,7 @@ my-service/
 │       ├── config.ts               # `ConfigHandler` + `CS` schema builder
 │       ├── constants.ts            # `AppConstants` (APP_NAME, APPPREFIX/appprefix, BINARY_NAME)
 │       ├── cron.ts                 # `CronJobHandler`
+│       ├── housekeeping.ts         # `Housekeeping` — nightly cleanup of ended sessions and links
 │       ├── index.ts                # `Utils`
 │       ├── logger.ts               # `Logger`
 │       └── crypto/{cryptoKeys,lcrypt,objectCrypt,signature}.ts
@@ -59,7 +62,7 @@ my-service/
 │   ├── entrypoint.ts               # sets APPPREFIX_DB_AUTO_MIGRATE=true, imports src/index
 │   └── db-utils.ts                 # ensures ./data/ exists before drizzle-kit runs
 ├── tests/
-│   ├── api-routes-v1.test.ts  email.test.ts
+│   ├── api-routes-v1.test.ts  email.test.ts  foundations.test.ts  security-rules.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # binary + drizzle/migrations on debian:stable-slim
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
@@ -107,10 +110,10 @@ my-app/
 │   │       ├── index.vue  settings.vue  settings/{index,security}.vue
 │   │       ├── apikeys/{index.vue, [api_key_id].vue, [api_key_id]/index.vue}
 │   │       └── admin/users.vue
-│   └── utils/{abstractStore,routeMatcher,format,roles,types,url}.ts
+│   └── utils/{abstractStore,routeMatcher,format,roles,safeRedirectPath,types,url}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}
 ├── scripts/{api-client-generate,patch-api-client}.ts   # api-client generation + patch (see 05)
-├── tests/basic.test.ts
+├── tests/safe-redirect-path.test.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # oven/bun:1-slim + .output/, NITRO_PORT 12510
 ├── nuxt.config.ts  openapi-ts.config.ts
 ├── tsconfig.json  tsconfig/tsconfig.typecheck.json
@@ -181,7 +184,7 @@ my-app/
 │       ├── api/                    # same layout as backend-service src/api/ (index.ts, utils/, versions/v1/…)
 │       ├── db/{index,schema,utils}.ts
 │       ├── tasks/{index,sampleTask,utils}.ts
-│       └── utils/{config,constants,cron,index,logger}.ts + crypto/
+│       └── utils/{config,constants,cron,housekeeping,index,logger}.ts + crypto/
 ├── drizzle/{configs/drizzle.config.ts, migrations/}
 ├── scripts/
 │   ├── api-client-generate.ts      # in-process: API.init → /docs/v1/openapi → openapi-ts
@@ -189,7 +192,8 @@ my-app/
 │   ├── db-utils.ts
 │   └── compile/  entrypoint.ts     # present, not wired to a script; no working binary (see 14)
 ├── tests/
-│   ├── api-routes-v1.test.ts  email.test.ts
+│   ├── api-routes-v1.test.ts  email.test.ts  foundations.test.ts  security-rules.test.ts
+│   ├── safe-redirect-path.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}
 ├── docker/{Dockerfile, docker-compose.yml}      # oven/bun:1-slim + .output/ + drizzle/migrations

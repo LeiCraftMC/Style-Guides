@@ -1,12 +1,12 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import { DB } from "../../../../../db";
-import type { DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { UserPreferencesHandler } from "../../../../utils/preferences";
+import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
 import { AccountModel } from "./model";
@@ -96,9 +96,10 @@ router.put(
 
 		const body = c.req.valid("json") as AccountModel.UpdateInfo.Body;
 		const { current_password, ...updates } = body;
+		if (updates.email) updates.email = updates.email.toLowerCase();
 
 		// Verify current password before allowing changes
-		const user = await DB.instance()
+		const user = DB.instance()
 			.select()
 			.from(DB.Tables.users)
 			.where(eq(DB.Tables.users.id, authContext.user_id))
@@ -113,34 +114,38 @@ router.put(
 			return APIResponse.badRequest(c, "Current password is incorrect");
 		}
 
-		// Check for conflicts if changing username or email
-		if (updates.username && updates.username !== user.username) {
-			const usernameConflict = await DB.instance()
-				.select()
-				.from(DB.Tables.users)
-				.where(eq(DB.Tables.users.username, updates.username))
-				.get();
-			if (usernameConflict) {
-				return APIResponse.conflict(c, "Username already in use");
+		// Conflict checks and the write in one transaction, so a concurrent change can't slip between.
+		const outcome = DB.transaction((tx) => {
+			if (updates.username && updates.username !== user.username) {
+				const usernameConflict = tx
+					.select({ id: DB.Tables.users.id })
+					.from(DB.Tables.users)
+					.where(eq(DB.Tables.users.username, updates.username))
+					.get();
+				if (usernameConflict) return "username-in-use";
 			}
-		}
 
-		if (updates.email && updates.email !== user.email) {
-			const emailConflict = await DB.instance()
-				.select()
-				.from(DB.Tables.users)
-				.where(eq(DB.Tables.users.email, updates.email))
-				.get();
-			if (emailConflict) {
-				return APIResponse.conflict(c, "Email already in use");
+			if (updates.email) {
+				const emailConflict = tx
+					.select({ id: DB.Tables.users.id })
+					.from(DB.Tables.users)
+					.where(
+						and(eq(sql`lower(${DB.Tables.users.email})`, updates.email), ne(DB.Tables.users.id, user.id)),
+					)
+					.get();
+				if (emailConflict) return "email-in-use";
 			}
-		}
 
-		await DB.instance()
-			.update(DB.Tables.users)
-			.set(updates)
-			.where(eq(DB.Tables.users.id, authContext.user_id))
-			.run();
+			tx.update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
+			return "updated";
+		});
+
+		if (outcome === "username-in-use") {
+			return APIResponse.conflict(c, "Username already in use");
+		}
+		if (outcome === "email-in-use") {
+			return APIResponse.conflict(c, "Email already in use");
+		}
 
 		return APIResponse.successNoData(c, "Account information updated successfully");
 	},
@@ -170,6 +175,10 @@ router.put(
 
 		const body = c.req.valid("json");
 
+		if (UserDataPolicies.isCommonPassword(body.new_password)) {
+			return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
+		}
+
 		try {
 			const user = DB.instance()
 				.select()
@@ -187,8 +196,8 @@ router.put(
 
 			const newPasswordHash = await Bun.password.hash(body.new_password);
 
-			await DB.instance().transaction(async (tx: DrizzleDB) => {
-				await tx
+			DB.transaction((tx) => {
+				tx
 					.update(DB.Tables.users)
 					.set({
 						password_hash: newPasswordHash,
@@ -196,7 +205,13 @@ router.put(
 					.where(eq(DB.Tables.users.id, authContext.user_id))
 					.run();
 
-				await SessionHandler.inValidateAllSessionsForUser(authContext.user_id, tx);
+				SessionHandler.inValidateAllSessionsForUser(authContext.user_id, tx);
+
+				// A reset link mailed earlier must not undo this change.
+				tx
+					.delete(DB.Tables.passwordResets)
+					.where(eq(DB.Tables.passwordResets.user_id, authContext.user_id))
+					.run();
 			});
 
 			return APIResponse.successNoData(c, "Password changed successfully");
@@ -233,21 +248,21 @@ router.delete(
 		}
 
 		try {
-			await DB.instance().transaction(async (tx: DrizzleDB) => {
+			DB.transaction((tx) => {
 				// invalidate all sessions for the user
-				await AuthHandler.invalidateAllAuthContextsForUser(authContext.user_id, tx);
+				AuthHandler.invalidateAllAuthContextsForUser(authContext.user_id, tx);
 
 				// delete password resets
-				await tx
+				tx
 					.delete(DB.Tables.passwordResets)
 					.where(eq(DB.Tables.passwordResets.user_id, authContext.user_id))
 					.run();
 
 				// delete stored preferences
-				await UserPreferencesHandler.deleteAllForUser(authContext.user_id, tx);
+				UserPreferencesHandler.deleteAllForUser(authContext.user_id, tx);
 
 				// finally, delete the user account
-				await tx.delete(DB.Tables.users).where(eq(DB.Tables.users.id, authContext.user_id)).run();
+				tx.delete(DB.Tables.users).where(eq(DB.Tables.users.id, authContext.user_id)).run();
 			});
 
 			return APIResponse.successNoData(c, "Account deleted successfully");

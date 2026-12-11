@@ -7,7 +7,9 @@ import { AppConstants } from "../utils/constants";
 import { LCrypt } from "../utils/crypto/lcrypt";
 import { Logger } from "../utils/logger";
 import * as TableSchema from "./schema";
-import { type DrizzleDB } from "./utils";
+import type { DrizzleDB } from "./utils";
+
+type NotPromise<T> = T extends PromiseLike<unknown> ? never : T;
 
 export class DB {
 	protected static db: DrizzleDB.BunSQLite;
@@ -22,6 +24,8 @@ export class DB {
 		await fs_mkdir(configBaseDir, { recursive: true });
 
 		this.db = drizzle(path);
+		this.configureConnection();
+
 		if (autoMigrate) {
 			Logger.info("Running database migrations...");
 
@@ -42,6 +46,17 @@ export class DB {
 		await this.createInitialAdminUserIfNeeded(configBaseDir);
 
 		Logger.info(`Database initialized at ${path}`);
+	}
+
+	/**
+	 * WAL lets reads run while a write is in progress, and `busy_timeout` makes a statement wait up
+	 * to 5 s for a lock (e.g. held by a backup) instead of failing with SQLITE_BUSY. WAL keeps
+	 * `-wal`/`-shm` files next to the database: back it up with `VACUUM INTO` or SQLite's `.backup`,
+	 * never by copying the database file alone (docs/08 › SQLite settings).
+	 */
+	private static configureConnection() {
+		this.db.$client.run("PRAGMA journal_mode = WAL;");
+		this.db.$client.run("PRAGMA busy_timeout = 5000;");
 	}
 
 	/**
@@ -66,33 +81,40 @@ export class DB {
 	}
 
 	private static async createInitialAdminUserIfNeeded(configBaseDir: string) {
-		const usersTableEmpty = (await this.db.select().from(DB.Tables.users).limit(1)).length === 0;
-		if (!usersTableEmpty) return;
+		const anyUser = this.db.select({ id: DB.Tables.users.id }).from(DB.Tables.users).limit(1).get();
+		if (anyUser) return;
 
 		const username = "admin";
 		const passwordResetToken = LCrypt.randomBytes(64).toString("hex");
+		// Hashed before the transaction, which must not await (see `DB.transaction`).
+		const unusablePasswordHash = await Bun.password.hash(LCrypt.randomBytes(32).toString("hex"));
 
 		let admin_user_id: number;
 
 		try {
-			admin_user_id = await this.db.transaction(async (tx) => {
-				const admin_user_id = await tx
+			admin_user_id = DB.transaction((tx) => {
+				const admin_user_id = tx
 					.insert(DB.Tables.users)
 					.values({
 						username,
-						email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`,
-						password_hash: await Bun.password.hash(LCrypt.randomBytes(32).toString("hex")),
+						email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`.toLowerCase(),
+						password_hash: unusablePasswordHash,
 						display_name: "Default Administrator",
 						role: "admin",
 					})
 					.returning()
 					.get().id;
 
-				await tx.insert(DB.Tables.passwordResets).values({
-					token: LCrypt.sha256(passwordResetToken).toHex(),
-					user_id: admin_user_id,
-					expires_at: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 Days
-				});
+				// "setup", so a password-reset request for the (guessable) admin email can't replace it.
+				tx
+					.insert(DB.Tables.passwordResets)
+					.values({
+						token: LCrypt.sha256(passwordResetToken).toHex(),
+						user_id: admin_user_id,
+						purpose: "setup",
+						expires_at: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 Days
+					})
+					.run();
 
 				return admin_user_id;
 			});
@@ -128,6 +150,28 @@ export class DB {
 			throw new Error("Database not initialized. Call DB.init() first.");
 		}
 		return DB.db;
+	}
+
+	/**
+	 * Run `fn` in a transaction and return its result. The callback must be synchronous: bun:sqlite
+	 * commits as soon as it returns, so after an `await` every statement would run outside the
+	 * transaction and an error would no longer roll it back. Hash passwords and call services before
+	 * the transaction, then re-check inside it what that work relied on
+	 * (docs/08 › Transaction boundaries).
+	 *
+	 * An `async` callback is a type error; at runtime it rolls back and throws. Inside, use `.run()`,
+	 * `.get()` and `.all()`, and helpers that do the same (e.g. `SessionHandler.createSession`).
+	 */
+	static transaction<T>(fn: (tx: DrizzleDB) => NotPromise<T>): T {
+		return this.instance().transaction((tx) => {
+			const result: unknown = fn(tx as DrizzleDB);
+			if (typeof (result as PromiseLike<unknown> | undefined)?.then === "function") {
+				// The callback keeps running after its first `await`; only the part before it is undone.
+				(result as Promise<unknown>).catch(() => {});
+				throw new Error("DB.transaction() callbacks must be synchronous (no async/await)");
+			}
+			return result as T;
+		});
 	}
 
 	static async close() {

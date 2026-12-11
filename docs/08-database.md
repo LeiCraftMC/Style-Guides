@@ -26,7 +26,7 @@ to **both** Bun and Cloudflare Pages (Status-Page) can copy the optional
 ```ts
 import { Runtime } from "../utils/runtime";
 
-// inside DB.init(); `db` typed DrizzleDB (covers DrizzleDB.BunSQLite and DrizzleDB.D1)
+// inside DB.init(); `db` typed DrizzleDB.BunSQLite | DrizzleDB.D1
 if (Runtime.isBun) {
 	const { drizzle } = await import("drizzle-orm/bun-sqlite");
 	this.db = drizzle(path);
@@ -43,6 +43,9 @@ if (Runtime.isBun) {
 - `Bun.password` is Bun-only. Hash through `Runtime.Password.hash(secret)` /
   `Runtime.Password.verify(hash, secret)` (PBKDF2 via Web Crypto on Cloudflare) — note the
   argument order is the reverse of `Bun.password.verify(secret, hash)`.
+- D1 is asynchronous and has no interactive transactions, so `DrizzleDB`, `DB.transaction` and the
+  template's helpers are bun:sqlite-only. On D1, group writes that must succeed together in
+  `db.batch([...])`.
 
 ## `DB` static class
 
@@ -140,9 +143,13 @@ export namespace DB.Models {
 
 - `DB.init(path, autoMigrate, configBaseDir, migrationsFolder)` — all four come from config
   (`DB_PATH`, `DB_AUTO_MIGRATE`, `CONFIG_BASE_DIR`, `DB_MIGRATION_DIR`); it creates both
-  directories and applies pending migrations from `migrationsFolder` when `autoMigrate` is set.
-- The instance is typed `DrizzleDB.BunSQLite`. The dialect-neutral declare-class **`DrizzleDB`**
-  (from `db/utils.ts`) is the type for transaction handles and `tx` parameters.
+  directories, sets the [SQLite settings](#sqlite-settings) and applies pending migrations from
+  `migrationsFolder` when `autoMigrate` is set.
+- The instance is typed `DrizzleDB.BunSQLite`. **`DrizzleDB`** (from `db/utils.ts`) is the type
+  for transaction handles and `tx` parameters: a bun:sqlite database or transaction, whose
+  statements run synchronously.
+- `DB.transaction(fn)` runs `fn` in a transaction; the callback must be synchronous (see
+  [Transaction boundaries](#transaction-boundaries)).
 - Use `DB.Tables` in queries and `DB.Models.<Row>` for typing rows — not `DB.Schema` (the older
   name) and not the raw schema consts.
 
@@ -288,6 +295,20 @@ transaction, and inside a transaction `PRAGMA foreign_keys` is a no-op. drizzle-
 enforcement already on, that `DROP TABLE` cascade-deletes every child row — rebuilding `users`
 would wipe all sessions, API keys and preferences.
 
+## SQLite settings
+
+`DB.init` sets two more pragmas on the connection, before migrating:
+
+- **`journal_mode = WAL`.** Reads go on while a write is in progress. SQLite keeps `db.sqlite-wal`
+  and `db.sqlite-shm` next to the database; they are part of it. Keep them on the same volume and
+  never delete them while the app runs.
+- **`busy_timeout = 5000`.** A statement waits up to 5 s for a lock (held by a backup or a CLI)
+  instead of failing with `SQLITE_BUSY`.
+
+Back up with `VACUUM INTO '/backups/db-2026-12-11.sqlite'` or the `sqlite3` `.backup` command;
+both give a consistent copy while the app runs. Copying `db.sqlite` alone can miss committed data
+that is still in the `-wal` file.
+
 ## Relations
 
 The templates define no `relations()` — they query with explicit `where` clauses and don't pass a
@@ -382,31 +403,37 @@ password and a one-time password-reset link. From `src/db/index.ts`:
 
 ```ts
 private static async createInitialAdminUserIfNeeded(configBaseDir: string) {
-	const usersTableEmpty = (await this.db.select().from(DB.Tables.users).limit(1)).length === 0;
-	if (!usersTableEmpty) return;
+	const anyUser = this.db.select({ id: DB.Tables.users.id }).from(DB.Tables.users).limit(1).get();
+	if (anyUser) return;
 
 	const username = "admin";
 	const passwordResetToken = LCrypt.randomBytes(64).toString("hex");
+	// Hashed before the transaction, which must not await (see `DB.transaction`).
+	const unusablePasswordHash = await Bun.password.hash(LCrypt.randomBytes(32).toString("hex"));
 
 	try {
-		await this.db.transaction(async (tx) => {
-			const admin_user_id = await tx
+		DB.transaction((tx) => {
+			const admin_user_id = tx
 				.insert(DB.Tables.users)
 				.values({
 					username,
-					email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`,
-					password_hash: await Bun.password.hash(LCrypt.randomBytes(32).toString("hex")),
+					email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`.toLowerCase(),
+					password_hash: unusablePasswordHash,
 					display_name: "Default Administrator",
 					role: "admin",
 				})
 				.returning()
 				.get().id;
 
-			await tx.insert(DB.Tables.passwordResets).values({
-				token: LCrypt.sha256(passwordResetToken).toHex(),
-				user_id: admin_user_id,
-				expires_at: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 Days
-			});
+			// "setup", so a password-reset request for the (guessable) admin email can't replace it.
+			tx.insert(DB.Tables.passwordResets)
+				.values({
+					token: LCrypt.sha256(passwordResetToken).toHex(),
+					user_id: admin_user_id,
+					purpose: "setup",
+					expires_at: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 Days
+				})
+				.run();
 		});
 	} catch (error) {
 		Logger.critical("Failed to create initial admin user:", error);
@@ -434,6 +461,9 @@ Notes:
   function as `hashResetToken` in the reset-password route), so the normal
   `/auth/reset-password?token=…` page consumes it. It is valid for 7 days (reset links from the
   request endpoint: 1 hour).
+- Its `purpose` is `setup`. A reset request only replaces the user's `reset` links, so nobody can
+  invalidate this one by requesting a reset for the guessable `admin@…` address
+  ([10 › Password reset](10-auth.md#password-reset)).
 - The plaintext token appears only in the written file (mode `0600`) and the log — never in the DB.
   The file contains the full reset **URL**: `<CONFIG_BASE_DIR>/initial_admin_password_reset_token.txt`.
 - Passwords are hashed with `Bun.password.hash` (Bun's default, argon2id). See
@@ -445,13 +475,13 @@ Use Drizzle's query builder against `DB.Tables`. Avoid raw SQL except for perfor
 paths or SQLite-specific features.
 
 ```ts
-const user = await DB.instance()
+const user = DB.instance()
 	.select()
 	.from(DB.Tables.users)
 	.where(eq(DB.Tables.users.id, authContext.user_id))
 	.get();
 
-const apiKeys = await DB.instance()
+const apiKeys = DB.instance()
 	.select()
 	.from(DB.Tables.apiKeys)
 	.where(eq(DB.Tables.apiKeys.user_id, authContext.user_id))
@@ -461,28 +491,56 @@ const apiKeys = await DB.instance()
 Inserts and updates build the object with the schema shape; `.returning().get()` gives back the row:
 
 ```ts
-const createdUser = await DB.instance()
+const passwordHash = await Bun.password.hash(password);
+
+const createdUser = DB.instance()
 	.insert(DB.Tables.users)
 	.values({
 		...userData,
-		password_hash: await Bun.password.hash(password),
+		password_hash: passwordHash,
 	})
 	.returning()
 	.get();
 
-await DB.instance().update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
+DB.instance().update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
 ```
 
-- `bun-sqlite` is synchronous, so the template sometimes calls `.get()` / `.all()` without `await`.
-  Prefer `await` — code written against `DrizzleDB` (transactions, helpers) must work with async
-  drivers too.
+- bun:sqlite is synchronous: `.get()`, `.all()` and `.run()` return the result directly. Use them,
+  and inside `DB.transaction` you must: `await` on a bare query builder (`await tx.update(…)`
+  without `.run()`) runs the statement in a later microtask, after the transaction has committed.
 - Optional filters: build a predicate and use `.$dynamic()` (see `GET /v1/admin/users`).
+- Search in text: `` sql`instr(lower(${column}), ${needle}) > 0` `` with a lower-cased needle (see
+  `GET /v1/admin/users`). With `LIKE`, a `%` or `_` in the user's input acts as a wildcard.
 - Upserts: `.onConflictDoUpdate({ target: [...], set: {...} })` (see `UserPreferencesHandler.set`).
+
+## Emails
+
+Emails are stored lower-cased and compared case-insensitively:
+
+- Handlers lower-case an email before writing it, and look one up with
+  `` eq(sql`lower(${DB.Tables.users.email})`, email.toLowerCase()) ``.
+- `users` has a unique index on `lower(email)` (`users_email_lower_unique`), which also keeps out
+  case-only duplicates that other code writes.
+
+**Existing projects:** the generated migration only adds the index, and it fails while two accounts
+differ only in case. Find them first:
+
+```sql
+SELECT lower(email), group_concat(id) FROM users GROUP BY lower(email) HAVING count(*) > 1;
+```
+
+Resolve those accounts. Then add a custom migration that lower-cases the stored emails before the
+index is created (`bunx --bun drizzle-kit generate --custom --name=lowercase_emails
+--config=drizzle/configs/drizzle.config.ts`, containing `UPDATE users SET email = lower(email);`),
+and only then run `bun run db:generate` for the index. See
+[Hand-written and data migrations](#hand-written-and-data-migrations).
 
 ## Zod schemas from tables
 
 Use `createSelectSchema` / `createInsertSchema` / `createUpdateSchema` from `drizzle-zod`, deriving
-from `DB.Tables` and omitting secrets and server-managed columns:
+from `DB.Tables`. Response schemas omit secrets. Request bodies that write a table list the fields a
+caller may set with `.pick`, never `.omit`: with `.omit`, a column added later becomes writable by
+whoever sends the request.
 
 ```ts
 export namespace AccountModel.GetInfo {
@@ -498,15 +556,15 @@ export namespace AccountModel.GetInfo {
 }
 
 export namespace AccountModel.UpdateInfo {
+	// An allow-list: a column added to `users` later must not become editable by its user.
 	export const Body = createUpdateSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		email: z.email("Invalid email"),
 	})
-		.omit({
-			id: true,
-			password_hash: true,
-			role: true,
-			created_at: true,
+		.pick({
+			username: true,
+			display_name: true,
+			email: true,
 		})
 		.partial();
 	// the template additionally .refine()s "at least one field" and requires current_password
@@ -518,37 +576,57 @@ See [05 — API contract](05-api-contract.md#route-models) for the model convent
 
 ## Transaction boundaries
 
-Run multi-step writes inside a transaction. Type the handle as `DrizzleDB`, and pass it to helpers —
-every DB-touching helper (`AuthHandler`, `SessionHandler`, `APIKeyHandler`,
-`UserPreferencesHandler`, …) takes an optional trailing `tx: DrizzleDB = DB.instance()`. From the
-reset-password route:
+Run writes that must succeed together in **`DB.transaction(fn)`**. The callback must be
+**synchronous**: bun:sqlite commits as soon as it returns, so with an `async` callback every
+statement after the first `await` runs outside the transaction, and an error no longer rolls it
+back. `DB.transaction` makes an `async` callback a type error; at runtime it rolls back and throws.
+
+- Do slow work before the transaction (hashing a password, calling a service), and re-check inside
+  it what that work relied on: a reset token may have been used while the hash ran.
+- Inside, execute statements with `.run()`, `.get()` and `.all()`, never `await tx.…`.
+- Put a check and the write that depends on it (a conflict check, the last-admin guard) in the same
+  callback. Nothing else runs in the process while a synchronous transaction does.
+- Pass `tx` to helpers. The template's helpers (`AuthHandler`, `SessionHandler`, `APIKeyHandler`,
+  `UserPreferencesHandler.deleteAllForUser`, …) take an optional trailing
+  `tx: DrizzleDB = DB.instance()` and run their statements synchronously; awaiting them still works.
+- Return what the response needs from the callback and build the response outside it.
+
+From the reset-password route:
 
 ```ts
-await DB.instance().transaction(async (tx: DrizzleDB) => {
-	await tx
-		.update(DB.Tables.users)
-		.set({
-			password_hash: newPasswordHash,
-		})
-		.where(eq(DB.Tables.users.id, user.id))
+// Hashed before the transaction, which must not await.
+const newPasswordHash = await Bun.password.hash(resetData.new_password);
+
+const passwordReset = DB.transaction((tx) => {
+	const resetToken = findUsableResetToken(tx);
+	if (!resetToken) return false; // used or expired while the hash ran
+
+	tx.update(DB.Tables.users)
+		.set({ password_hash: newPasswordHash })
+		.where(eq(DB.Tables.users.id, resetToken.user_id))
 		.run();
 
-	await AuthHandler.invalidateAllAuthContextsForUser(user.id, tx);
+	AuthHandler.invalidateAllAuthContextsForUser(resetToken.user_id, tx);
 
-	await tx
-		.delete(DB.Tables.passwordResets)
-		.where(eq(DB.Tables.passwordResets.user_id, user.id))
+	tx.delete(DB.Tables.passwordResets)
+		.where(eq(DB.Tables.passwordResets.user_id, resetToken.user_id))
 		.run();
+
+	return true;
 });
 ```
 
 Write your own helpers the same way:
 
 ```ts
-static async deleteAllForUser(userID: number, tx: DrizzleDB = DB.instance()): Promise<void> {
-	await tx.delete(DB.Tables.userPreferences).where(eq(DB.Tables.userPreferences.user_id, userID));
+static deleteAllForUser(userID: number, tx: DrizzleDB = DB.instance()) {
+	tx.delete(DB.Tables.userPreferences).where(eq(DB.Tables.userPreferences.user_id, userID)).run();
 }
 ```
+
+`DB.instance().transaction(async (tx) => …)`, which the templates used before, is **not** atomic.
+Move such code to `DB.transaction` with a synchronous callback
+([17 #33](17-decisions.md#33-transactions-are-synchronous)).
 
 ## Testing
 
@@ -562,15 +640,19 @@ See [12 — Testing](12-testing.md).
 
 - [ ] `DB` is a static class with `init(path, autoMigrate, configBaseDir, migrationsFolder)` /
   `instance()` / `close()`; `tx` parameters typed `DrizzleDB`.
+- [ ] Writes that must succeed together run in `DB.transaction(fn)` with a **synchronous** callback:
+  slow work before it, `.run()`/`.get()`/`.all()` inside.
 - [ ] Tables exported under `DB.Tables`; row types under `DB.Models`; raw consts `@deprecated`.
 - [ ] Standard tables: `users`, `sessions`, `api_keys`, `password_resets`, `user_preferences`,
   `metadata` (+ `scheduled_tasks*` when using `TaskScheduler`).
 - [ ] Roles via `UserAccountSettings.Roles` (`["admin", "user"]`) / `Role`, not a boolean `is_admin`.
 - [ ] Column helpers `SQLUtils.getCreatedAtColumn()` / `primaryKeyIntAutoIncrement()`; timestamps in
   epoch milliseconds.
-- [ ] `createInitialAdminUserIfNeeded` seeds the first admin (in a transaction) and writes the
-  reset URL file.
-- [ ] `drizzle-zod` derives API schemas from `DB.Tables`, omitting `password_hash` / `hashed_token`.
+- [ ] `createInitialAdminUserIfNeeded` seeds the first admin (in a transaction, link purpose
+  `setup`) and writes the reset URL file.
+- [ ] `drizzle-zod` derives API schemas from `DB.Tables`: responses omit `password_hash` /
+  `hashed_token`, request bodies `.pick` the fields a caller may set.
+- [ ] Emails stored lower-cased, with a unique index on `lower(email)`.
 - [ ] Migrations committed in `drizzle/migrations/`; `db:generate` / `db:migrate` use
   `--config=drizzle/configs/drizzle.config.ts`; compiled binaries embed them with `--asset`, the
   Docker images copy them as a fallback.
@@ -578,4 +660,6 @@ See [12 — Testing](12-testing.md).
   Docker images set the migration dir to the absolute in-image path.
 - [ ] `PRAGMA foreign_keys = ON` is set in `DB.init` **after** `migrate()`, followed by
   `PRAGMA foreign_key_check`.
+- [ ] `journal_mode = WAL` and `busy_timeout = 5000` set in `DB.init`; backups with `VACUUM INTO`
+  or `.backup`.
 - [ ] Multi-dialect projects keep dialect files isolated; the Bun + D1 `Runtime` is opt-in.

@@ -1,23 +1,33 @@
 import type { CronJob as BunCronJob } from "bun";
+import { Housekeeping } from "./housekeeping";
 import { Logger } from "./logger";
 
 class CronJob {
 	private _job: BunCronJob | null = null;
 
+	/**
+	 * @param options.timezone IANA time zone the expression is read in (e.g. "Europe/Berlin").
+	 * Defaults to the server's local time zone.
+	 */
 	constructor(
 		private readonly cronExpression: string,
-		private readonly callback: () => Promise<void>,
+		private readonly callback: () => Promise<void> | void,
+		private readonly options: { timezone?: string } = {},
 	) {}
 
 	start() {
 		// A rejected Bun.cron callback ends the process, so a failing run is logged instead.
-		this._job = Bun.cron(this.cronExpression, async () => {
-			try {
-				await this.callback();
-			} catch (err) {
-				Logger.error(`Cron job "${this.cronExpression}" failed:`, err);
-			}
-		});
+		this._job = Bun.cron(
+			this.cronExpression,
+			async () => {
+				try {
+					await this.callback();
+				} catch (err) {
+					Logger.error(`Cron job "${this.cronExpression}" failed:`, err);
+				}
+			},
+			this.options.timezone ? { tz: this.options.timezone } : undefined,
+		);
 	}
 
 	async stop() {
@@ -36,12 +46,10 @@ export class CronJobHandler {
 		this.initialized = true;
 
 		this.jobs.push(
-			new CronJob("* * * * *", async () => {
-				// do something every minute
-			}),
-
-			new CronJob("* * * * *", async () => {
-				// do something every minute
+			// Nightly at 03:30: delete expired sessions and password-reset links. Add your own jobs
+			// here; pass `{ timezone: "Europe/Berlin" }` as a third argument to pin one to a zone.
+			new CronJob("30 3 * * *", () => {
+				Housekeeping.run();
 			}),
 		);
 	}

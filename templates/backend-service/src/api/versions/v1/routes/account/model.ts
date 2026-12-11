@@ -21,15 +21,15 @@ export namespace AccountModel.GetInfo {
 }
 
 export namespace AccountModel.UpdateInfo {
+	// An allow-list: a column added to `users` later must not become editable by its user.
 	export const Body = createUpdateSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		email: z.email("Invalid email"),
 	})
-		.omit({
-			id: true,
-			password_hash: true,
-			role: true,
-			created_at: true,
+		.pick({
+			username: true,
+			display_name: true,
+			email: true,
 		})
 		.partial()
 		.refine((data) => Object.values(data).some((value) => value !== undefined), {

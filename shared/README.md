@@ -4,8 +4,7 @@ This directory holds **verbatim copies of the core files from [`templates/`](../
 utilities and config that almost every project needs, so you can pull them into an existing repo
 without scaffolding a whole template. The templates are the source of truth; `shared/` mirrors them.
 
-> **These are snippets, not a published package — yet.** See the
-> [package roadmap](#package-roadmap) below.
+> **These are snippets, not a published package.** See [Packages](#packages) below.
 
 ## Layout: mirrored paths
 
@@ -65,14 +64,15 @@ auto-imports and is checked inside the Nuxt templates.
 | `src/api/utils/api-res.ts` | The `{ success, code, message, data }` envelope: `APIResponse.*` helpers + `APIResponse.Schema/Utils/Types` Zod factories. |
 | `src/api/utils/specHelpers.ts` | `APIRouteSpec` (`authenticated`/`unauthenticated`/…) + `APIResponseSpec` — hono-openapi `describeRoute` wrappers. |
 | `src/api/utils/apiVersionRouter.ts` | `APIVersionRouter` base for mounting `/v{n}` routers with their OpenAPI config. |
-| `src/api/utils/authHandler.ts` | Opaque bearer-token auth: `AuthUtils`, `SessionHandler`, `APIKeyHandler`, `AuthHandler` (+ `AuthContext` helpers). Needs the template's DB schema, `LCrypt` and `shared-models/accountData.ts`. |
-| `src/api/utils/clientIP.ts` | `getClientIP(c)`: the client IP from a trusted proxy's `X-Forwarded-For` (`API_TRUST_PROXY`), a `clientIP` env binding (full-stack bridge) or the Bun socket — `null` when unknown or loopback. `getClientRateLimitKey(ip)`: IPv4 as is, IPv6 by /64. Used by the login rate limiter. |
+| `src/api/utils/authHandler.ts` | Opaque bearer-token auth: `AuthUtils`, `SessionHandler`, `APIKeyHandler`, `AuthHandler` (+ `AuthContext` helpers). Sessions end after 7 idle days or 30 days in total. The write helpers run synchronously, so they stay inside `DB.transaction`. Needs the template's DB schema, `LCrypt` and `shared-models/accountData.ts`. |
+| `src/api/utils/clientIP.ts` | `getClientIP(c)`: the client IP from a trusted proxy's `X-Forwarded-For` (`API_TRUST_PROXY`), a `clientIP` env binding (full-stack bridge) or the Bun socket — `null` when unknown or loopback. `getClientRateLimitKey(ip)`: IPv4 as is, IPv6 by /64, the client key for `RateLimiter`. |
+| `src/api/utils/rateLimiter.ts` | `RateLimiter` — in-memory fixed-window counter per key: check and count in one synchronous step, take an attempt back, bounded memory. Used by login and password reset. |
 | `src/api/versions/v1/middleware/auth.ts` | `authMiddlewareV1` — resolves the `AuthContext`; public auth paths stay reachable with a stale token. |
-| `src/utils/config.ts` | `ConfigHandler` + the Zod `CS` builder (`CS.string()/number()/boolean()/enum()/array()`). Booleans: exactly `"true"`/`"false"` (case-sensitive) — anything else fails at startup. |
+| `src/utils/config.ts` | `ConfigHandler` + the Zod `CS` builder (`CS.string()/number()/boolean()/enum()/array()`). Booleans: exactly `"true"`/`"false"` (case-sensitive) — anything else, including an empty value, fails at startup (enums too). An empty string, number or list counts as unset. |
 | `src/utils/constants.ts` | `AppConstants` — app name, `APPPREFIX`/`appprefix`, default port, `BINARY_NAME`. |
 | `src/utils/logger.ts` | `Logger` — leveled logging with ISO timestamps. |
 | `src/utils/index.ts` | `Utils` — small helpers (`getRandomU32`, `splitNTimes`, `sleep`, `ensureDirectoryExists`, `mergeObjects`, …). |
-| `src/db/utils.ts` | `SQLUtils` column helpers + `DrizzleDB` types. |
+| `src/db/utils.ts` | `SQLUtils` column helpers + `DrizzleDB`, the synchronous bun:sqlite database/transaction type. |
 | `src/utils/runtime.ts` | **Optional, unused by the templates** — `Runtime` for Bun + Cloudflare dual-target apps. |
 | `tests/helpers/{api,preload,seed}.ts` | Test harness: `makeAPIRequest`, the bunfig preload (temp DB + API), `seedUser`/`seedSession`. |
 
@@ -89,6 +89,7 @@ auto-imports and is checked inside the Nuxt templates.
 | `app/middleware/auth.global.ts` | The route guard — tune `HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `REQUIRE_ONBOARDING`. |
 | `app/middleware/rewrites.global.ts` | Trailing-slash stripper. |
 | `app/utils/{abstractStore,routeMatcher}.ts` | SSR-safe stores over `useState`; `SimpleRouteMatcher`. |
+| `app/utils/safeRedirectPath.ts` | `safeRedirectPath(requested, fallback)` — keeps a post-login redirect on the app's own origin. |
 | `app/utils/types.ts` | API type aliases derived from the generated client (`UserInfo`, `APIKey`, `NewAPIKey`) + `UtilityTypes.SomePartial`. Imported by `useUserStore` and `useSubrouterInjectedData`; adapt the aliases to your API. |
 | `app/components/dashboard/*.vue` | `DashboardPageHeader`, `DashboardPageBody`, `DashboardSectionCard`, `DashboardStatCard`, `DashboardModal`, `DashboardDeleteModal`, `DataTable` (see docs/15). |
 | `app/components/form/DateRangePicker.vue` | Date-range filter used by `DataTable`. |
@@ -133,10 +134,10 @@ auto-imports and is checked inside the Nuxt templates.
 (backend/CLI typecheck) and `tsconfig.typecheck.nuxt.json` (Nuxt apps: type-checks `tests/`; `app/`
 is covered by `nuxt typecheck`).
 
-## Package roadmap
+## Packages
 
-Today every repo copy-pastes these utilities, which drifts. The plan is to evolve this directory
-into a published **`@leicraftmc/*`** workspace (e.g. `@leicraftmc/api`, `@leicraftmc/nuxt`,
-`@leicraftmc/cli`, `@leicraftmc/config`) on the org's registry, so repos `import` one version
-instead of copying. That migration is **out of scope** for this guide; the files here are the
-interim source of truth. See [`docs/17-decisions.md`](../docs/17-decisions.md).
+Not for now: projects copy these files and sync them by hand
+([docs/17 #32](../docs/17-decisions.md#32-projects-copy-guide-code-and-record-their-last-synced-commit)).
+Each project's `AGENTS.md` records the guide commit it was last synced with, so a sync starts from
+the changes since then ([docs/16](../docs/16-ai-tooling.md#syncing-a-project-with-the-guide)).
+Publishing some of them as packages may come later.

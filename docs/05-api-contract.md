@@ -227,6 +227,8 @@ Consequences:
 `updateAPIClient(token)` points the generated `client` at the API and attaches
 `Authorization: Bearer <token>` (or no header for `null`). It always sets
 `ignoreResponseError: true`, so non-2xx responses return the envelope instead of throwing.
+The config comes from `getAPIClientConfig(token)` in the same file, which `useAPI` also uses on
+the server.
 
 | Template | File | `baseURL` |
 | --- | --- | --- |
@@ -236,8 +238,11 @@ Consequences:
 [`useAPI(handler, disableAuthRedirect = false)`](../shared/frontend/app/composables/useAPI.ts) is
 the single gateway for calling the generated SDK:
 
-- **Server (SSR):** applies the session cookie's token (or none) and calls the SDK. It does not wrap
-  anything in `useAsyncData` — do that yourself with `useAPIAsyncData` (see below).
+- **Server (SSR):** calls the SDK with a client of its own that carries the session cookie's token
+  (or none), built from `getAPIClientConfig`. Never `updateAPIClient` on the server: every request
+  being rendered shares the module-level client, so one request's token could be sent by another
+  after an `await`. It does not wrap anything in `useAsyncData` — do that yourself with
+  `useAPIAsyncData` (see below).
 - **Client:** applies the cookie's token; with no cookie it navigates to
   `/auth/login?url=<current path>` (unless `disableAuthRedirect`) and still makes the call. If the
   result has `code === 401` it clears the client token and the cookie and redirects the same way
@@ -301,19 +306,21 @@ export namespace AdminUsersModel.GetAll {
 	});
 	export type Query = z.infer<typeof Query>;
 
-	export const Response = z.array(SafeUser);
+	export const Response = z.array(AdminUsersModel.SafeUser);
 	export type Response = z.infer<typeof Response>;
 }
 
 export namespace AdminUsersModel.Create {
+	// Allow-lists here and in Update: a column added to `users` later is not settable by default.
 	const InsertSchema = createInsertSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		display_name: z.string().min(1).max(64),
 		email: z.email(),
-	}).omit({
-		id: true,
-		password_hash: true,
-		created_at: true,
+	}).pick({
+		username: true,
+		display_name: true,
+		email: true,
+		role: true,
 	});
 
 	export const Body = InsertSchema.extend({
@@ -321,7 +328,7 @@ export namespace AdminUsersModel.Create {
 	});
 	export type Body = z.infer<typeof Body>;
 
-	export const Response = SafeUser;
+	export const Response = AdminUsersModel.SafeUser;
 	export type Response = z.infer<typeof Response>;
 }
 

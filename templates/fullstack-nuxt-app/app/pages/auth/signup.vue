@@ -6,6 +6,7 @@
  */
 import type { AuthFormField, FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
+import { zPostAuthResetPasswordBody } from "~/api-client/zod.gen";
 
 definePageMeta({
 	layout: "auth",
@@ -38,6 +39,7 @@ const fields: AuthFormField[] = [
 		label: "Password",
 		type: "password",
 		placeholder: "Enter your password",
+		description: "12–128 characters. Common passwords are refused.",
 		required: true,
 	},
 	{
@@ -57,10 +59,9 @@ const schema = z.object({
 		.max(40, "Must be at most 40 characters")
 		.regex(/^[a-z0-9._-]+$/, "Only lowercase letters, numbers, dots, dashes and underscores"),
 	email: z.email("Invalid email address").trim(),
-	password: z
-		.string("Password is required")
-		.min(8, "Must be at least 8 characters")
-		.max(128, "Must be at most 128 characters"),
+	// The API's password rules, from the generated client. Use your registration route's schema once
+	// you add one; the API also refuses common passwords, which only it can check.
+	password: zPostAuthResetPasswordBody.shape.new_password,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
 });
 

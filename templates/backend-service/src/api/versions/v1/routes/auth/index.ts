@@ -2,11 +2,11 @@ import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../db";
-import type { DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuthHandler, SessionHandler } from "../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
+import { RateLimiter } from "../../../../utils/rateLimiter";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
 import { AuthModel } from "./model";
@@ -15,7 +15,7 @@ import { AuthModel } from "./model";
 // Generated once at module load so it's a valid, cost-equivalent hash
 const DUMMY_PASSWORD_HASH = await Bun.password.hash("dummy-timing-constant");
 
-// In-memory login rate limiter. An attempt is registered before the password check, so concurrent
+// In-memory login rate limiting. An attempt is registered before the password check, so concurrent
 // requests cannot all slip under a limit, and taken back when the login succeeds — the counters
 // effectively count failures. Clients are counted by `getClientRateLimitKey`: IPv4 addresses as
 // is, IPv6 addresses by /64.
@@ -27,61 +27,18 @@ const LOGIN_MAX_CLIENT_ATTEMPTS = 20; // per client, across usernames
 // client where they have not mistyped in this window.
 const LOGIN_USERNAME_ALERT_ATTEMPTS = 15;
 
-type LoginAttemptEntry = { key: string; count: number; resetAt: number };
-
-class LoginAttemptCounter {
-	private readonly entries = new Map<string, LoginAttemptEntry>();
-
-	count(key: string) {
-		const entry = this.entries.get(key);
-		return entry && entry.resetAt > Date.now() ? entry.count : 0;
-	}
-
-	/** Count an attempt; returns the window entry it was counted in, for `release`/`clear`. */
-	increment(key: string): LoginAttemptEntry {
-		const now = Date.now();
-		let entry = this.entries.get(key);
-		if (!entry || entry.resetAt <= now) {
-			entry = { key, count: 1, resetAt: now + LOGIN_WINDOW_MS };
-			this.entries.set(key, entry);
-		} else {
-			entry.count += 1;
-		}
-		return entry;
-	}
-
-	// Both act only while `entry` is still the current window: a login whose window expired during
-	// the password check must not take back failures counted in the next one.
-	release(entry: LoginAttemptEntry) {
-		if (this.entries.get(entry.key) !== entry) return;
-		entry.count -= 1;
-		if (entry.count <= 0) this.entries.delete(entry.key);
-	}
-
-	clear(entry: LoginAttemptEntry) {
-		if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
-	}
-
-	purgeExpired(now: number) {
-		for (const [key, entry] of this.entries) {
-			if (entry.resetAt <= now) this.entries.delete(key);
-		}
-	}
-}
-
-const attemptsByClientAndUser = new LoginAttemptCounter();
-const attemptsByClient = new LoginAttemptCounter();
-const attemptsByUsername = new LoginAttemptCounter();
-
-// Periodic cleanup to prevent unbounded memory growth — runs every 5 minutes
-const LOGIN_CLEANUP_INTERVAL = setInterval(() => {
-	const now = Date.now();
-	attemptsByClientAndUser.purgeExpired(now);
-	attemptsByClient.purgeExpired(now);
-	attemptsByUsername.purgeExpired(now);
-}, LOGIN_WINDOW_MS);
-// Allow the process to exit without waiting for this interval
-LOGIN_CLEANUP_INTERVAL.unref();
+const attemptsByClientAndUser = new RateLimiter({
+	windowMs: LOGIN_WINDOW_MS,
+	max: LOGIN_MAX_ATTEMPTS,
+});
+const attemptsByClient = new RateLimiter({
+	windowMs: LOGIN_WINDOW_MS,
+	max: LOGIN_MAX_CLIENT_ATTEMPTS,
+});
+const attemptsByUsername = new RateLimiter({
+	windowMs: LOGIN_WINDOW_MS,
+	max: LOGIN_USERNAME_ALERT_ATTEMPTS,
+});
 
 let warnedAboutMissingClientIP = false;
 
@@ -106,13 +63,13 @@ function tryRegisterLoginAttempt(clientIP: string | null, username: string): (()
 	const limited =
 		clientUserAttempts >= LOGIN_MAX_ATTEMPTS ||
 		// Without an address every visitor shares one client, so a per-client limit would block everyone.
-		(clientKey !== null && attemptsByClient.count(clientKey) >= LOGIN_MAX_CLIENT_ATTEMPTS) ||
-		(clientUserAttempts > 0 && attemptsByUsername.count(username) >= LOGIN_USERNAME_ALERT_ATTEMPTS);
+		(clientKey !== null && attemptsByClient.isLimited(clientKey)) ||
+		(clientUserAttempts > 0 && attemptsByUsername.isLimited(username));
 	if (limited) return null;
 
-	const clientUserEntry = attemptsByClientAndUser.increment(clientUserKey);
-	const clientEntry = clientKey === null ? null : attemptsByClient.increment(clientKey);
-	const usernameEntry = attemptsByUsername.increment(username);
+	const clientUserEntry = attemptsByClientAndUser.hit(clientUserKey);
+	const clientEntry = clientKey === null ? null : attemptsByClient.hit(clientKey);
+	const usernameEntry = attemptsByUsername.hit(username);
 
 	return () => {
 		attemptsByClientAndUser.clear(clientUserEntry);
@@ -177,9 +134,7 @@ router.post(
 
 			releaseLoginAttempt();
 
-			const session = await DB.instance().transaction(async (tx: DrizzleDB) => {
-				return await SessionHandler.createSession(user.id, tx);
-			});
+			const session = DB.transaction((tx) => SessionHandler.createSession(user.id, tx));
 
 			return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
 		} catch (error: any) {

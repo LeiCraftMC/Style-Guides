@@ -259,6 +259,11 @@ disabled with `APPPREFIX_DB_AUTO_MIGRATE=false`). `example.env` ships
 `APPPREFIX_API_DISABLE_DOCS=false` with a comment explaining the rule. See
 [09](09-config-and-logging.md).
 
+An empty **string, number or list** value counts as unset instead (`emptyIsUnset` in
+`CS.ConfigItem`, added later). Those types used to accept it as a broken value: `SMTP_PORT=` became
+port `0` and `DB_PATH=` an empty path. For an optional string, such as `example.env`'s
+`SMTP_PASSWORD=`, empty means "none". Booleans and enums keep failing on it.
+
 ## 21. Compiled binaries: one compile script, bytecode on
 
 **Context:** The compile scripts differed per repo. (An earlier revision disabled `--bytecode` for
@@ -474,6 +479,94 @@ was last synced with, so a sync starts from the changes since that commit
 **Rejected for now:** packages. A fix would arrive with `bun update`, but every change needs a
 release, projects can't adapt package code, and the routes, schema and UI, where many fixes land,
 would still be copied. Packaging selected components may come later.
+
+## 33. Transactions are synchronous
+
+**Context:** The templates wrapped writes that belong together in
+`DB.instance().transaction(async (tx) => …)`. bun:sqlite commits when the callback returns. An
+`async` callback returns at its first `await`, and an awaited query builder only runs in a later
+microtask, so every statement in those transactions ran after the commit: none of them was atomic,
+and an error rolled nothing back.
+
+**Decision:**
+
+- `DB.transaction(fn)` runs `fn` in a transaction and returns its result. `fn` must be synchronous:
+  its type rejects a callback that returns a promise, and at runtime a returned promise rolls the
+  transaction back and throws.
+- Inside, statements run with `.run()`, `.get()` and `.all()`. The template helpers that write
+  (`SessionHandler`, `APIKeyHandler`, `AuthHandler`, `UserPreferencesHandler.deleteAllForUser`) do
+  the same and take an optional `tx`.
+- Slow work (hashing a password, sending mail) happens before the transaction, and what it relied on
+  is checked again inside, like the reset token.
+- A check and the write that depends on it share one callback. A synchronous transaction runs to the
+  end before anything else in the process does, so the check still holds when the write runs.
+- `DrizzleDB` is typed as a synchronous database (it was `"async" | "sync"`), so `.get()` returns the
+  row rather than a row or a promise. Cloudflare D1, which is asynchronous and has no interactive
+  transactions, is outside this type; the templates don't use it.
+
+The helpers now return their result instead of a promise. `await` on them still works, so per #26
+they need no deprecated overloads. `DB.instance().transaction` is Drizzle's own API and keeps
+compiling; [08 › Transaction boundaries](08-database.md#transaction-boundaries) tells projects to
+move to `DB.transaction`.
+
+**Rejected:**
+
+- An async transaction with `BEGIN` … `COMMIT` around the `await`s: the process has one connection,
+  so other requests' statements during an `await` would join the open transaction, and a rollback
+  would undo them.
+- A lock that queues async transactions: code outside the lock still shares the connection, and an
+  argon2id hash inside the lock would make every other write wait for it.
+
+## 34. Password policy: length and a common-password list
+
+**Context:** `UserDataPolicies.Password` required 8–50 characters with an upper-case letter, a
+lower-case letter, a digit and a special character. Admin user creation checked only 8–128, and so
+did the frontend forms. Such rules let `Password1!` through and push people towards patterns like
+it, and the 50-character cap refused long passphrases.
+
+**Decision:** A password being set is **12–128 characters** of any kind and **not one of the 3000
+most common passwords** of that length, compared case-insensitively. The list comes from SecLists'
+`xato-net-10-million-passwords-1000000.txt` (MIT License) and ships as
+`shared-models/commonPasswords.ts`. One schema, `UserDataPolicies.Password`, serves every route that
+sets a password, and the forms take it from the generated client. The handlers check the list,
+because the validator's 400 carries no message the frontend can show ([05](05-api-contract.md)).
+Logins don't check the policy, so existing passwords keep working until they are next changed. See
+[10 › Password policy](10-auth.md#password-policy).
+
+This follows OWASP ASVS 5.0 V6.2: no composition rules, at least 64 characters allowed, and a check
+against at least the 3000 most common passwords that fit the policy. **12** sits between ASVS's
+minimum of 8 and the 15 that ASVS strongly recommends and NIST SP 800-63B-4 requires for a password
+used as the only factor. A project that must meet NIST raises the minimum to 15 and builds the list
+again for that length.
+
+**Rejected:**
+
+- Composition rules (the old policy): ASVS 5.0 and NIST both rule them out.
+- Asking a breached-password service such as Have I Been Pwned on every new password: a network
+  call and a third-party dependency in every password change. A project may add it.
+
+## 35. Sessions slide: 7 days idle, 30 days at most
+
+**Context:** A session ended 7 days after login, however active its user was, while "remember me"
+kept the cookie for 30 days. A remembered login still ended after a week, and someone using the app
+every day was logged out once a week.
+
+**Decision:** A session ends after **7 days without a request** or **30 days after login**,
+whichever comes first. A request moves `expires_at` to 7 days from now, capped at the absolute
+limit, and writes only when that moves it by an hour or more, so most requests only read. "Remember
+me" keeps the cookie for 30 days; without it, the cookie ends with the browser session. Ended
+sessions are deleted when they are presented and by the nightly housekeeping job. The limits are
+`SessionHandler` constants. OWASP ASVS 5.0 V7.3 asks for both limits, set by risk and documented;
+this is that record. NIST SP 800-63B-4 recommends no more than 30 days at AAL1 (a password alone)
+and doesn't require an inactivity timeout there. See
+[10 › Session lifetime](10-auth.md#session-lifetime).
+
+**Rejected:**
+
+- Renewing on every request: a database write per authenticated request.
+- Refresh tokens: a second token with rotation and reuse detection, for sessions the server can
+  already revoke.
+- Sliding without an absolute limit: a stolen token used once a week would never expire.
 
 ## Known future work (not yet decided)
 

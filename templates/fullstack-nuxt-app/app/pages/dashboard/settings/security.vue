@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
+import { zPutAccountPasswordBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
 const toast = useToast();
 
 const passwordSchema = z.object({
 	current_password: z.string("Current Password is required").min(1, "Current Password is required"),
-	new_password: z
-		.string("Password is required")
-		.min(8, "Must be at least 8 characters")
-		.max(128, "Must be at most 128 characters"),
+	// The API's password rules, from the generated client; it also refuses common passwords.
+	new_password: zPutAccountPasswordBody.shape.new_password,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
 });
 
@@ -149,7 +148,7 @@ async function onDeleteAccount() {
 				<UFormField
 					name="new_password"
 					label="New Password"
-					description="At least 8 characters."
+					description="12–128 characters. Common passwords are refused."
 					required
 					class="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 max-sm:flex-col"
 					:ui="{ root: 'w-full sm:w-auto', container: 'w-full sm:w-auto' }"

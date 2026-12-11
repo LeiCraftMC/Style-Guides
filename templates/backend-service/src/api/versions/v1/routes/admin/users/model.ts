@@ -27,14 +27,16 @@ export namespace AdminUsersModel.GetAll {
 }
 
 export namespace AdminUsersModel.Create {
+	// Allow-lists here and in Update: a column added to `users` later is not settable by default.
 	const InsertSchema = createInsertSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		display_name: z.string().min(1).max(64),
 		email: z.email(),
-	}).omit({
-		id: true,
-		password_hash: true,
-		created_at: true,
+	}).pick({
+		username: true,
+		display_name: true,
+		email: true,
+		role: true,
 	});
 
 	export const Body = InsertSchema.extend({
@@ -52,10 +54,11 @@ export namespace AdminUsersModel.Update {
 		display_name: z.string().min(1).max(64),
 		email: z.email(),
 	})
-		.omit({
-			id: true,
-			password_hash: true,
-			created_at: true,
+		.pick({
+			username: true,
+			display_name: true,
+			email: true,
+			role: true,
 		})
 		.partial()
 		.refine((data) => Object.values(data).some((value) => value !== undefined), {

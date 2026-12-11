@@ -50,7 +50,7 @@ export const zPostAuthLogoutResponse = z.object({
 
 export const zPostAuthResetPasswordBody = z.object({
     reset_token: z.string().min(1),
-    new_password: z.string().min(8).max(50).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/)
+    new_password: z.string().min(12).max(128)
 });
 
 /**
@@ -124,7 +124,7 @@ export const zPutAccountResponse = z.object({
 
 export const zPutAccountPasswordBody = z.object({
     current_password: z.string(),
-    new_password: z.string().min(8).max(50).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/)
+    new_password: z.string().min(12).max(128)
 });
 
 /**
@@ -278,7 +278,7 @@ export const zPostAdminUsersBody = z.object({
     display_name: z.string().min(1).max(64),
     email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     role: z.enum(['admin', 'user']).optional(),
-    password: z.string().min(8).max(50).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/)
+    password: z.string().min(12).max(128)
 });
 
 /**
@@ -362,7 +362,7 @@ export const zPutAdminUsersByUserIdResponse = z.object({
 });
 
 export const zPutAdminUsersByUserIdPasswordBody = z.object({
-    password: z.string().min(8).max(50).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).+$/)
+    password: z.string().min(12).max(128)
 });
 
 export const zPutAdminUsersByUserIdPasswordPath = z.object({

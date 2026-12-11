@@ -33,11 +33,12 @@ class CS {
 				],
 				{ error: "Expected a boolean value ('true' or 'false')" },
 			),
+			{ emptyIsUnset: false },
 		);
 	}
 
 	static enum<const T extends readonly string[]>(values: T) {
-		return new CS.ConfigItem(z.enum(values));
+		return new CS.ConfigItem(z.enum(values), { emptyIsUnset: false });
 	}
 
 	static array() {
@@ -57,9 +58,22 @@ class CS {
 
 namespace CS {
 	export class ConfigItem<const Schema extends z.ZodType> {
-		constructor(public _schema: Schema) {}
+		/**
+		 * @param options.emptyIsUnset Whether an empty value (`KEY=`) counts as unset. On for strings,
+		 * numbers and lists, where `z.coerce.number()` would make it 0 and a string "". Off for
+		 * booleans and enums: there an empty value is a misconfiguration and fails at startup
+		 * (docs/17 #20).
+		 */
+		constructor(
+			public _schema: Schema,
+			private readonly options: { emptyIsUnset?: boolean } = {},
+		) {}
 
 		public parse(value: unknown) {
+			const emptyIsUnset = this.options.emptyIsUnset ?? true;
+			if (emptyIsUnset && typeof value === "string" && value.trim() === "") {
+				return this._schema.safeParse(undefined);
+			}
 			return this._schema.safeParse(value);
 		}
 

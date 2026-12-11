@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import z from "zod";
 import { DB } from "../../../../../../db";
-import { type DrizzleDB } from "../../../../../../db/utils";
 import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
 import {
@@ -98,14 +97,9 @@ router.post(
 		}
 
 		try {
-			const key = await DB.instance().transaction(async (tx: DrizzleDB) => {
-				return await APIKeyHandler.createApiKey(
-					authContext.user_id,
-					apiKeyData.description,
-					expirationInDays,
-					tx,
-				);
-			});
+			const key = DB.transaction((tx) =>
+				APIKeyHandler.createApiKey(authContext.user_id, apiKeyData.description, expirationInDays, tx),
+			);
 
 			const tokenID = AuthUtils.getTokenParts(key.token)?.id;
 

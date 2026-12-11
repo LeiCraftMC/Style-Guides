@@ -15,8 +15,10 @@ type-check pass from day one.
 
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service`, `fullstack-nuxt-app` | `tests/api-routes-v1.test.ts`, `tests/email.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
-| `nuxt-app`, `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
+| `backend-service` | `tests/{api-routes-v1,email,foundations,security-rules}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `fullstack-nuxt-app` | the same + `tests/safe-redirect-path.test.ts` | the same |
+| `nuxt-app` | `tests/safe-redirect-path.test.ts` | none |
+| `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
 | `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) | none |
 
 ## Service test harness (`bunfig.toml` preload)
@@ -224,11 +226,12 @@ The preload never initialises `EmailService`, so other files run with email disa
 
 ## Frontend tests
 
-The Nuxt templates ship **no preload** and, apart from static-site-with-docs'
-`tests/code-icons.test.ts`, only the placeholder test; their `tsconfig/tsconfig.typecheck.json`
-type-checks `tests/`. Plain `bun test` has no Nuxt runtime (no auto-imports, `useState`,
-`useCookie`), so test framework-free code — `app/utils/*`, `app/data/*`, pure helpers — and import
-it explicitly (`code-icons.test.ts` imports `app/data/code-icons.ts` this way):
+The Nuxt templates' frontend tests are `tests/safe-redirect-path.test.ts` (nuxt-app,
+fullstack-nuxt-app), `tests/code-icons.test.ts` (static-site-with-docs) and the placeholder test
+(static-site); their `tsconfig/tsconfig.typecheck.json` type-checks `tests/`. Plain `bun test` has
+no Nuxt runtime (no auto-imports, `useState`, `useCookie`), so test framework-free code —
+`app/utils/*`, `app/data/*`, pure helpers — and import it explicitly
+(`safe-redirect-path.test.ts` imports `app/utils/safeRedirectPath.ts` this way):
 
 ```ts
 import { describe, expect, test } from "bun:test";

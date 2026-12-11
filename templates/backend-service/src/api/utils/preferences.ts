@@ -108,7 +108,8 @@ export class UserPreferencesHandler {
 		await this.set(userID, "onboarding", data);
 	}
 
-	static async deleteAllForUser(userID: number, tx: DrizzleDB = DB.instance()): Promise<void> {
-		await tx.delete(DB.Tables.userPreferences).where(eq(DB.Tables.userPreferences.user_id, userID));
+	/** Synchronous, so it stays inside a `DB.transaction` callback. */
+	static deleteAllForUser(userID: number, tx: DrizzleDB = DB.instance()) {
+		tx.delete(DB.Tables.userPreferences).where(eq(DB.Tables.userPreferences.user_id, userID)).run();
 	}
 }

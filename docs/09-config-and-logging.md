@@ -50,7 +50,7 @@ APPPREFIX_LOG_LEVEL=info
 APPPREFIX_API_HOST=::
 APPPREFIX_API_PORT=12500
 # Booleans: exactly "true" or "false" (case-sensitive); anything else — including an empty value — fails at startup.
-# An unset variable falls back to the schema default.
+# An unset variable falls back to the schema default; so does an empty one, except for booleans and enums.
 APPPREFIX_API_DISABLE_DOCS=false
 APPPREFIX_API_TRUST_PROXY=false
 
@@ -155,9 +155,12 @@ Rules:
   # (variable absent)                 # default true → migrations run
   ```
 
-- A default applies only when the variable is **unset**. An empty value is still a value: for an
-  enum or a boolean it fails validation, a number becomes `0`, a string stays `""`. Leave variables
-  you don't need out entirely.
+- An **empty** value (`KEY=`) counts as unset for strings, numbers and lists: the default applies,
+  an optional setting stays `undefined`, a required one fails. Otherwise `z.coerce.number()` would
+  turn it into `0` and a string setting into `""`, silently skipping the default. For a boolean or
+  an enum an empty value fails validation instead, as above: there it is a misconfiguration, not an
+  absent setting. `CS.ConfigItem.parse` applies the rule (`emptyIsUnset`). Leave variables you
+  don't need out entirely.
 - `ConfigHandler.loadConfig()` returns the parsed config — use that value at startup.
   `ConfigHandler.getConfig()` returns `ParsedConfig | null` (null before `loadConfig()`), so later
   callers use `ConfigHandler.getConfig()?.APP_URL` or assert it where startup guarantees it.
@@ -229,6 +232,8 @@ Web services do not do this; rely on Bun's built-in `.env` loading.
 - [ ] Every key is declared with `CS.*` in the `ConfigHandler.schema`; defaults live there.
 - [ ] Booleans set to exactly `true` or `false` (case-sensitive); empty or unknown values fail at
   startup; enums matched case-sensitively.
+- [ ] `CS.ConfigItem.parse` treats an empty string, number or list value as unset (core file from
+  `shared/`).
 - [ ] `ConfigHandler.loadConfig()` runs before any other service init; `getConfig()` treated as
   nullable.
 - [ ] Log level set from `APPPREFIX_LOG_LEVEL` at startup.

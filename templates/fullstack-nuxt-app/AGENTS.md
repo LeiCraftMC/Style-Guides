@@ -30,6 +30,8 @@ guide, apply what fits this project, run the checks and update both values:
 - Validate with `hono-openapi`'s validator (`import { validator as zValidator } from "hono-openapi"`); routes in `server/lib/api/versions/v<n>/routes/<resource>/{index.ts, model.ts}`.
 - Auth uses opaque bearer tokens (`<prefix>_<kind>_<id>:<base>`, base stored as SHA3-256) — not JWT.
   See docs/10-auth.md.
+- `DB.transaction` callbacks are synchronous: `.run()` / `.get()` / `.all()`, no `await` inside
+  (docs/08-database.md › Transaction boundaries).
 - Frontend API access only through `useAPI`; global state via `AbstractStore` over `useState`;
   component-local form/UI state with `reactive()`/`ref()` is fine.
 - Lucide icons only (`i-lucide-*`). Never hand-edit `*.gen.ts` under `app/api-client/` —

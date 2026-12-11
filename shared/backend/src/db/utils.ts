@@ -3,11 +3,12 @@ import type { drizzle as drizzle_bun } from "drizzle-orm/bun-sqlite";
 import type { drizzle as drizzle_d1 } from "drizzle-orm/d1";
 import { BaseSQLiteDatabase, integer } from "drizzle-orm/sqlite-core";
 
-export declare class DrizzleDB extends BaseSQLiteDatabase<
-	"async" | "sync",
-	void,
-	Record<string, unknown>
-> {
+/**
+ * A bun:sqlite database or transaction. Statements run synchronously: `.run()`, `.get()` and
+ * `.all()` return their result directly, which is what keeps `DB.transaction` callbacks atomic
+ * (see docs/08 › Transaction boundaries).
+ */
+export declare class DrizzleDB extends BaseSQLiteDatabase<"sync", void, Record<string, unknown>> {
 	static readonly [entityKind]: string;
 	$client?: any;
 	batch?: any;
@@ -15,6 +16,7 @@ export declare class DrizzleDB extends BaseSQLiteDatabase<
 
 export namespace DrizzleDB {
 	export type BunSQLite = ReturnType<typeof drizzle_bun>;
+	/** Cloudflare D1: asynchronous, no interactive transactions. The templates don't use it. */
 	export type D1 = ReturnType<typeof drizzle_d1>;
 }
 
