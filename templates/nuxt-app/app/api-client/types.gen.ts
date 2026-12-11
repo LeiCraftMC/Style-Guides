@@ -75,6 +75,48 @@ export type PostAuthLoginResponses = {
 
 export type PostAuthLoginResponse = PostAuthLoginResponses[keyof PostAuthLoginResponses];
 
+export type GetAuthMethodsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/methods';
+};
+
+export type GetAuthMethodsResponses = {
+    /**
+     * Methods retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Methods retrieved successfully';
+        data: {
+            /**
+             * Sign-in with username and password
+             */
+            local_login: boolean;
+            /**
+             * Who can create an account; "closed" while email is off
+             */
+            registration: 'closed' | 'approval' | 'open';
+            /**
+             * Whether the server sends email (password reset, confirmations)
+             */
+            email: boolean;
+            passkeys: boolean;
+            /**
+             * External sign-in providers (OIDC)
+             */
+            providers: Array<{
+                id: string;
+                name: string;
+            }>;
+        };
+    };
+};
+
+export type GetAuthMethodsResponse = GetAuthMethodsResponses[keyof GetAuthMethodsResponses];
+
 export type GetAuthSessionData = {
     body?: never;
     path?: never;
@@ -377,6 +419,253 @@ export type PostAuthInvitationsAcceptResponses = {
 
 export type PostAuthInvitationsAcceptResponse = PostAuthInvitationsAcceptResponses[keyof PostAuthInvitationsAcceptResponses];
 
+export type PostAuthSignupData = {
+    body: {
+        username: string;
+        display_name: string;
+        email: string;
+        /**
+         * New password for the account: 15–128 characters, not a common password
+         */
+        password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/signup';
+};
+
+export type PostAuthSignupErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Registration is closed / You are already signed in
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Registration is closed / You are already signed in';
+    };
+    /**
+     * Conflict: Username already in use
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Username already in use';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthSignupError = PostAuthSignupErrors[keyof PostAuthSignupErrors];
+
+export type PostAuthSignupResponses = {
+    /**
+     * Check your inbox to confirm your email address
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Check your inbox to confirm your email address';
+        data: null;
+    };
+};
+
+export type PostAuthSignupResponse = PostAuthSignupResponses[keyof PostAuthSignupResponses];
+
+export type PostAuthSignupConfirmData = {
+    body: {
+        /**
+         * The token from the confirmation link
+         */
+        token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/signup/confirm';
+};
+
+export type PostAuthSignupConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Registration is closed
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Registration is closed';
+    };
+    /**
+     * Conflict: Username already in use / An account with this email already exists
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Username already in use / An account with this email already exists';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthSignupConfirmError = PostAuthSignupConfirmErrors[keyof PostAuthSignupConfirmErrors];
+
+export type PostAuthSignupConfirmResponses = {
+    /**
+     * Sign-up confirmed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-up confirmed';
+        data: {
+            /**
+             * The address is confirmed and an administrator decides next (mode "approval")
+             */
+            awaiting_approval: boolean;
+            /**
+             * The new account's session, when the account was created
+             */
+            session: {
+                user_id: number;
+                user_role: 'admin' | 'user';
+                created_at: number;
+                expires_at: number;
+                /**
+                 * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+                 */
+                password_change_required: boolean;
+                token: string;
+            } | null;
+        };
+    };
+};
+
+export type PostAuthSignupConfirmResponse = PostAuthSignupConfirmResponses[keyof PostAuthSignupConfirmResponses];
+
+export type PostAuthSignupResendData = {
+    body: {
+        email: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/signup/resend';
+};
+
+export type PostAuthSignupResendErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthSignupResendError = PostAuthSignupResendErrors[keyof PostAuthSignupResendErrors];
+
+export type PostAuthSignupResendResponses = {
+    /**
+     * If a sign-up is waiting for this address, a new link is on its way
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'If a sign-up is waiting for this address, a new link is on its way';
+        data: null;
+    };
+};
+
+export type PostAuthSignupResendResponse = PostAuthSignupResendResponses[keyof PostAuthSignupResendResponses];
+
+export type PostAuthEmailConfirmData = {
+    body: {
+        /**
+         * The token from the confirmation link
+         */
+        token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/email/confirm';
+};
+
+export type PostAuthEmailConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: Another account uses this email address now
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Another account uses this email address now';
+    };
+    /**
+     * Too many invalid links. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many invalid links. Try again later.';
+    };
+};
+
+export type PostAuthEmailConfirmError = PostAuthEmailConfirmErrors[keyof PostAuthEmailConfirmErrors];
+
+export type PostAuthEmailConfirmResponses = {
+    /**
+     * Email address confirmed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Email address confirmed';
+        data: null;
+    };
+};
+
+export type PostAuthEmailConfirmResponse = PostAuthEmailConfirmResponses[keyof PostAuthEmailConfirmResponses];
+
 export type DeleteAccountData = {
     body?: never;
     path?: never;
@@ -456,6 +745,10 @@ export type GetAccountResponses = {
             email_verified_at: number | null;
             last_login_at: number | null;
             created_at: number;
+            /**
+             * A new address that waits for its confirmation link
+             */
+            pending_email: string | null;
             /**
              * This session signed in with a temporary password, which has to be changed before anything else
              */
@@ -846,6 +1139,69 @@ export type DeleteAccountSessionsBySessionIdResponses = {
 };
 
 export type DeleteAccountSessionsBySessionIdResponse = DeleteAccountSessionsBySessionIdResponses[keyof DeleteAccountSessionsBySessionIdResponses];
+
+export type PostAccountEmailVerifyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/email/verify';
+};
+
+export type PostAccountEmailVerifyErrors = {
+    /**
+     * Conflict: Already verified / Email is not configured
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Already verified / Email is not configured';
+    };
+    /**
+     * A link was sent a moment ago. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'A link was sent a moment ago. Try again later.';
+    };
+};
+
+export type PostAccountEmailVerifyError = PostAccountEmailVerifyErrors[keyof PostAccountEmailVerifyErrors];
+
+export type PostAccountEmailVerifyResponses = {
+    /**
+     * Verification link sent
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Verification link sent';
+        data: null;
+    };
+};
+
+export type PostAccountEmailVerifyResponse = PostAccountEmailVerifyResponses[keyof PostAccountEmailVerifyResponses];
+
+export type DeleteAccountEmailPendingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/email/pending';
+};
+
+export type DeleteAccountEmailPendingResponses = {
+    /**
+     * Email change cancelled
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Email change cancelled';
+        data: null;
+    };
+};
+
+export type DeleteAccountEmailPendingResponse = DeleteAccountEmailPendingResponses[keyof DeleteAccountEmailPendingResponses];
 
 export type GetAccountPreferencesData = {
     body?: never;
@@ -1615,7 +1971,7 @@ export type GetAdminAuditLogData = {
          */
         user_id?: number;
         actor_user_id?: number;
-        target_type?: 'user' | 'session' | 'api_key' | 'invitation';
+        target_type?: 'user' | 'session' | 'api_key' | 'invitation' | 'signup';
         target_id?: string;
         /**
          * Earliest `created_at`, in ms
@@ -1919,3 +2275,149 @@ export type DeleteAdminInvitationsByInvitationIdResponses = {
 };
 
 export type DeleteAdminInvitationsByInvitationIdResponse = DeleteAdminInvitationsByInvitationIdResponses[keyof DeleteAdminInvitationsByInvitationIdResponses];
+
+export type GetAdminSignupsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+        status?: 'unconfirmed' | 'awaiting_approval';
+    };
+    url: '/admin/signups';
+};
+
+export type GetAdminSignupsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+};
+
+export type GetAdminSignupsError = GetAdminSignupsErrors[keyof GetAdminSignupsErrors];
+
+export type GetAdminSignupsResponses = {
+    /**
+     * Sign-ups retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-ups retrieved successfully';
+        data: {
+            items: Array<{
+                id: number;
+                username: string;
+                display_name: string;
+                email: string;
+                status: 'unconfirmed' | 'awaiting_approval';
+                created_at: number;
+                confirmed_at: number | null;
+                expires_at: number;
+            }>;
+            total: number;
+        };
+    };
+};
+
+export type GetAdminSignupsResponse = GetAdminSignupsResponses[keyof GetAdminSignupsResponses];
+
+export type PostAdminSignupsBySignupIdApproveData = {
+    body?: never;
+    path: {
+        signupId: number;
+    };
+    query?: never;
+    url: '/admin/signups/{signupId}/approve';
+};
+
+export type PostAdminSignupsBySignupIdApproveErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * Sign-up not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Sign-up not found';
+    };
+    /**
+     * Conflict: Not confirmed yet / Username already in use / An account with this email already exists
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Not confirmed yet / Username already in use / An account with this email already exists';
+    };
+};
+
+export type PostAdminSignupsBySignupIdApproveError = PostAdminSignupsBySignupIdApproveErrors[keyof PostAdminSignupsBySignupIdApproveErrors];
+
+export type PostAdminSignupsBySignupIdApproveResponses = {
+    /**
+     * Sign-up approved
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-up approved';
+        data: null;
+    };
+};
+
+export type PostAdminSignupsBySignupIdApproveResponse = PostAdminSignupsBySignupIdApproveResponses[keyof PostAdminSignupsBySignupIdApproveResponses];
+
+export type PostAdminSignupsBySignupIdRejectData = {
+    body?: never;
+    path: {
+        signupId: number;
+    };
+    query?: never;
+    url: '/admin/signups/{signupId}/reject';
+};
+
+export type PostAdminSignupsBySignupIdRejectErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * Sign-up not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Sign-up not found';
+    };
+};
+
+export type PostAdminSignupsBySignupIdRejectError = PostAdminSignupsBySignupIdRejectErrors[keyof PostAdminSignupsBySignupIdRejectErrors];
+
+export type PostAdminSignupsBySignupIdRejectResponses = {
+    /**
+     * Sign-up rejected
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-up rejected';
+        data: null;
+    };
+};
+
+export type PostAdminSignupsBySignupIdRejectResponse = PostAdminSignupsBySignupIdRejectResponses[keyof PostAdminSignupsBySignupIdRejectResponses];

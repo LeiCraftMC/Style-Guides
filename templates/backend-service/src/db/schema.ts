@@ -110,6 +110,54 @@ export const apiKeys = sqliteTable("api_keys", {
 });
 
 /**
+ * Self-service sign-ups that aren't accounts yet (docs/10 › Registration): waiting for the email
+ * to be confirmed, or confirmed and waiting for an admin (registration mode "approval"). They
+ * reserve no username or address; the account is created on confirmation or approval.
+ *
+ * @deprecated Use DB.Tables.signups to access this table.
+ */
+export const signups = sqliteTable(
+	"signups",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement("id"),
+		username: text().notNull(),
+		display_name: text().notNull(),
+		// Lower-cased.
+		email: text().notNull(),
+		password_hash: text().notNull(),
+		// SHA3-256 of the token in the confirmation link; null once confirmed.
+		token_hash: text().unique(),
+		status: text({ enum: ["unconfirmed", "awaiting_approval"] })
+			.notNull()
+			.default("unconfirmed"),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer().notNull(),
+		confirmed_at: integer(),
+	},
+	// One sign-up per address: a new one replaces the old.
+	(table) => [uniqueIndex("signups_email_unique").on(sql`lower(${table.email})`)],
+);
+
+/**
+ * Links that confirm an address of an existing account (docs/10 › Email addresses): a new one the
+ * user asked for ("change"), or the current one ("verify").
+ *
+ * @deprecated Use DB.Tables.emailVerifications to access this table.
+ */
+export const emailVerifications = sqliteTable("email_verifications", {
+	// SHA3-256 of the token in the link.
+	token_hash: text().primaryKey(),
+	user_id: integer()
+		.notNull()
+		.references(() => users.id, { onDelete: "cascade" }),
+	// Lower-cased; the address the link was sent to.
+	email: text().notNull(),
+	purpose: text({ enum: ["change", "verify"] }).notNull(),
+	created_at: SQLUtils.getCreatedAtColumn(),
+	expires_at: integer().notNull(),
+});
+
+/**
  * An admin's invitation to create an account (docs/10 › Invitations). The link carries the token;
  * the row keeps only its SHA3-256 hash.
  *

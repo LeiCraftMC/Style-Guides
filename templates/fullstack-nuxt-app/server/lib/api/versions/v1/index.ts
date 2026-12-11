@@ -64,6 +64,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				tags: [
 					DOCS_TAGS.ADMIN_API.USERS,
 					DOCS_TAGS.ADMIN_API.INVITATIONS,
+					DOCS_TAGS.ADMIN_API.SIGNUPS,
 					DOCS_TAGS.ADMIN_API.AUDIT_LOG,
 				],
 			},
@@ -119,6 +120,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "Invitations",
 				parent: DOCS_TAGS.ADMIN_API.BASE,
 				description: "Invite people to create an account; the accepting side is under Authentication",
+			},
+			{
+				name: DOCS_TAGS.ADMIN_API.SIGNUPS,
+				// @ts-ignore
+				"x-displayName": "Sign-ups",
+				summary: "Sign-ups",
+				parent: DOCS_TAGS.ADMIN_API.BASE,
+				description: "Self-service sign-ups that wait for confirmation or approval",
 			},
 			{
 				name: DOCS_TAGS.ADMIN_API.AUDIT_LOG,

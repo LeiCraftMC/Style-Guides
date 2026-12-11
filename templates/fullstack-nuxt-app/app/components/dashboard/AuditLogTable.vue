@@ -106,6 +106,8 @@ function targetLabel(entry: AuditLogEntry) {
 			return `API key "${name}"`;
 		case "invitation":
 			return `Invitation for ${name}`;
+		case "signup":
+			return `Sign-up of ${name}`;
 		case "session":
 			return `Session ${name?.slice(0, 8)}…`;
 		default:

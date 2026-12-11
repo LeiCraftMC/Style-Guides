@@ -9,6 +9,8 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/signup",
 	"/v1/auth/reset-password",
 	"/v1/auth/invitations",
+	"/v1/auth/email",
+	"/v1/auth/methods",
 ];
 
 // What a session signed in with a temporary password may do until the password is changed.

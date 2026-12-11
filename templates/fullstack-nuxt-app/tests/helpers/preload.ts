@@ -33,9 +33,14 @@ function setTestEnv(rootDir: string) {
 
 		APPPREFIX_AUDIT_LOG_RETENTION_DAYS: 365,
 		APPPREFIX_AUDIT_LOG_IP_RETENTION_DAYS: 30,
+
+		APPPREFIX_AUTH_REGISTRATION: "closed",
+		APPPREFIX_AUTH_REGISTRATION_EMAIL_DOMAINS: undefined,
 	} as const satisfies ENVConfigLike;
 
 	for (const [key, value] of Object.entries(envVars)) {
+		// An optional setting left out stays unset; `String(undefined)` would be "undefined".
+		if (value === undefined) continue;
 		process.env[key] = String(value);
 	}
 }

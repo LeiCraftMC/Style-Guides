@@ -330,12 +330,13 @@ app/
     stores/{useUserStore,useOnboardingStore}.ts    # NOT auto-imported — import explicitly
     useAPI.ts  updateAPIClient.ts  useAppCookies.ts  useRuntimeAppConfigs.ts
     useAwaitedComputed.ts  usePageSeo.ts  useSubrouterInjectedData.ts
-    useSubrouterPathDynamics.ts  useDefaultOnFormError.ts  useGravatarURL.ts
+    useSubrouterPathDynamics.ts  useDefaultOnFormError.ts  useGravatarURL.ts  useAuthMethods.ts
   layouts/{default,auth,onboarding,dashboard}.vue
   middleware/{auth.global,rewrites.global}.ts
   pages/
-    index.vue  welcome.vue
+    index.vue  welcome.vue  invitation.vue
     auth/{login,signup,forgot-password,reset-password}.vue
+    confirm/{signup,email}.vue    # pages behind email links: confirm with a click
     dashboard/
       index.vue
       settings.vue                # parent route: toolbar + <NuxtPage />
@@ -346,8 +347,9 @@ app/
       admin/users/index.vue       # paged list, create
       admin/users/[id].vue        # one user: details, actions, activity
       admin/invitations.vue
+      admin/signups.vue
       admin/audit-log.vue
-  utils/{abstractStore,auditLog,routeMatcher,types,format,roles,url,userAgent}.ts
+  utils/{abstractStore,accountRules,auditLog,routeMatcher,types,format,roles,url,userAgent}.ts
 public/{favicon.ico, robots.txt, static/logo/icon.{svg,png}, static/utils/sitemap.xml}
 ```
 
@@ -407,14 +409,16 @@ Delete whatever your project doesn't need.
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
 | `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
-| `/auth/signup` | `auth` | Signup form, **UI only** — the backend has no register route yet |
+| `/auth/signup` | `auth` | Sign-up, while registration isn't `closed` ([10 › Registration](10-auth.md#registration)); says so otherwise |
+| `/confirm/signup`, `/confirm/email` | `auth` | Confirm a sign-up or an email address (`?token=…`) |
 | `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
-| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password, sessions + account deletion |
+| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile, email verification and a pending address; password, sessions + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
 | `/dashboard/admin/users`, `/dashboard/admin/users/<id>` | `dashboard` | Admin-only user management: a paged, filtered list; a user's page with actions and activity |
 | `/dashboard/admin/invitations` | `dashboard` | Admin-only invitations: send, send again, revoke |
+| `/dashboard/admin/signups` | `dashboard` | Admin-only sign-ups: approve, reject; in the menu while registration isn't `closed` |
 | `/dashboard/admin/audit-log` | `dashboard` | Admin-only audit log: security events, filters, paging |
 
 Trimming it down:
@@ -450,7 +454,10 @@ Trimming it down:
 - **No onboarding:** set `REQUIRE_ONBOARDING = false`, or delete `pages/welcome.vue`,
   `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
   the guard.
-- **No signup:** delete `pages/auth/signup.vue` and its link in `pages/auth/login.vue`.
+- **No sign-up:** registration is `closed` by default, which hides the link and the admin page's
+  menu entry. To drop the code too, delete `pages/auth/signup.vue`, `pages/confirm/signup.vue`,
+  `pages/dashboard/admin/signups.vue`, their entries in `pages/auth/login.vue` and
+  `layouts/dashboard.vue`, and the backend's `routes/auth/signup/` and `routes/admin/signups/` with their tests.
 - **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/`,
   `components/dashboard/AuditLogTable.vue`, the Admin group in `layouts/dashboard.vue` and the
   "Manage Users" entry in `components/dashboard/UserMenu.vue`.
@@ -561,7 +568,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   match-all) and `HOME_ROUTE = "/"`; list any public pages in `PUBLIC_ROUTES`.
 
 The login page follows `?url=` only for internal paths (`/…`, not `//…`) and defaults to
-`/dashboard`. Signup lives at `/auth/signup` (UI only in the templates).
+`/dashboard`. Sign-up lives at `/auth/signup`; the login page links to it only while registration
+isn't `closed` (`useAuthMethods()`, which reads `GET /v1/auth/methods`).
 
 ## API access
 

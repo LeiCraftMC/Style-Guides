@@ -17,6 +17,11 @@ export namespace AccountModel.GetInfo {
 			created_at: true,
 		})
 		.extend({
+			pending_email: z
+				.string()
+				.nullable()
+				.default(null)
+				.describe("A new address that waits for its confirmation link"),
 			password_change_required: z
 				.boolean()
 				.default(false)

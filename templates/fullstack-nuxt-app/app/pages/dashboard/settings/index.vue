@@ -11,18 +11,14 @@ if (!userInfoStore.isValid(userInfo)) {
 	throw createError({ statusCode: 401, statusMessage: "Not authenticated" });
 }
 
+// Whether the server sends email: without it an address can't be verified, and a new one applies
+// at once instead of waiting for its link.
+const { data: authMethods } = await useAuthMethods();
+const emailEnabled = computed(() => authMethods.value?.email === true);
+
 const profileSchema = z.object({
-	username: z
-		.string()
-		.trim()
-		.min(5, "Must be at least 5 characters")
-		.max(40, "Must be at most 40 characters")
-		.regex(/^[a-z0-9._-]+$/, "Only lowercase letters, numbers, dots, dashes and underscores"),
-	display_name: z
-		.string()
-		.trim()
-		.min(1, "Display name is required")
-		.max(64, "Must be at most 64 characters"),
+	username: usernameRule,
+	display_name: displayNameRule,
 	email: z.email("Invalid email").trim(),
 	current_password: z.string().min(1, "Current password is required to save changes"),
 });
@@ -55,16 +51,14 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 	loading.value = false;
 
 	if (result.success) {
-		await userInfoStore.update({
-			username: event.data.username,
-			display_name: event.data.display_name,
-			email: event.data.email,
-		});
+		await userInfoStore.refresh();
+		// A new address may wait for its link; the field shows the one the account has.
+		if (userInfoStore.isValid(userInfo)) profile.email = userInfo.value.email;
 		profile.current_password = "";
 
 		toast.add({
 			title: "Profile updated",
-			description: "Your profile has been successfully updated.",
+			description: result.message,
 			icon: "i-lucide-check",
 			color: "success",
 		});
@@ -76,6 +70,45 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 			color: "error",
 		});
 	}
+}
+
+const verifying = ref(false);
+
+async function sendVerificationLink() {
+	verifying.value = true;
+	const result = await useAPI((api) => api.postAccountEmailVerify({}));
+	verifying.value = false;
+
+	toast.add(
+		result.success
+			? {
+					title: "Check your inbox",
+					description: result.message,
+					icon: "i-lucide-mail",
+					color: "success",
+				}
+			: { title: "Error", description: result.message, icon: "i-lucide-alert-circle", color: "error" },
+	);
+}
+
+const cancelling = ref(false);
+
+async function cancelEmailChange() {
+	cancelling.value = true;
+	const result = await useAPI((api) => api.deleteAccountEmailPending({}));
+	cancelling.value = false;
+
+	if (!result.success) {
+		toast.add({
+			title: "Error",
+			description: result.message,
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+		return;
+	}
+	await userInfoStore.refresh();
+	toast.add({ title: "Email change cancelled", icon: "i-lucide-check", color: "success" });
 }
 </script>
 
@@ -91,6 +124,25 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 			description="Update your account profile details"
 			icon="i-lucide-user"
 		>
+			<UAlert
+				v-if="userInfo.pending_email"
+				color="info"
+				variant="soft"
+				icon="i-lucide-mail"
+				title="New address waiting for confirmation"
+				:description="`We sent a link to ${userInfo.pending_email}. Your address stays ${userInfo.email} until you open it.`"
+				:actions="[
+					{
+						label: 'Cancel change',
+						color: 'neutral',
+						variant: 'outline',
+						loading: cancelling,
+						onClick: cancelEmailChange,
+					},
+				]"
+				class="mb-4"
+			/>
+
 			<UForm
 				id="settings"
 				:schema="profileSchema"
@@ -138,6 +190,26 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 						placeholder="Enter email"
 						class="w-full sm:w-96"
 					/>
+					<template #help>
+						<span v-if="userInfo.email_verified_at" class="inline-flex items-center gap-1 text-success">
+							<UIcon name="i-lucide-badge-check" class="size-4" />
+							Verified
+						</span>
+						<span v-else class="inline-flex flex-wrap items-center gap-2">
+							<span class="inline-flex items-center gap-1 text-warning">
+								<UIcon name="i-lucide-triangle-alert" class="size-4" />
+								Not verified
+							</span>
+							<UButton
+								v-if="emailEnabled"
+								label="Send verification link"
+								size="xs"
+								variant="link"
+								:loading="verifying"
+								@click="sendVerificationLink"
+							/>
+						</span>
+					</template>
 				</UFormField>
 
 				<UFormField

@@ -12,6 +12,7 @@ import { AuthHandler } from "../../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
+import { Registration } from "../../../../../utils/registration";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
@@ -135,6 +136,8 @@ router.post(
 					.delete(DB.Tables.passwordResets)
 					.where(eq(DB.Tables.passwordResets.user_id, resetToken.user_id))
 					.run();
+				// And a change of address someone else may have asked for with the old password.
+				Registration.cancelEmailChange(resetToken.user_id, tx);
 
 				AuditLog.record(
 					c,

@@ -29,6 +29,21 @@ export namespace AuthModel.Login {
 	export type Response = z.infer<typeof Response>;
 }
 
+export namespace AuthModel.Methods {
+	export const Response = z.object({
+		local_login: z.boolean().describe("Sign-in with username and password"),
+		registration: z
+			.enum(["closed", "approval", "open"])
+			.describe('Who can create an account; "closed" while email is off'),
+		email: z.boolean().describe("Whether the server sends email (password reset, confirmations)"),
+		passkeys: z.boolean(),
+		providers: z
+			.array(z.object({ id: z.string(), name: z.string() }))
+			.describe("External sign-in providers (OIDC)"),
+	});
+	export type Response = z.infer<typeof Response>;
+}
+
 export namespace AuthModel.Session {
 	export const Response = createSelectSchema(DB.Tables.sessions).pick({
 		user_id: true,

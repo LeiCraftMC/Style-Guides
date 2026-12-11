@@ -153,6 +153,114 @@ export class EmailService {
 		return `${appUrl}/invitation?token=${encodeURIComponent(rawToken)}`;
 	}
 
+	/** The link that confirms a sign-up. Never throws; resolves to whether it was accepted. */
+	static async sendSignupConfirmationEmail(
+		to: string,
+		rawToken: string,
+		options: { needsApproval: boolean; validForMs: number },
+	) {
+		return this.send(to, `${AppConstants.APP_NAME} — Confirm your email address`, "sign-up", {
+			title: "Confirm your email address",
+			paragraphs: [
+				`Confirm this address to finish creating your ${AppConstants.APP_NAME} account.`,
+				...(options.needsApproval
+					? ["After that, an administrator reviews your request; we email you once they decide."]
+					: []),
+			],
+			button: { label: "Confirm email address", url: this.appLink("/confirm/signup", rawToken) },
+			note: `This link expires in ${describeDuration(options.validForMs)}.`,
+			footer: "If you did not sign up, you can ignore this email; no account is created.",
+		});
+	}
+
+	/**
+	 * Sent instead of a confirmation when someone signs up with an address that already has an
+	 * account, so the sign-up form doesn't reveal which addresses do.
+	 */
+	static async sendAccountExistsEmail(to: string, username: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return this.send(to, `${AppConstants.APP_NAME} — You already have an account`, "account-exists", {
+			title: "You already have an account",
+			paragraphs: [
+				`Someone tried to sign up for ${AppConstants.APP_NAME} with this address, which already belongs to the account "${username}".`,
+				"If that was you, sign in instead, or reset your password if you forgot it.",
+			],
+			button: { label: "Reset password", url: `${appUrl}/auth/forgot-password` },
+			footer: "If it wasn't you, you can ignore this email; nothing was changed.",
+		});
+	}
+
+	/** The link that confirms a new address for an account. */
+	static async sendEmailChangeConfirmationEmail(to: string, rawToken: string, validForMs: number) {
+		return this.send(
+			to,
+			`${AppConstants.APP_NAME} — Confirm your new email address`,
+			"email change",
+			{
+				title: "Confirm your new email address",
+				paragraphs: [
+					`Confirm this address to use it for your ${AppConstants.APP_NAME} account. Until you do, the account keeps its old address.`,
+				],
+				button: { label: "Confirm email address", url: this.appLink("/confirm/email", rawToken) },
+				note: `This link expires in ${describeDuration(validForMs)}.`,
+				footer: "If you did not ask for this, you can ignore this email.",
+			},
+		);
+	}
+
+	/** Tells the old address about a requested change, so its owner can step in. */
+	static async sendEmailChangeNoticeEmail(to: string, newEmail: string) {
+		return this.send(
+			to,
+			`${AppConstants.APP_NAME} — Your email address is being changed`,
+			"email change notice",
+			{
+				title: "Your email address is being changed",
+				paragraphs: [
+					`Someone asked to change the email address of your ${AppConstants.APP_NAME} account to ${newEmail}. The change happens once that address is confirmed.`,
+					"If this wasn't you, change your password now, which also cancels the change, and tell an administrator.",
+				],
+			},
+		);
+	}
+
+	/** The link that verifies an account's current address. */
+	static async sendEmailVerificationEmail(to: string, rawToken: string, validForMs: number) {
+		return this.send(
+			to,
+			`${AppConstants.APP_NAME} — Verify your email address`,
+			"email verification",
+			{
+				title: "Verify your email address",
+				paragraphs: [`Confirm that this address belongs to your ${AppConstants.APP_NAME} account.`],
+				button: { label: "Verify email address", url: this.appLink("/confirm/email", rawToken) },
+				note: `This link expires in ${describeDuration(validForMs)}.`,
+				footer: "If you did not ask for this, you can ignore this email.",
+			},
+		);
+	}
+
+	/** An admin's decision on a sign-up that needed approval. */
+	static async sendSignupDecisionEmail(to: string, approved: boolean) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return approved
+			? this.send(to, `${AppConstants.APP_NAME} — Your account is ready`, "sign-up decision", {
+					title: "Your account is ready",
+					paragraphs: [`An administrator approved your ${AppConstants.APP_NAME} account.`],
+					button: { label: "Sign in", url: `${appUrl}/auth/login` },
+				})
+			: this.send(to, `${AppConstants.APP_NAME} — Your sign-up`, "sign-up decision", {
+					title: "Your sign-up",
+					paragraphs: [`Your request for a ${AppConstants.APP_NAME} account was not approved.`],
+				});
+	}
+
+	/** A frontend page with `?token=…`. */
+	private static appLink(path: string, rawToken: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return `${appUrl}${path}?token=${encodeURIComponent(rawToken)}`;
+	}
+
 	/** `value` with the characters that mean something in HTML escaped. */
 	static escapeHtml(value: string) {
 		return value

@@ -19,6 +19,12 @@ const toast = useToast();
 // Only follow paths on this site (`/…`, never `//evil.example` or `/\evil.example`).
 const redirectUrl = safeRedirectPath(route.query.url, "/dashboard");
 
+// What the backend offers; `null` until loaded (the links below then keep their defaults).
+const { data: authMethods } = await useAuthMethods();
+const signupOpen = computed(() => (authMethods.value?.registration ?? "closed") !== "closed");
+// Without email a reset link can't be delivered: an administrator sets a new password instead.
+const resetByEmail = computed(() => authMethods.value?.email !== false);
+
 const fields: AuthFormField[] = [
 	{
 		name: "username",
@@ -124,13 +130,16 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		@submit="onSubmit"
 	>
 		<template #footer>
-			<div class="text-center text-sm">
+			<div v-if="resetByEmail" class="text-center text-sm">
 				Forgot your password?
 				<NuxtLink to="/auth/forgot-password" class="text-primary hover:underline">
 					Reset here
 				</NuxtLink>
 			</div>
-			<div class="mt-2 text-center text-sm">
+			<div v-else class="text-center text-sm text-slate-400">
+				Forgot your password? Ask an administrator to reset it.
+			</div>
+			<div v-if="signupOpen" class="mt-2 text-center text-sm">
 				Don't have an account?
 				<NuxtLink to="/auth/signup" class="text-primary hover:underline">Sign up</NuxtLink>
 			</div>

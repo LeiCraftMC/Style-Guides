@@ -15,6 +15,11 @@ const ACTION_LABELS: Record<string, string> = {
 	"api_key.create": "API key created",
 	"api_key.delete": "API key deleted",
 	"account.update": "Profile update",
+	"account.email_change_request": "Email change requested",
+	"account.email_change": "Email changed",
+	"account.email_change_cancel": "Email change cancelled",
+	"account.email_verify": "Email verified",
+	"account.signup": "Signed up",
 	"account.delete": "Account deleted",
 	"user.create": "User created",
 	"user.update": "User updated",
@@ -28,6 +33,8 @@ const ACTION_LABELS: Record<string, string> = {
 	"invitation.resend": "Invitation sent again",
 	"invitation.revoke": "Invitation revoked",
 	"invitation.accept": "Invitation accepted",
+	"signup.approve": "Sign-up approved",
+	"signup.reject": "Sign-up rejected",
 };
 
 /** Filter choices: the part of an action before the dot matches all of its actions. */
@@ -40,6 +47,7 @@ export const AUDIT_ACTION_GROUPS = [
 	{ label: "Own account", value: "account" },
 	{ label: "User management", value: "user" },
 	{ label: "Invitations", value: "invitation" },
+	{ label: "Sign-ups", value: "signup" },
 ];
 
 export const AUDIT_OUTCOMES = [

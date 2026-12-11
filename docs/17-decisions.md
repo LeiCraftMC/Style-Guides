@@ -749,6 +749,44 @@ invitations and clears accepted addresses after 30 days. See
 - Keeping accepted invitations' addresses: the account already has it, and the audit log keeps
   the event.
 
+## 44. Registration is closed by default
+
+**Context:** The templates had a sign-up page with nothing behind it. A project that let people
+sign up wrote its own, and the usual shortcut creates the user before the address is confirmed:
+the row blocks the username and the address, can be sent reset links and needs a cleanup job,
+and "this email is taken" tells anyone which addresses have accounts.
+
+**Decision:** `AUTH_REGISTRATION` is `closed` (the default), `approval` or `open`. Both sign-up
+modes confirm the address by email, so without email the mode in effect is `closed`. A sign-up
+waits in its own table and becomes an account only once confirmed and, with `approval`,
+approved. The answer to a sign-up doesn't say whether the address has an account: such an
+address gets a mail instead, and the password is hashed either way, so both take as long.
+Usernames are checked openly. `AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to domains, and
+`GET /auth/methods` tells the frontend what to offer. Links from emails are confirmed with a
+click, not on load. See [10 › Registration](10-auth.md#registration).
+
+**Rejected:**
+
+- An `invite` mode: invitations work in every mode, so it would be `closed` by another name.
+- User rows for unconfirmed addresses: the problems above.
+
+## 45. A new email address waits for its link
+
+**Context:** `PUT /account` changed the address at once. A typo cut the user off from password
+resets, and whoever had a session or the password could move the account to their own address
+and take it over with a reset.
+
+**Decision:** With email on, a new address waits until the link sent to it is opened
+(`pending_email`), the old address gets a notice, and the user can cancel the change. A password
+change or reset, and an admin's disable, sign-out or temporary password, cancel it too. Confirming
+it verifies the address and deletes the password links sent to the old one. Without email the
+change applies at once, unverified, and so does an admin's change. Accounts carry
+`email_verified_at`, set by a confirmed sign-up, an accepted invitation or a verification link.
+See [10 › Email addresses](10-auth.md#email-addresses).
+
+**Rejected:** binding the link to the session that asked for it: signing out in between, or
+opening the mail on another device, would break it.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

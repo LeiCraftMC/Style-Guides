@@ -160,6 +160,12 @@ export class ConfigHandler {
 		// Days to keep audit log entries, and their IP addresses and user agents; 0 keeps them forever.
 		AUDIT_LOG_RETENTION_DAYS: CS.number().default(365),
 		AUDIT_LOG_IP_RETENTION_DAYS: CS.number().default(30),
+
+		// Who can create an account (docs/10 › Registration). "approval" and "open" confirm the
+		// address by email: without SMTP, registration stays closed. Invitations work in every mode.
+		AUTH_REGISTRATION: CS.enum(["closed", "approval", "open"]).default("closed"),
+		// Only addresses at these domains may sign up (comma-separated); unset: any.
+		AUTH_REGISTRATION_EMAIL_DOMAINS: CS.array().optional(),
 	});
 
 	private static config: ParsedConfig | null = null;

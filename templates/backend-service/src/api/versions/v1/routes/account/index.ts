@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import { DB } from "../../../../../db";
@@ -6,7 +6,9 @@ import { Logger } from "../../../../../utils/logger";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
+import { EmailService } from "../../../../utils/email";
 import { UserPreferencesHandler } from "../../../../utils/preferences";
+import { Registration } from "../../../../utils/registration";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
@@ -80,10 +82,26 @@ router.get(
 			return null;
 		});
 
+		// A new address that waits for its confirmation link.
+		const pendingEmail =
+			DB.instance()
+				.select({ email: DB.Tables.emailVerifications.email })
+				.from(DB.Tables.emailVerifications)
+				.where(
+					and(
+						eq(DB.Tables.emailVerifications.user_id, user.id),
+						eq(DB.Tables.emailVerifications.purpose, "change"),
+						gt(DB.Tables.emailVerifications.expires_at, Date.now()),
+					),
+				)
+				.orderBy(desc(DB.Tables.emailVerifications.created_at))
+				.get()?.email ?? null;
+
 		const userWithoutSensitive = AccountModel.GetInfo.Response.parse({
 			...user,
 			onboarding_completed: onboarding?.completed,
 			password_change_required: authContext.password_change_required,
+			pending_email: pendingEmail,
 		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
@@ -95,7 +113,8 @@ router.put(
 
 	APIRouteSpec.authenticated({
 		summary: "Update account information",
-		description: "Update information about the authenticated user's account.",
+		description:
+			"Update information about the authenticated user's account. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
@@ -138,6 +157,12 @@ router.put(
 			return APIResponse.badRequest(c, "Current password is incorrect");
 		}
 
+		const newEmail =
+			updates.email && updates.email !== user.email.toLowerCase() ? updates.email : null;
+		// With email, a new address waits for its confirmation link (docs/10 › Email addresses).
+		const confirmByEmail = newEmail !== null && EmailService.isEnabled();
+		const token = confirmByEmail ? Registration.createToken() : null;
+
 		// Conflict checks and the write in one transaction, so a concurrent change can't slip between.
 		const outcome = DB.transaction((tx) => {
 			if (updates.username && updates.username !== user.username) {
@@ -160,17 +185,57 @@ router.put(
 				if (emailConflict) return "email-in-use";
 			}
 
-			tx.update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
+			const { email: _email, ...profile } = updates;
+			const direct: Partial<DB.Models.User> = confirmByEmail ? profile : updates;
+			if (newEmail && !confirmByEmail) {
+				// Applied right away, so not verified; reset links went to the old address.
+				direct.email_verified_at = null;
+				tx.delete(DB.Tables.passwordResets).where(eq(DB.Tables.passwordResets.user_id, user.id)).run();
+			}
+			if (Object.keys(direct).length > 0) {
+				tx.update(DB.Tables.users).set(direct).where(eq(DB.Tables.users.id, user.id)).run();
+				AuditLog.record(
+					c,
+					{
+						action: "account.update",
+						target: { type: "user", id: user.id, label: user.username },
+						details: describeChanges(user, confirmByEmail ? profile : updates),
+					},
+					tx,
+				);
+			}
 
-			AuditLog.record(
-				c,
-				{
-					action: "account.update",
-					target: { type: "user", id: user.id, label: user.username },
-					details: describeChanges(user, updates),
-				},
-				tx,
-			);
+			if (confirmByEmail && newEmail && token) {
+				// One pending address at a time: a new request replaces the last.
+				tx
+					.delete(DB.Tables.emailVerifications)
+					.where(
+						and(
+							eq(DB.Tables.emailVerifications.user_id, user.id),
+							eq(DB.Tables.emailVerifications.purpose, "change"),
+						),
+					)
+					.run();
+				tx
+					.insert(DB.Tables.emailVerifications)
+					.values({
+						token_hash: Registration.hashToken(token),
+						user_id: user.id,
+						email: newEmail,
+						purpose: "change",
+						expires_at: Date.now() + Registration.EMAIL_LINK_TTL_MS,
+					})
+					.run();
+				AuditLog.record(
+					c,
+					{
+						action: "account.email_change_request",
+						target: { type: "user", id: user.id, label: user.username },
+						details: { email: { from: user.email, to: newEmail } },
+					},
+					tx,
+				);
+			}
 			return "updated";
 		});
 
@@ -179,6 +244,19 @@ router.put(
 		}
 		if (outcome === "email-in-use") {
 			return APIResponse.conflict(c, "Email already in use");
+		}
+
+		if (confirmByEmail && newEmail && token) {
+			void EmailService.sendEmailChangeConfirmationEmail(
+				newEmail,
+				token,
+				Registration.EMAIL_LINK_TTL_MS,
+			);
+			void EmailService.sendEmailChangeNoticeEmail(user.email, newEmail);
+			return APIResponse.successNoData(
+				c,
+				"Saved. Confirm your new email address with the link we sent to it.",
+			);
 		}
 
 		return APIResponse.successNoData(c, "Account information updated successfully");
@@ -191,7 +269,7 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Change account password",
 		description:
-			"Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password.",
+			"Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
@@ -263,6 +341,8 @@ router.put(
 					.delete(DB.Tables.passwordResets)
 					.where(eq(DB.Tables.passwordResets.user_id, authContext.user_id))
 					.run();
+				// Nor a change of address someone else may have asked for with the old password.
+				Registration.cancelEmailChange(authContext.user_id, tx);
 
 				AuditLog.record(
 					c,
@@ -339,4 +419,5 @@ router.delete(
 
 router.route("/", (await import("./apikeys")).router);
 router.route("/", (await import("./sessions")).router);
+router.route("/", (await import("./email")).router);
 router.route("/", (await import("./preferences")).router);

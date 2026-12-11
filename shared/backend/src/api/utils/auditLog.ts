@@ -33,6 +33,11 @@ export namespace AuditLog {
 		"api_key.create",
 		"api_key.delete",
 		"account.update",
+		"account.email_change_request",
+		"account.email_change",
+		"account.email_change_cancel",
+		"account.email_verify",
+		"account.signup",
 		"account.delete",
 		"user.create",
 		"user.update",
@@ -46,13 +51,15 @@ export namespace AuditLog {
 		"invitation.resend",
 		"invitation.revoke",
 		"invitation.accept",
+		"signup.approve",
+		"signup.reject",
 	] as const;
 	export type Action = (typeof ACTIONS)[number];
 
 	export const OUTCOMES = ["success", "failure", "denied"] as const;
 	export type Outcome = (typeof OUTCOMES)[number];
 
-	export const TARGET_TYPES = ["user", "session", "api_key", "invitation"] as const;
+	export const TARGET_TYPES = ["user", "session", "api_key", "invitation", "signup"] as const;
 	export type TargetType = (typeof TARGET_TYPES)[number];
 
 	export interface Target {

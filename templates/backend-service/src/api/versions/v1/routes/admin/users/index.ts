@@ -28,6 +28,7 @@ import {
 } from "../../../../../utils/authHandler";
 import { EmailService } from "../../../../../utils/email";
 import { UserPreferencesHandler } from "../../../../../utils/preferences";
+import { Registration } from "../../../../../utils/registration";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
@@ -451,7 +452,21 @@ router.put(
 				return { conflict: "last-admin" } as const;
 			}
 
-			tx.update(DB.Tables.users).set(updates).where(eq(DB.Tables.users.id, user.id)).run();
+			const emailChanged = updates.email !== undefined && updates.email !== user.email.toLowerCase();
+			tx
+				.update(DB.Tables.users)
+				// A new address the user hasn't confirmed isn't verified.
+				.set(emailChanged ? { ...updates, email_verified_at: null } : updates)
+				.where(eq(DB.Tables.users.id, user.id))
+				.run();
+			if (emailChanged) {
+				// Reset and confirmation links went to the old address.
+				tx.delete(DB.Tables.passwordResets).where(eq(DB.Tables.passwordResets.user_id, user.id)).run();
+				tx
+					.delete(DB.Tables.emailVerifications)
+					.where(eq(DB.Tables.emailVerifications.user_id, user.id))
+					.run();
+			}
 
 			if (updates.role && updates.role !== user.role) {
 				AuthHandler.changeUserRoleInAuthContexts(user.id, updates.role, tx);
@@ -537,6 +552,7 @@ router.post(
 			const sessions = SessionHandler.inValidateAllSessionsForUser(user.id, tx);
 			APIKeyHandler.changeUserDisabledInApiKeys(user.id, true, tx);
 			tx.delete(DB.Tables.passwordResets).where(eq(DB.Tables.passwordResets.user_id, user.id)).run();
+			Registration.cancelEmailChange(user.id, tx);
 
 			AuditLog.record(
 				c,
@@ -615,7 +631,8 @@ router.post(
 
 	APIRouteSpec.authenticated({
 		summary: "Sign user out everywhere",
-		description: "End all sessions of a user, and with `include_api_keys` delete their API keys.",
+		description:
+			"End all sessions of a user, and with `include_api_keys` delete their API keys. A pending change of the user's email address is cancelled too.",
 		tags: [DOCS_TAGS.ADMIN_API.USERS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -633,6 +650,7 @@ router.post(
 		const removed = DB.transaction((tx) => {
 			const sessions = SessionHandler.inValidateAllSessionsForUser(user.id, tx);
 			const apiKeys = include_api_keys ? APIKeyHandler.deleteAllApiKeysForUser(user.id, tx) : 0;
+			Registration.cancelEmailChange(user.id, tx);
 
 			AuditLog.record(
 				c,
@@ -753,8 +771,9 @@ router.put(
 
 			const revoked = AuthHandler.invalidateAllAuthContextsForUser(user.id, tx);
 
-			// A reset link mailed earlier must not undo this change.
+			// A reset link mailed earlier must not undo this change, nor a pending change of address.
 			tx.delete(DB.Tables.passwordResets).where(eq(DB.Tables.passwordResets.user_id, user.id)).run();
+			Registration.cancelEmailChange(user.id, tx);
 
 			AuditLog.record(
 				c,

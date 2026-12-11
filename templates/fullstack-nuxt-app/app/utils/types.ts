@@ -6,9 +6,12 @@ import type {
 	GetAdminAuditLogResponses,
 	GetAdminInvitationsData,
 	GetAdminInvitationsResponses,
+	GetAdminSignupsData,
+	GetAdminSignupsResponses,
 	GetAdminUsersByUserIdResponses,
 	GetAdminUsersListData,
 	GetAdminUsersListResponses,
+	GetAuthMethodsResponses,
 	PostAccountApikeysData,
 	PostAdminInvitationsByInvitationIdResendResponses,
 	PostAdminUsersByUserIdPasswordLinkResponses,
@@ -38,3 +41,7 @@ export type Invitation = GetAdminInvitationsResponses["200"]["data"]["items"][nu
 export type InvitationListQuery = NonNullable<GetAdminInvitationsData["query"]>;
 export type InvitationDelivery = PostAdminInvitationsByInvitationIdResendResponses["200"]["data"];
 export type InvitationInfo = PostAuthInvitationsInspectResponses["200"]["data"];
+
+export type AuthMethods = GetAuthMethodsResponses["200"]["data"];
+export type Signup = GetAdminSignupsResponses["200"]["data"]["items"][number];
+export type SignupListQuery = NonNullable<GetAdminSignupsData["query"]>;

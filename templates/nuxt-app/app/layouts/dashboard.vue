@@ -4,6 +4,7 @@ import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
 const user = await useUserInfoStore().use();
 const isAdmin = computed(() => user.value?.role === "admin");
+const { data: authMethods } = await useAuthMethods();
 
 // Sidebar groups — delete the ones (and their pages) your app doesn't need.
 const mainItems: NavigationMenuItem[] = [
@@ -39,7 +40,7 @@ const settingsItems: NavigationMenuItem[] = [
 	},
 ];
 
-const adminItems: NavigationMenuItem[] = [
+const adminItems = computed<NavigationMenuItem[]>(() => [
 	{
 		label: "Admin",
 		icon: "i-lucide-shield",
@@ -55,12 +56,16 @@ const adminItems: NavigationMenuItem[] = [
 		icon: "i-lucide-mail-plus",
 		to: "/dashboard/admin/invitations",
 	},
+	// Only while the backend takes sign-ups; the page itself stays reachable.
+	...(authMethods.value && authMethods.value.registration !== "closed"
+		? [{ label: "Sign-ups", icon: "i-lucide-user-plus", to: "/dashboard/admin/signups" }]
+		: []),
 	{
 		label: "Audit Log",
 		icon: "i-lucide-scroll-text",
 		to: "/dashboard/admin/audit-log",
 	},
-];
+]);
 
 const footerItems: NavigationMenuItem[] = [
 	{

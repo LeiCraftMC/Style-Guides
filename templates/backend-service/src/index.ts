@@ -1,5 +1,6 @@
 import { API } from "./api";
 import { EmailService } from "./api/utils/email";
+import { Registration } from "./api/utils/registration";
 import { DB } from "./db";
 import { TaskScheduler } from "./tasks";
 import { Utils } from "./utils";
@@ -32,6 +33,7 @@ export class Main {
 		await Utils.ensureDirectoryExists(config.LOG_DIR ?? "./data/logs");
 
 		await EmailService.init();
+		Registration.logStatus();
 
 		await CronJobHandler.init();
 		await CronJobHandler.startAll();

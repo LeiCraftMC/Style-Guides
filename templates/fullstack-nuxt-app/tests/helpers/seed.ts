@@ -15,6 +15,7 @@ export async function seedUser(
 	const user = DB.instance()
 		.insert(DB.Tables.users)
 		.values({
+			...overrides,
 			username: overrides.username ?? `user_${randomUUID().slice(0, 8)}`,
 			display_name: overrides.display_name ?? "Test User",
 			email: overrides.email ?? `${randomUUID()}@example.com`,

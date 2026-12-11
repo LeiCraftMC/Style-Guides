@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminSignupsData, GetAdminSignupsError, GetAdminSignupsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthMethodsData, GetAuthMethodsResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountEmailVerifyData, PostAccountEmailVerifyError, PostAccountEmailVerifyResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveError, PostAdminSignupsBySignupIdApproveResponse, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectError, PostAdminSignupsBySignupIdRejectResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthEmailConfirmData, PostAuthEmailConfirmError, PostAuthEmailConfirmResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PostAuthSignupConfirmData, PostAuthSignupConfirmError, PostAuthSignupConfirmResponse, PostAuthSignupData, PostAuthSignupError, PostAuthSignupResendData, PostAuthSignupResendError, PostAuthSignupResendResponse, PostAuthSignupResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -32,6 +32,13 @@ export const postAuthLogin = <TComposable extends Composable = '$fetch', Default
         ...options.headers
     }
 });
+
+/**
+ * Sign-in and registration methods
+ *
+ * What the login and sign-up pages offer: local sign-in, the registration mode in effect, whether email works, passkeys and external providers.
+ */
+export const getAuthMethods = <TComposable extends Composable = '$fetch', DefaultT extends GetAuthMethodsResponse = GetAuthMethodsResponse>(options: Options<TComposable, GetAuthMethodsData, GetAuthMethodsResponse, DefaultT>): RequestResult<TComposable, GetAuthMethodsResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAuthMethodsResponse | DefaultT, unknown, DefaultT>({ url: '/auth/methods', ...options });
 
 /**
  * Get Current Session
@@ -112,6 +119,62 @@ export const postAuthInvitationsAccept = <TComposable extends Composable = '$fet
 });
 
 /**
+ * Sign up
+ *
+ * Ask for an account, when registration is open or needs approval. The answer is the same whether or not the address has an account: a new address gets a confirmation link, a known one a hint to sign in. Usernames are checked openly.
+ */
+export const postAuthSignup = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupResponse = PostAuthSignupResponse>(options: Options<TComposable, PostAuthSignupData, PostAuthSignupResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupResponse | DefaultT, PostAuthSignupError, DefaultT>({
+    url: '/auth/signup',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Confirm a sign-up
+ *
+ * Confirm the address of a sign-up with the token from its link. With registration open this creates the account and signs in; with approval, an administrator decides next.
+ */
+export const postAuthSignupConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupConfirmResponse = PostAuthSignupConfirmResponse>(options: Options<TComposable, PostAuthSignupConfirmData, PostAuthSignupConfirmResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupConfirmResponse | DefaultT, PostAuthSignupConfirmError, DefaultT>({
+    url: '/auth/signup/confirm',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a confirmation link again
+ *
+ * Send a new confirmation link for a sign-up that waits for its address. Answers the same whether or not there is one.
+ */
+export const postAuthSignupResend = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupResendResponse = PostAuthSignupResendResponse>(options: Options<TComposable, PostAuthSignupResendData, PostAuthSignupResendResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupResendResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupResendResponse | DefaultT, PostAuthSignupResendError, DefaultT>({
+    url: '/auth/signup/resend',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Confirm an email address
+ *
+ * Confirm an account's address with the token from the link: a new address the user asked for (it becomes the account's address) or the current one (it becomes verified). A new address drops the account's open password links.
+ */
+export const postAuthEmailConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthEmailConfirmResponse = PostAuthEmailConfirmResponse>(options: Options<TComposable, PostAuthEmailConfirmData, PostAuthEmailConfirmResponse, DefaultT>): RequestResult<TComposable, PostAuthEmailConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthEmailConfirmResponse | DefaultT, PostAuthEmailConfirmError, DefaultT>({
+    url: '/auth/email/confirm',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Delete account
  *
  * Permanently delete the authenticated user's account.
@@ -136,7 +199,7 @@ export const getAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Update account information
  *
- * Update information about the authenticated user's account.
+ * Update information about the authenticated user's account. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified.
  */
 export const putAccount = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountResponse = PutAccountResponse>(options: Options<TComposable, PutAccountData, PutAccountResponse, DefaultT>): RequestResult<TComposable, PutAccountResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountResponse | DefaultT, PutAccountError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -151,7 +214,7 @@ export const putAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Change account password
  *
- * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password.
+ * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address.
  */
 export const putAccountPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountPasswordResponse = PutAccountPasswordResponse>(options: Options<TComposable, PutAccountPasswordData, PutAccountPasswordResponse, DefaultT>): RequestResult<TComposable, PutAccountPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountPasswordResponse | DefaultT, PutAccountPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -241,6 +304,28 @@ export const getAccountSessions = <TComposable extends Composable = '$fetch', De
 export const deleteAccountSessionsBySessionId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountSessionsBySessionIdResponse = DeleteAccountSessionsBySessionIdResponse>(options: Options<TComposable, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdResponse, DefaultT>): RequestResult<TComposable, DeleteAccountSessionsBySessionIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountSessionsBySessionIdResponse | DefaultT, DeleteAccountSessionsBySessionIdError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/account/sessions/{sessionId}',
+    ...options
+});
+
+/**
+ * Verify the email address
+ *
+ * Send a link to the account's current address that marks it verified, e.g. for an account an admin created.
+ */
+export const postAccountEmailVerify = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountEmailVerifyResponse = PostAccountEmailVerifyResponse>(options: Options<TComposable, PostAccountEmailVerifyData, PostAccountEmailVerifyResponse, DefaultT>): RequestResult<TComposable, PostAccountEmailVerifyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountEmailVerifyResponse | DefaultT, PostAccountEmailVerifyError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/email/verify',
+    ...options
+});
+
+/**
+ * Cancel the change of email address
+ *
+ * Drop the new address that waits for its confirmation link: the link stops working, and the account keeps its address. Answers the same when none is pending.
+ */
+export const deleteAccountEmailPending = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountEmailPendingResponse = DeleteAccountEmailPendingResponse>(options: Options<TComposable, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DefaultT>): RequestResult<TComposable, DeleteAccountEmailPendingResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountEmailPendingResponse | DefaultT, unknown, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/email/pending',
     ...options
 });
 
@@ -386,7 +471,7 @@ export const postAdminUsersByUserIdEnable = <TComposable extends Composable = '$
 /**
  * Sign user out everywhere
  *
- * End all sessions of a user, and with `include_api_keys` delete their API keys.
+ * End all sessions of a user, and with `include_api_keys` delete their API keys. A pending change of the user's email address is cancelled too.
  */
 export const postAdminUsersByUserIdSignOut = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdSignOutResponse = PostAdminUsersByUserIdSignOutResponse>(options: Options<TComposable, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, PostAdminUsersByUserIdSignOutError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -480,5 +565,38 @@ export const postAdminInvitationsByInvitationIdResend = <TComposable extends Com
 export const deleteAdminInvitationsByInvitationId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAdminInvitationsByInvitationIdResponse = DeleteAdminInvitationsByInvitationIdResponse>(options: Options<TComposable, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdResponse, DefaultT>): RequestResult<TComposable, DeleteAdminInvitationsByInvitationIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAdminInvitationsByInvitationIdResponse | DefaultT, DeleteAdminInvitationsByInvitationIdError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/admin/invitations/{invitationId}',
+    ...options
+});
+
+/**
+ * List sign-ups
+ *
+ * Sign-ups that aren't accounts yet: waiting for their address to be confirmed, or confirmed and waiting for approval (registration mode "approval").
+ */
+export const getAdminSignups = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminSignupsResponse = GetAdminSignupsResponse>(options: Options<TComposable, GetAdminSignupsData, GetAdminSignupsResponse, DefaultT>): RequestResult<TComposable, GetAdminSignupsResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminSignupsResponse | DefaultT, GetAdminSignupsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/signups',
+    ...options
+});
+
+/**
+ * Approve a sign-up
+ *
+ * Create the account of a confirmed sign-up (its address counts as verified) and tell the person by email.
+ */
+export const postAdminSignupsBySignupIdApprove = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminSignupsBySignupIdApproveResponse = PostAdminSignupsBySignupIdApproveResponse>(options: Options<TComposable, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveResponse, DefaultT>): RequestResult<TComposable, PostAdminSignupsBySignupIdApproveResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminSignupsBySignupIdApproveResponse | DefaultT, PostAdminSignupsBySignupIdApproveError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/signups/{signupId}/approve',
+    ...options
+});
+
+/**
+ * Reject a sign-up
+ *
+ * Delete a sign-up. A confirmed one waiting for approval is told by email; an unconfirmed one isn't (its address was never proven).
+ */
+export const postAdminSignupsBySignupIdReject = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminSignupsBySignupIdRejectResponse = PostAdminSignupsBySignupIdRejectResponse>(options: Options<TComposable, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectResponse, DefaultT>): RequestResult<TComposable, PostAdminSignupsBySignupIdRejectResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminSignupsBySignupIdRejectResponse | DefaultT, PostAdminSignupsBySignupIdRejectError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/signups/{signupId}/reject',
     ...options
 });

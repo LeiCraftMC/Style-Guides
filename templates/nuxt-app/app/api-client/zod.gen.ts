@@ -25,6 +25,29 @@ export const zPostAuthLoginResponse = z.object({
 });
 
 /**
+ * Methods retrieved successfully
+ */
+export const zGetAuthMethodsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Methods retrieved successfully'),
+    data: z.object({
+        local_login: z.boolean(),
+        registration: z.enum([
+            'closed',
+            'approval',
+            'open'
+        ]),
+        email: z.boolean(),
+        passkeys: z.boolean(),
+        providers: z.array(z.object({
+            id: z.string(),
+            name: z.string()
+        }))
+    })
+});
+
+/**
  * Session info retrieved successfully
  */
 export const zGetAuthSessionResponse = z.object({
@@ -121,6 +144,75 @@ export const zPostAuthInvitationsAcceptResponse = z.object({
     })
 });
 
+export const zPostAuthSignupBody = z.object({
+    username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
+    display_name: z.string().min(1).max(64),
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
+    password: z.string().min(15).max(128)
+});
+
+/**
+ * Check your inbox to confirm your email address
+ */
+export const zPostAuthSignupResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Check your inbox to confirm your email address'),
+    data: z.null()
+});
+
+export const zPostAuthSignupConfirmBody = z.object({
+    token: z.string().min(1).max(256)
+});
+
+/**
+ * Sign-up confirmed
+ */
+export const zPostAuthSignupConfirmResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-up confirmed'),
+    data: z.object({
+        awaiting_approval: z.boolean(),
+        session: z.object({
+            user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            user_role: z.enum(['admin', 'user']),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            password_change_required: z.boolean(),
+            token: z.string()
+        }).nullable()
+    })
+});
+
+export const zPostAuthSignupResendBody = z.object({
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
+});
+
+/**
+ * If a sign-up is waiting for this address, a new link is on its way
+ */
+export const zPostAuthSignupResendResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('If a sign-up is waiting for this address, a new link is on its way'),
+    data: z.null()
+});
+
+export const zPostAuthEmailConfirmBody = z.object({
+    token: z.string().min(1).max(256)
+});
+
+/**
+ * Email address confirmed
+ */
+export const zPostAuthEmailConfirmResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Email address confirmed'),
+    data: z.null()
+});
+
 /**
  * Account deleted successfully
  */
@@ -147,6 +239,7 @@ export const zGetAccountResponse = z.object({
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        pending_email: z.string().nullable().default(null),
         password_change_required: z.boolean().default(false),
         onboarding_completed: z.boolean().optional()
     })
@@ -298,6 +391,26 @@ export const zDeleteAccountSessionsBySessionIdResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Session signed out'),
+    data: z.null()
+});
+
+/**
+ * Verification link sent
+ */
+export const zPostAccountEmailVerifyResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Verification link sent'),
+    data: z.null()
+});
+
+/**
+ * Email change cancelled
+ */
+export const zDeleteAccountEmailPendingResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Email change cancelled'),
     data: z.null()
 });
 
@@ -629,7 +742,8 @@ export const zGetAdminAuditLogQuery = z.object({
         'user',
         'session',
         'api_key',
-        'invitation'
+        'invitation',
+        'signup'
     ]).optional(),
     target_id: z.string().min(1).max(128).optional(),
     from: z.int().gte(0).lte(9007199254740991).optional(),
@@ -774,5 +888,61 @@ export const zDeleteAdminInvitationsByInvitationIdResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Invitation revoked'),
+    data: z.null()
+});
+
+export const zGetAdminSignupsQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(25),
+    offset: z.int().gte(0).lte(9007199254740991).optional().default(0),
+    status: z.enum(['unconfirmed', 'awaiting_approval']).optional()
+});
+
+/**
+ * Sign-ups retrieved successfully
+ */
+export const zGetAdminSignupsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-ups retrieved successfully'),
+    data: z.object({
+        items: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            username: z.string(),
+            display_name: z.string(),
+            email: z.string(),
+            status: z.enum(['unconfirmed', 'awaiting_approval']),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            confirmed_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        })),
+        total: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAdminSignupsBySignupIdApprovePath = z.object({
+    signupId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Sign-up approved
+ */
+export const zPostAdminSignupsBySignupIdApproveResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-up approved'),
+    data: z.null()
+});
+
+export const zPostAdminSignupsBySignupIdRejectPath = z.object({
+    signupId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Sign-up rejected
+ */
+export const zPostAdminSignupsBySignupIdRejectResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-up rejected'),
     data: z.null()
 });

@@ -49,10 +49,10 @@ onMounted(async () => {
 	info.value = res.data;
 });
 
-// The API's rules, from the generated client; it also refuses common passwords.
+// The API's password rule from the generated client; it also refuses common passwords.
 const schema = z.object({
-	username: zPostAuthInvitationsAcceptBody.shape.username,
-	display_name: zPostAuthInvitationsAcceptBody.shape.display_name,
+	username: usernameRule,
+	display_name: displayNameRule,
 	password: zPostAuthInvitationsAcceptBody.shape.password,
 	confirm_password: z.string("Confirm your password").min(1, "Confirm your password"),
 });
@@ -119,14 +119,18 @@ async function signOut() {
 
 		<div v-if="checking" class="text-center text-slate-400">Checking your invitation…</div>
 
-		<UAlert
-			v-else-if="problem"
-			color="error"
-			variant="soft"
-			icon="i-lucide-alert-circle"
-			title="This invitation can't be used"
-			:description="`${problem} Ask the person who invited you to send it again.`"
-		/>
+		<template v-else-if="problem">
+			<UAlert
+				color="error"
+				variant="soft"
+				icon="i-lucide-alert-circle"
+				title="This invitation can't be used"
+				:description="problem"
+			/>
+			<p class="text-center text-sm text-slate-400">
+				Ask the person who invited you to send it again.
+			</p>
+		</template>
 
 		<template v-else-if="info">
 			<p class="text-center text-slate-300">

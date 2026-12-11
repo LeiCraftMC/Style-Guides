@@ -1,0 +1,81 @@
+import { and, eq } from "drizzle-orm";
+import { DB } from "../../db";
+import type { DrizzleDB } from "../../db/utils";
+import { ConfigHandler } from "../../utils/config";
+import { LCrypt } from "../../utils/crypto/lcrypt";
+import { Logger } from "../../utils/logger";
+import { EmailService } from "./email";
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Self-service registration and email confirmation (docs/10 › Registration, › Email addresses).
+ * Links carry 32 random bytes; the rows keep their SHA3-256, like reset links.
+ */
+export class Registration {
+	/** How long a sign-up's confirmation link works. */
+	static readonly CONFIRMATION_TTL_MS = 24 * HOUR_MS;
+	/** How long a confirmed sign-up waits for an admin (mode "approval"). */
+	static readonly APPROVAL_TTL_MS = 30 * 24 * HOUR_MS;
+	/** How long a link that confirms an account's new or current address works. */
+	static readonly EMAIL_LINK_TTL_MS = 24 * HOUR_MS;
+
+	/**
+	 * The registration mode in effect. "approval" and "open" confirm addresses by email, so without
+	 * email the mode is "closed", whatever `AUTH_REGISTRATION` says.
+	 */
+	static mode(): Registration.Mode {
+		const configured = ConfigHandler.getConfig()?.AUTH_REGISTRATION ?? "closed";
+		return EmailService.isEnabled() ? configured : "closed";
+	}
+
+	/** Log once at startup when `AUTH_REGISTRATION` can't take effect. */
+	static logStatus() {
+		const configured = ConfigHandler.getConfig()?.AUTH_REGISTRATION ?? "closed";
+		if (configured !== "closed" && !EmailService.isEnabled()) {
+			Logger.warn(
+				`AUTH_REGISTRATION=${configured} needs email (SMTP_HOST); registration stays closed until it is configured.`,
+			);
+		}
+	}
+
+	/** Whether `email` may sign up: its domain is in AUTH_REGISTRATION_EMAIL_DOMAINS, or that is unset. */
+	static isAllowedEmail(email: string): boolean {
+		const domains = ConfigHandler.getConfig()?.AUTH_REGISTRATION_EMAIL_DOMAINS ?? [];
+		if (domains.length === 0) return true;
+		const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+		return domains.some((allowed) => allowed.toLowerCase() === domain);
+	}
+
+	/**
+	 * Drop the user's pending change of address, so its link stops working. Also done on a password
+	 * change or reset, and when an admin disables the user, signs them out or sets a temporary
+	 * password: whoever asked for the change may be why. Returns whether one was pending.
+	 */
+	static cancelEmailChange(userID: number, tx: DrizzleDB = DB.instance()): boolean {
+		return (
+			tx
+				.delete(DB.Tables.emailVerifications)
+				.where(
+					and(
+						eq(DB.Tables.emailVerifications.user_id, userID),
+						eq(DB.Tables.emailVerifications.purpose, "change"),
+					),
+				)
+				.returning({ email: DB.Tables.emailVerifications.email })
+				.all().length > 0
+		);
+	}
+
+	static createToken() {
+		return LCrypt.randomBytes(32).toString("hex");
+	}
+
+	static hashToken(token: string) {
+		return LCrypt.sha256(token).toHex();
+	}
+}
+
+export namespace Registration {
+	export type Mode = "closed" | "approval" | "open";
+}

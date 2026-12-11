@@ -7,7 +7,9 @@ import { APIResponse } from "../../../../utils/api-res";
 import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
+import { EmailService } from "../../../../utils/email";
 import { RateLimiter } from "../../../../utils/rateLimiter";
+import { Registration } from "../../../../utils/registration";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../docs";
 import { AuthModel } from "./model";
@@ -242,6 +244,31 @@ router.post(
 );
 
 router.get(
+	"/methods",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Sign-in and registration methods",
+		description:
+			"What the login and sign-up pages offer: local sign-in, the registration mode in effect, whether email works, passkeys and external providers.",
+		tags: [DOCS_TAGS.AUTHENTICATION],
+
+		responses: APIResponseSpec.describeBasic(
+			APIResponseSpec.success("Methods retrieved successfully", AuthModel.Methods.Response),
+		),
+	}),
+
+	async (c) => {
+		return APIResponse.success(c, "Methods retrieved successfully", {
+			local_login: true,
+			registration: Registration.mode(),
+			email: EmailService.isEnabled(),
+			passkeys: false,
+			providers: [],
+		} satisfies AuthModel.Methods.Response);
+	},
+);
+
+router.get(
 	"/session",
 
 	APIRouteSpec.authenticated({
@@ -306,3 +333,5 @@ router.post(
 
 router.route("/", (await import("./reset-password")).router);
 router.route("/", (await import("./invitations")).router);
+router.route("/", (await import("./signup")).router);
+router.route("/", (await import("./email")).router);

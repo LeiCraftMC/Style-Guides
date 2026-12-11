@@ -82,12 +82,22 @@ export class Housekeeping {
 				)
 				.run();
 
-			return { sessions, passwordResets, auditEntries, auditAddresses, invitations };
+			const signups = tx
+				.delete(DB.Tables.signups)
+				.where(lte(DB.Tables.signups.expires_at, now))
+				.returning({ id: DB.Tables.signups.id })
+				.all().length;
+			tx
+				.delete(DB.Tables.emailVerifications)
+				.where(lte(DB.Tables.emailVerifications.expires_at, now))
+				.run();
+
+			return { sessions, passwordResets, auditEntries, auditAddresses, invitations, signups };
 		});
 
 		if (Object.values(removed).some((count) => count > 0)) {
 			Logger.info(
-				`Housekeeping removed ${removed.sessions} expired sessions, ${removed.passwordResets} expired password-reset links, ${removed.invitations} expired invitations and ${removed.auditEntries} audit log entries, and cleared the addresses of ${removed.auditAddresses} more.`,
+				`Housekeeping removed ${removed.sessions} expired sessions, ${removed.passwordResets} expired password-reset links, ${removed.invitations} expired invitations, ${removed.signups} expired sign-ups and ${removed.auditEntries} audit log entries, and cleared the addresses of ${removed.auditAddresses} more.`,
 			);
 		}
 

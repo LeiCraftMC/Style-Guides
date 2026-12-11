@@ -40,14 +40,16 @@ The template ships a complete app shell. Delete whatever your project doesn't ne
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
 | `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
-| `/auth/signup` | `auth` | Signup form, **UI only**: the backend has no register route yet |
+| `/auth/signup` | `auth` | Sign-up, while registration isn't `closed` (`AUTH_REGISTRATION`); says so otherwise |
+| `/confirm/signup`, `/confirm/email` | `auth` | Confirm a sign-up or an email address (`?token=…`) |
+| `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
-| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile, password/account deletion, API keys |
-| `/dashboard/admin/users` | `dashboard` | Admin-only user management |
+| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile and email, password, sessions and account deletion, API keys |
+| `/dashboard/admin/users`, `/dashboard/admin/invitations`, `/dashboard/admin/signups`, `/dashboard/admin/audit-log` | `dashboard` | Admin-only: users, invitations, sign-ups, audit log |
 
 Who may open what is set by the constants at the top of `app/middleware/auth.global.ts`:
-`HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `ONBOARDING_ROUTE` and
-`REQUIRE_ONBOARDING`.
+`HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `ONBOARDING_ROUTE`,
+`PASSWORD_CHANGE_ROUTE` and `REQUIRE_ONBOARDING`.
 
 Trimming it down:
 
@@ -60,9 +62,13 @@ Trimming it down:
 - **No onboarding:** set `REQUIRE_ONBOARDING = false`, or delete `pages/welcome.vue`,
   `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
   the guard.
-- **No signup:** delete `pages/auth/signup.vue` and its link in `pages/auth/login.vue`.
-- **No admin area:** delete `pages/dashboard/admin/`, the Admin group in `layouts/dashboard.vue` and
-  the "Manage Users" entry in `components/dashboard/UserMenu.vue`.
+- **No sign-up:** registration is `closed` by default, which hides the link and the admin page's
+  menu entry. To drop the code too, delete `pages/auth/signup.vue`, `pages/confirm/signup.vue`,
+  `pages/dashboard/admin/signups.vue` and their entries in `pages/auth/login.vue` and
+  `layouts/dashboard.vue`.
+- **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/`,
+  `components/dashboard/AuditLogTable.vue`, the Admin group in `layouts/dashboard.vue` and the
+  "Manage Users" entry in `components/dashboard/UserMenu.vue`.
 
 Placeholders to replace: `ProjectName` (texts, SEO titles, logo), `<PREFIX>` (session cookie name
 in `composables/useAppCookies.ts`), and the links in `components/layout/Footer.vue`.

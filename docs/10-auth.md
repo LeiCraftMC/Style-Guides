@@ -435,12 +435,14 @@ the [password policy](#password-policy).
   Without a client address the limit is skipped.
 - The new password is hashed first. Then, in one transaction, the token and the account (not
   disabled) are checked again, the new `password_hash` is set and a temporary password cleared, **all sessions and API keys** of the user are invalidated
-  (`AuthHandler.invalidateAllAuthContextsForUser`), and all of the user's links are deleted,
-  whatever their purpose.
+  (`AuthHandler.invalidateAllAuthContextsForUser`), all of the user's links are deleted, whatever
+  their purpose, and a pending change of email address is cancelled
+  ([Email addresses](#email-addresses)).
 
 Setting a password any other way — `PUT /v1/account/password` or an admin's
 `PUT /v1/admin/users/:userId/password` — also deletes the user's open links, so a link mailed earlier
-can't undo the change. The nightly housekeeping job deletes expired links.
+can't undo the change, and cancels a pending change of email address. The nightly housekeeping job
+deletes expired links.
 
 The initial-admin seed writes a `setup` link to the same table with the same hash (see
 [08 — Database](08-database.md#initial-admin-user)). Never store reset tokens in plaintext.
@@ -469,8 +471,9 @@ Logins don't check the policy, so existing passwords keep working.
 - Every handler that sets a password also checks `UserDataPolicies.isCommonPassword(password)`
   and answers 400 with `UserDataPolicies.COMMON_PASSWORD_MESSAGE`. The check sits in the handler,
   not the schema, because zValidator's own 400 carries no message the frontend can show
-  ([05](05-api-contract.md)). In the template that is reset, change password, admin create-user
-  and admin set-password; add it to every new route that sets a password.
+  ([05](05-api-contract.md)). In the template that is reset, change password, sign-up, accepting
+  an invitation, admin create-user and admin set-password; add it to every new route that sets a
+  password.
 - The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 15–128
   characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
 
@@ -489,7 +492,7 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
 | `PUT /v1/admin/users/:userId` | `username`, `display_name`, `email`, `role` (not your own role). |
 | `POST /v1/admin/users/:userId/disable` | `{ reason? }`: see below. |
 | `POST /v1/admin/users/:userId/enable` | Undoes it; the API keys work again. |
-| `POST /v1/admin/users/:userId/sign-out` | `{ include_api_keys? }`: ends all sessions, and deletes the API keys too if asked. |
+| `POST /v1/admin/users/:userId/sign-out` | `{ include_api_keys? }`: ends all sessions and cancels a pending change of email address; deletes the API keys too if asked. |
 | `POST /v1/admin/users/:userId/password-link` | A link to choose a new password (72 hours), replacing the user's open links. |
 | `PUT /v1/admin/users/:userId/password` | `{ password }`: a temporary password. |
 | `DELETE /v1/admin/users/:userId` | Deletes the user and their data. |
@@ -499,7 +502,7 @@ own settings for that. Every change is recorded in the [audit log](#audit-log).
 
 **Disabled accounts** can't sign in: login says so with a 403, but only after the right password.
 Disabling ends the account's sessions in the same transaction, deletes its open password links,
-and marks its API keys `user_disabled`: they are kept but refused until the account is enabled
+cancels a pending change of email address, and marks its API keys `user_disabled`: they are kept but refused until the account is enabled
 again, so a temporary suspension doesn't break the user's integrations for good. A disabled
 account gets no reset link. `disabled_reason` and `disabled_by` are for admins; the user never
 sees the reason.
@@ -509,7 +512,8 @@ a user without a password) emails it, or returns it once (`{ email_sent, link, e
 when it can't be emailed, for the admin to pass on. The link is a reset link with purpose
 `setup`, so the user's own reset requests don't replace it, and the current password keeps
 working until it is used. A **temporary password** (`PUT …/password`, or `password` on create)
-ends the user's sessions and deletes their API keys and open links. It stops working after 72
+ends the user's sessions, deletes their API keys and open links, and cancels a pending change of
+email address. It stops working after 72
 hours (`temporary_password_expires_at`). A session signed in with it carries
 `password_change_required`: until the password is changed, only `GET /v1/account`,
 `PUT /v1/account/password`, `GET /v1/auth/session` and `POST /v1/auth/logout` answer; every other
@@ -547,6 +551,76 @@ signs in.
   ones 30 days after acceptance.
 - Every step is recorded in the audit log (`invitation.create`, `.resend`, `.revoke`, `.accept`).
 
+## Registration
+
+`AUTH_REGISTRATION` says who creates accounts
+([17 #44](17-decisions.md#44-registration-is-closed-by-default)):
+
+| Mode | Accounts come from |
+| --- | --- |
+| `closed` (default) | Admins: [invitations](#invitations), or creating the user. |
+| `approval` | Sign-ups: once the address is confirmed, an admin approves or rejects. |
+| `open` | Sign-ups: confirming the address creates the account and signs in. |
+
+Both sign-up modes confirm the address by email, so without email (no `SMTP_HOST`) the mode in
+effect is `closed`, whatever is configured, and the server warns at startup.
+`AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to those domains. Invitations work in every
+mode.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/auth/methods` | What the login and sign-up pages offer: `local_login`, `registration` (the mode in effect), `email`, `passkeys`, `providers`. |
+| `POST /v1/auth/signup` | `{ username, display_name, email, password }` → 200 `"Check your inbox to confirm your email address"`. |
+| `POST /v1/auth/signup/confirm` | `{ token }` → `{ awaiting_approval, session }`: with `open`, the new account's login response; with `approval`, `awaiting_approval: true`. |
+| `POST /v1/auth/signup/resend` | `{ email }`: a new link for a sign-up that waits for its address; the old link stops working. Same answer either way. |
+| `GET /v1/admin/signups` | `{ items, total }`; `status` (`unconfirmed`, `awaiting_approval`), `limit`, `offset`. |
+| `POST /v1/admin/signups/:signupId/approve` | Creates the account of a confirmed sign-up (its address counts as verified) and tells the person by email. |
+| `POST /v1/admin/signups/:signupId/reject` | Deletes the sign-up; a confirmed one is told by email. |
+
+- **A sign-up isn't an account.** It waits in the `signups` table, with the password's hash, until
+  it is confirmed and, with `approval`, approved. An unconfirmed address never becomes a user that
+  blocks the username, gets reset links or needs cleaning up. One sign-up per address; a new one
+  replaces the last. Unconfirmed sign-ups expire after 24 hours, confirmed ones waiting for
+  approval after 30 days, and housekeeping deletes them.
+- **The answer doesn't say whether the address has an account.** A new address gets the
+  confirmation link; one with an account gets a mail that names its username and points to the
+  login. The password is hashed either way, so both take as long, and the mail is sent without
+  waiting for it. A taken username gets 409 at once: usernames aren't secret.
+- **Limits:** 10 sign-ups and resends per client (IPv6 by /64) per hour; one mail per address per
+  15 minutes, whatever is asked for it; 10 unknown or expired confirmation links per client per
+  15 minutes. The password follows the [password policy](#password-policy).
+- **Signed in:** signing up answers 403, and the page `/confirm/signup?token=…` asks a signed-in
+  visitor to sign out first, like the invitation page.
+- **Links take a click.** The pages behind email links (`/confirm/signup`, `/confirm/email`) send
+  the token in a POST when the visitor presses the button, not on load, so a mail scanner that
+  opens links doesn't use them up. Tokens are 32 random bytes; the rows keep their SHA3-256.
+- **The frontend asks `GET /v1/auth/methods`:** the login page links to the sign-up page only while
+  registration isn't `closed`, and without email it says to ask an administrator instead of
+  linking to the reset page. The admin menu shows Sign-ups only while registration isn't `closed`;
+  the page stays reachable for sign-ups left from before.
+
+## Email addresses
+
+An address is **verified** (`email_verified_at`) once its owner showed they receive its mail: by
+confirming a sign-up, accepting an invitation or opening a verification link
+([17 #45](17-decisions.md#45-a-new-email-address-waits-for-its-link)).
+
+- **A change waits for its link.** With email on, `PUT /v1/account` (which needs the current
+  password) keeps the old address and sends a link to the new one, valid for 24 hours;
+  `GET /v1/account` shows it as `pending_email`, and the old address gets a notice. Confirming it
+  (`POST /v1/auth/email/confirm`, `{ token }`, public) sets the address, verified, and deletes the
+  account's open password links, which went to the old address. A new request replaces the pending
+  one. Without email the change applies at once, unverified.
+- **Cancelling it:** `DELETE /v1/account/email/pending`. A password change or reset, and an admin's
+  disable, sign-out or temporary password, cancel it too: whoever asked for it may have used a
+  stolen password, and must not get the account once the owner has reacted.
+- **Verifying the current address:** `POST /v1/account/email/verify` sends it a link (one per
+  15 minutes), e.g. for an account an admin created.
+- **An admin's change** (`PUT /v1/admin/users/:userId`) applies at once, unverified, and deletes
+  the user's open password links.
+- Confirming answers 409 when another account took the address meanwhile, and 429 after 10 unknown
+  or expired links from one client within 15 minutes.
+
 ## Audit log
 
 [`auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) keeps a security trail in the
@@ -558,10 +632,15 @@ record security-relevant actions only.
 | --- | --- |
 | `auth.login` | success; failure (wrong password, unknown username); denied (rate limited) |
 | `auth.logout` | |
+| `session.revoke` | a user signing out one of their sessions, or all others |
 | `password.change`, `password.reset_request`, `password.reset` | also a wrong current password and an invalid reset link |
 | `api_key.create`, `api_key.delete` | |
 | `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
-| `user.create`, `user.update`, `user.password_set`, `user.delete` | an admin's actions; a changed role, username or email from → to |
+| `account.signup` | an account created by confirming a sign-up |
+| `account.email_change_request`, `account.email_change`, `account.email_change_cancel`, `account.email_verify` | a new address asked for, confirmed or cancelled (from → to), and the current one verified |
+| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.delete` | an admin's actions; a changed role, username or email from → to |
+| `invitation.create`, `invitation.resend`, `invitation.revoke`, `invitation.accept` | |
+| `signup.approve`, `signup.reject` | an admin's decision on a sign-up |
 
 An entry has an actor (`user` for a session, `api_key`, `system` for the server itself,
 `anonymous`) with the actor's user id and username at the time and the session's or API key's

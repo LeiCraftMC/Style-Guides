@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * Signup — UI only. The template backend has no registration route; add a
- * `POST /auth/register` (or similar) to the backend, regenerate the API client, and call it in
- * `onSubmit`. Delete this page (and the link on the login page) if your app is invite-only.
+ * Sign-up, while the backend takes them (`registration` from `GET /auth/methods` is "open" or
+ * "approval"). The account exists only once the address is confirmed with the emailed link
+ * (`/confirm/signup`), and with "approval" once an admin approves it. See docs/10-auth.md.
  */
 import type { AuthFormField, FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
-import { zPostAuthResetPasswordBody } from "~/api-client/zod.gen";
+import { zPostAuthSignupBody } from "~/api-client/zod.gen";
 
 definePageMeta({
 	layout: "auth",
@@ -19,12 +19,23 @@ useSeoMeta({
 
 const toast = useToast();
 
+const { data: authMethods } = await useAuthMethods();
+// Unknown while loading: the form shows, and the API answers if registration is closed.
+const registration = computed(() => authMethods.value?.registration ?? null);
+
 const fields: AuthFormField[] = [
 	{
 		name: "username",
 		type: "text",
 		label: "Username",
 		placeholder: "Enter your username",
+		required: true,
+	},
+	{
+		name: "display_name",
+		type: "text",
+		label: "Display Name",
+		placeholder: "How other users see you",
 		required: true,
 	},
 	{
@@ -52,16 +63,12 @@ const fields: AuthFormField[] = [
 ];
 
 const schema = z.object({
-	username: z
-		.string("Username is required")
-		.trim()
-		.min(5, "Must be at least 5 characters")
-		.max(40, "Must be at most 40 characters")
-		.regex(/^[a-z0-9._-]+$/, "Only lowercase letters, numbers, dots, dashes and underscores"),
+	username: usernameRule,
+	display_name: displayNameRule,
 	email: z.email("Invalid email address").trim(),
-	// The API's password rules, from the generated client. Use your registration route's schema once
-	// you add one; the API also refuses common passwords, which only it can check.
-	password: zPostAuthResetPasswordBody.shape.new_password,
+	// The API's password rule, from the generated client; the API also refuses common passwords,
+	// which only it can check.
+	password: zPostAuthSignupBody.shape.password,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
 });
 
@@ -75,25 +82,125 @@ function validate(state: Partial<Schema>): FormError[] {
 	return errors;
 }
 
-async function onSubmit(_payload: FormSubmitEvent<Schema>) {
-	toast.add({
-		title: "Coming Soon",
-		description: "Signup is not available yet. Contact an admin to create your account.",
-		icon: "i-lucide-info",
-		color: "warning",
-	});
+const loading = ref(false);
+// The address the confirmation link went to; shows the "check your inbox" step.
+const sentTo = ref<string | null>(null);
+
+async function onSubmit(payload: FormSubmitEvent<Schema>) {
+	if (loading.value) return;
+	loading.value = true;
+
+	const result = await useAPI(
+		(api) =>
+			api.postAuthSignup({
+				body: {
+					username: payload.data.username,
+					display_name: payload.data.display_name,
+					email: payload.data.email,
+					password: payload.data.password,
+				},
+			}),
+		true,
+	);
+
+	loading.value = false;
+
+	if (!result.success) {
+		toast.add({
+			title: "Sign-up Failed",
+			description: result.message || "An error occurred. Please try again later.",
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+		return;
+	}
+
+	sentTo.value = payload.data.email;
+}
+
+const resending = ref(false);
+
+async function resend() {
+	if (!sentTo.value || resending.value) return;
+	resending.value = true;
+
+	const result = await useAPI(
+		(api) => api.postAuthSignupResend({ body: { email: sentTo.value ?? "" } }),
+		true,
+	);
+
+	resending.value = false;
+
+	toast.add(
+		result.success
+			? {
+					title: "Link requested",
+					description: result.message,
+					icon: "i-lucide-mail",
+					color: "success",
+				}
+			: {
+					title: "Request Failed",
+					description: result.message,
+					icon: "i-lucide-alert-circle",
+					color: "error",
+				},
+	);
 }
 </script>
 
 <template>
+	<div v-if="registration === 'closed'" class="space-y-4 text-center">
+		<div class="flex justify-center">
+			<div class="rounded-full bg-primary/10 p-3">
+				<UIcon name="i-lucide-user-x" class="size-8 text-primary" />
+			</div>
+		</div>
+		<h2 class="text-xl font-semibold">Sign-up Is Closed</h2>
+		<p class="mx-auto max-w-sm text-sm text-slate-400">
+			This site doesn't take sign-ups. Ask an administrator for an account or an invitation.
+		</p>
+		<div class="pt-4">
+			<NuxtLink to="/auth/login" class="text-sm text-primary hover:underline">Back to login</NuxtLink>
+		</div>
+	</div>
+
+	<div v-else-if="sentTo" class="space-y-4 text-center">
+		<div class="flex justify-center">
+			<div class="rounded-full bg-primary/10 p-3">
+				<UIcon name="i-lucide-mail-check" class="size-8 text-primary" />
+			</div>
+		</div>
+		<h2 class="text-xl font-semibold">Check Your Email</h2>
+		<p class="mx-auto max-w-sm text-sm text-slate-400">
+			We sent an email to <strong class="text-slate-200">{{ sentTo }}</strong>. Open the link in it to
+			confirm your address<template v-if="registration === 'approval'">; an administrator then reviews
+			your sign-up</template>.
+		</p>
+		<p class="text-xs text-slate-400">
+			Didn't receive an email? Check your spam folder, or
+			<button type="button" class="text-primary hover:underline" :disabled="resending" @click="resend">
+				send it again</button
+			>.
+		</p>
+		<p class="text-xs text-slate-400">
+			Wrong address?
+			<button type="button" class="text-primary hover:underline" @click="sentTo = null">Start over</button>
+		</p>
+		<div class="pt-4">
+			<NuxtLink to="/auth/login" class="text-sm text-primary hover:underline">Back to login</NuxtLink>
+		</div>
+	</div>
+
 	<UAuthForm
+		v-else
 		:schema="schema"
 		:validate="validate"
 		title="Sign Up"
 		description="Create a new account by filling in the information below."
 		icon="i-lucide-user-plus"
 		:fields="fields"
-		:submit="{ label: 'Sign Up' }"
+		:submit="{ label: 'Sign Up', loading }"
 		@submit="onSubmit"
 	>
 		<template #footer>
@@ -102,11 +209,11 @@ async function onSubmit(_payload: FormSubmitEvent<Schema>) {
 				<NuxtLink to="/auth/login" class="text-primary hover:underline">Login here</NuxtLink>
 			</div>
 			<UAlert
-				color="warning"
+				v-if="registration === 'approval'"
+				color="neutral"
 				variant="subtle"
-				title="Coming Soon"
-				description="Signup is not yet available. Contact an admin to create your account."
-				icon="i-lucide-construction"
+				description="An administrator reviews new accounts before you can sign in."
+				icon="i-lucide-user-check"
 				class="mt-4"
 			/>
 		</template>

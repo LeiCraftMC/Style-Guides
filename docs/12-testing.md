@@ -15,9 +15,9 @@ type-check pass from day one.
 
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,security-rules}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
-| `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format}.test.ts` | the same |
-| `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format}.test.ts` | none |
+| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,registration,security-rules}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | the same |
+| `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | none |
 | `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
 | `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) | none |
 
@@ -226,8 +226,8 @@ The preload never initialises `EmailService`, so other files run with email disa
 
 ## Frontend tests
 
-The Nuxt templates' frontend tests are `tests/safe-redirect-path.test.ts` and
-`tests/audit-log-display.test.ts` and `tests/format.test.ts` (nuxt-app, fullstack-nuxt-app), `tests/code-icons.test.ts` (static-site-with-docs) and the placeholder test
+The Nuxt templates' frontend tests are `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts`
+(nuxt-app, fullstack-nuxt-app), `tests/code-icons.test.ts` (static-site-with-docs) and the placeholder test
 (static-site); their `tsconfig/tsconfig.typecheck.json` type-checks `tests/`. Plain `bun test` has
 no Nuxt runtime (no auto-imports, `useState`, `useCookie`), so test framework-free code —
 `app/utils/*`, `app/data/*`, pure helpers — and import it explicitly
