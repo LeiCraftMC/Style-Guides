@@ -482,11 +482,17 @@ taken: accessibility/contrast standards, i18n/localization, observability/metric
 envelope extension, and backup/restore for SQLite beyond the Vault CLI. (Publishing `shared/` as
 packages: not for now, see #32.)
 
-**Nuxt 5 (Nitro 3).** Nuxt 5 builds the server with Nitro 3, whose Bun server passes the client's
-socket address to `getRequestIP()`, so the full-stack shape gets a client IP without trusting a
-proxy header. Move the Nuxt templates to Nuxt 5 as soon as it is released. Tested on 2026-12-11
-with Nuxt 4.7.1's opt-in (`nitro` 3.0.261103-rc in `package.json`, which Nuxt calls highly
-experimental):
+**Nuxt 5 (Nitro 3), then the client IP.** The templates stay on Nuxt 4 with Nitro 2 until Nitro 3
+is stable, with no early opt-in: Nuxt 4.7 can build with Nitro 3, but calls that highly
+experimental, and the test below still hit bugs. Upgrade the Nuxt templates as soon as Nuxt 5,
+built on a stable Nitro 3, is released. Then redo the client IP: Nitro 3's Bun server passes the
+client's socket address to `getRequestIP()`, which the full-stack shape lacks today, so both shapes
+can check that `X-Forwarded-For` / `X-Real-IP` really come from the reverse proxy instead of
+trusting them whenever `API_TRUST_PROXY` is set. Until then the client IP works as described in
+[10 › Client address](10-auth.md#client-address).
+
+A test on 2026-12-11 (Nuxt 4.7.1 with `nitro` 3.0.261103-rc in `package.json`) found what the
+upgrade needs:
 
 - oxc, Rolldown's TypeScript compiler, breaks a bare reference to a member of another block of the
   same namespace. The templates now use full names
@@ -500,11 +506,8 @@ experimental):
   closed on 2026-12-07: check again once Nitro ships a newer Rolldown.
 - Server code: `toWebRequest(event)` becomes `event.req`, `defineNitroPlugin` from
   `nitropack/runtime` becomes `definePlugin` from `nitro`, and `nitro.esbuild` goes (ignored).
-- The production build worked: rendering, the API, icons, compressed assets, the startup plugin,
-  and the client IP reached the login limiter.
-
-Opting in early on Nuxt 4 (adding `nitro`) becomes possible once the API client type-checks; after
-the move to Nuxt 5, which brings Nitro 3 itself, remove `nitro` from `package.json` again.
+- Otherwise the production build worked: rendering, the API, icons, compressed assets, the startup
+  plugin, and the client IP reached the login limiter.
 
 **TypeScript 7 for the Nuxt templates.** The backend template is on TypeScript 7; the Nuxt
 templates stay on 6 because vue-tsc doesn't support 7 yet, and on Bun they don't type-check
