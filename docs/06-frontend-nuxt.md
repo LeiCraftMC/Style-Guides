@@ -24,6 +24,15 @@ The standalone template's
 [`nuxt.config.ts`](../templates/nuxt-app/nuxt.config.ts):
 
 ```ts
+// Security headers on every response; HSTS comes from the reverse proxy (14 › Security headers).
+const SECURITY_HEADERS = {
+	"X-Content-Type-Options": "nosniff",
+	"X-Frame-Options": "SAMEORIGIN", // not DENY: Nuxt DevTools frames its panel
+	"Referrer-Policy": "strict-origin-when-cross-origin",
+	"Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+	"Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+};
+
 export default defineNuxtConfig({
 	compatibilityDate: "2026-08-20",
 	devtools: { enabled: true },
@@ -85,6 +94,10 @@ export default defineNuxtConfig({
 		},
 	},
 
+	routeRules: {
+		"/**": { headers: SECURITY_HEADERS },
+	},
+
 	telemetry: false,
 });
 ```
@@ -141,10 +154,13 @@ The full-stack [`nuxt.config.ts`](../templates/fullstack-nuxt-app/nuxt.config.ts
 	routeRules: {
 		"/dashboard/**": { ssr: false }, // app pages render client-side
 		"/auth/**": { ssr: false },
-		"/**": { ssr: true }, // public pages stay SSR
+		"/**": { ssr: true, headers: SECURITY_HEADERS }, // public pages stay SSR
 	},
 ```
 
+- **Security headers** come from `routeRules` (`SECURITY_HEADERS`), for pages, static files and
+  the full-stack API alike; a page Content-Security-Policy is opt-in. See
+  [14 › Security headers](14-deployment.md#security-headers).
 - **No `nitro.preset` in app configs.** The server preset comes from the build script
   (`"build": "nuxt build --preset bun"`, output `.output/`). Static sites set
   `nitro.preset: "static"` in the config (and build with `--preset static`).
@@ -831,6 +847,7 @@ It is `static-site` plus:
 - [ ] `app.config.ts` sets `primary`, `neutral: slate`, `radius: 0.5`, `blackAsPrimary: false`.
 - [ ] Lucide icons only (`i-lucide-*`); server apps set `icon.fallbackToApi: false`.
 - [ ] Server apps set `nitro.compressPublicAssets: true`.
+- [ ] Server apps send the security headers through `routeRules` (`SECURITY_HEADERS`).
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).

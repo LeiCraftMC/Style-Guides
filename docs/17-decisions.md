@@ -449,7 +449,7 @@ icon endpoint was slow.
   responses ([14 › Compression](14-deployment.md#compression)).
 - `icon.fallbackToApi: false`.
 - Serving a separate API on the app's domain as well is an option, not a rule
-  ([14](14-deployment.md#optional-the-api-on-the-apps-domain)).
+  ([14](14-deployment.md#the-api-on-the-apps-domain-recommended)). *Now recommended, see #37.*
 
 **Rejected:**
 
@@ -567,6 +567,64 @@ and doesn't require an inactivity timeout there. See
 - Refresh tokens: a second token with rotation and reuse detection, for sessions the server can
   already revoke.
 - Sliding without an absolute limit: a stolen token used once a week would never expire.
+
+## 36. Security headers from the apps, HSTS from the proxy
+
+**Context:** The templates sent no security headers, so a deployment had them only if its proxy
+added them. The backend and the Nuxt apps accepted request bodies up to Bun's default of 128 MB.
+
+**Decision:**
+
+- Both shapes send `X-Content-Type-Options: nosniff`, `X-Frame-Options`, `Referrer-Policy:
+  strict-origin-when-cross-origin`, a `Permissions-Policy` that turns off the camera, microphone,
+  geolocation, payment and USB, and `Cross-Origin-Opener-Policy: same-origin-allow-popups`. The API
+  adds `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` to every response that
+  isn't HTML.
+- The API's headers come from a small `SecurityHeaders` middleware (a core file in `shared/`). A
+  header the route set itself wins, so a route that serves files can send `CSP: sandbox`. The Nuxt
+  apps set the same headers with `routeRules` in `nuxt.config.ts`, but with
+  `X-Frame-Options: SAMEORIGIN`, because Nuxt DevTools shows its panel in a same-origin frame.
+- HSTS comes from the reverse proxy, which terminates TLS. `includeSubDomains` is a decision about
+  the whole domain, not one app.
+- A Content-Security-Policy for pages is an opt-in recipe (inline scripts allowed by hash, per
+  response); a project adopting it checks every page in the browser.
+- backend-service accepts bodies up to `API.MAX_REQUEST_BODY_SIZE` (1 MiB, nginx's default too).
+  In the Nuxt shapes only the proxy can limit them.
+
+See [14 › Security headers](14-deployment.md#security-headers) and
+[14 › Request size](14-deployment.md#request-size).
+
+**Rejected:**
+
+- `hono/secure-headers`: its defaults include HSTS and `Cross-Origin-Resource-Policy: same-origin`,
+  which blocks images and files that an app on another origin loads from the API. With those
+  switched off, a few lines of our own give the same headers, defined the same way in both shapes.
+- `X-Frame-Options: DENY` for pages: it breaks Nuxt DevTools.
+- `Cross-Origin-Opener-Policy: same-origin`: a sign-in popup could no longer reach the window that
+  opened it.
+- A page CSP by default: each project's pages load different things, and a wrong policy breaks
+  features in ways only the browser console shows.
+- A custom Nitro server entry to limit bodies in the Nuxt shapes: it copies Nitro internals that
+  change between releases, for what the proxy already does.
+
+## 37. The API on the app's domain is recommended
+
+**Context:** #31 left serving the API on the app's domain an option. It saves a CORS preflight per
+new URL and a second connection, but needed proxy rules that strip `/api` without decoding the rest
+of the path, which nginx's usual `proxy_pass http://…/v1/;` gets wrong.
+
+**Decision:** Recommend it. backend-service serves the API under `/api` as well as at `/`
+(`API.getServerFetch`), so the proxy forwards `/api/v1/…` unchanged and nothing can decode the path.
+Forward `/api/v1/`, plus `/api/docs/` and `/api/health` for a deployment without an `api.` host,
+which stays optional. The full-stack shape already works this way. The sign-in flows planned for
+round 2 (OIDC callbacks, passkeys) are also simpler on one origin. See
+[14 › The API on the app's domain](14-deployment.md#the-api-on-the-apps-domain-recommended).
+
+**Rejected:**
+
+- Mounting the API twice inside one Hono app: middleware registered for every path would run twice
+  for each `/api` request. `getServerFetch` hands each request to exactly one of two apps.
+- Serving the API only under `/api`: every client that calls `api.example.com/v1` would break.
 
 ## Known future work (not yet decided)
 

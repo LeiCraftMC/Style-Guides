@@ -7,6 +7,7 @@ import { openAPIRouteHandler } from "hono-openapi";
 import { AppConstants } from "../utils/constants";
 import { Logger } from "../utils/logger";
 import type { APIVersionRouter } from "./utils/apiVersionRouter";
+import { SecurityHeaders } from "./utils/securityHeaders";
 import { APIv1Router } from "./versions/v1";
 
 export class API {
@@ -14,6 +15,13 @@ export class API {
 	protected static app: Hono | null;
 
 	protected static latestVersion: number | null = null;
+
+	/**
+	 * The largest request body `start()` accepts, in bytes. Bun answers a bigger one with 413 before
+	 * any route runs. Raise it if a route takes uploads, and set the same limit in the reverse proxy
+	 * (docs/14 › Request size).
+	 */
+	static readonly MAX_REQUEST_BODY_SIZE = 1024 * 1024;
 
 	protected static registerVersion(versionRouter: APIVersionRouter, disableDocs: boolean) {
 		if (!this.app) {
@@ -41,12 +49,14 @@ export class API {
 	}
 
 	/**
-	 * Build the Hono app: prettyJSON, CORS (allow the frontend origins), error handler,
-	 * versioned routes, docs, /health, and a `/` redirect to the latest docs. Does NOT
+	 * Build the Hono app: security headers, prettyJSON, CORS (allow the frontend origins), error
+	 * handler, versioned routes, docs, /health, and a `/` redirect to the latest docs. Does NOT
 	 * call Bun.serve — call `start(port, hostname)` for that.
 	 */
 	static async init(frontendUrls: string[], disableDocs: boolean) {
 		this.app = new Hono();
+
+		this.app.use(SecurityHeaders.middleware());
 
 		this.app.use(prettyJSON());
 
@@ -112,7 +122,12 @@ export class API {
 			throw new Error(`${AppConstants.APP_NAME} API not initialized. Call API.init() first.`);
 		}
 
-		this.server = Bun.serve({ port, hostname, fetch: this.app.fetch });
+		this.server = Bun.serve({
+			port,
+			hostname,
+			fetch: this.getServerFetch(),
+			maxRequestBodySize: this.MAX_REQUEST_BODY_SIZE,
+		});
 
 		const serverHostnameStr = this.server.hostname?.includes(":")
 			? `[${this.server.hostname}]`
@@ -135,5 +150,21 @@ export class API {
 			throw new Error(`${AppConstants.APP_NAME} API not initialized. Call API.init() first.`);
 		}
 		return this.app;
+	}
+
+	/**
+	 * The fetch handler `start()` serves: the API at `/` and again under `/api`, so a reverse proxy
+	 * can forward `app.example.com/api/v1/…` without rewriting the path (docs/14 › The API on the
+	 * app's domain). Each request runs through one of the two.
+	 */
+	static getServerFetch() {
+		const app = this.getApp();
+		const prefixed = new Hono().route("/api", app);
+
+		return (request: Request, server?: Bun.Server<undefined>) => {
+			const { pathname } = new URL(request.url);
+			const target = pathname === "/api" || pathname.startsWith("/api/") ? prefixed : app;
+			return target.fetch(request, server);
+		};
 	}
 }

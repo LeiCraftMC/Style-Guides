@@ -22,11 +22,11 @@ Main.main()                                   // src/index.ts, self-invoked at t
   ├─ CronJobHandler.init() + startAll()
   ├─ TaskScheduler.processQueue()             // not awaited: resume pending/paused background tasks
   ├─ API.init([APP_URL], API_DISABLE_DOCS === true)
-  │   ├─ prettyJSON, cors, onError
+  │   ├─ security headers, prettyJSON, cors, onError
   │   ├─ /v1  → APIv1Router (authMiddlewareV1 → auth / account / admin routers)
   │   ├─ /docs/v1, /docs/v1/openapi           // unless docs are disabled
   │   └─ /health, /
-  └─ API.start(API_PORT, API_HOST)            // Bun.serve
+  └─ API.start(API_PORT, API_HOST)            // Bun.serve: also under /api, bodies ≤ 1 MiB
 ```
 
 Shutdown is handled **inline in `Main`** — there is no separate shutdown module. From
@@ -184,6 +184,7 @@ import { openAPIRouteHandler } from "hono-openapi";
 import { AppConstants } from "../utils/constants";
 import { Logger } from "../utils/logger";
 import type { APIVersionRouter } from "./utils/apiVersionRouter";
+import { SecurityHeaders } from "./utils/securityHeaders";
 import { APIv1Router } from "./versions/v1";
 
 export class API {
@@ -191,6 +192,9 @@ export class API {
 	protected static app: Hono | null;
 
 	protected static latestVersion: number | null = null;
+
+	/** Bun answers a bigger request body with 413. Raise it for uploads (docs/14). */
+	static readonly MAX_REQUEST_BODY_SIZE = 1024 * 1024;
 
 	protected static registerVersion(versionRouter: APIVersionRouter, disableDocs: boolean) {
 		if (!this.app) {
@@ -219,6 +223,8 @@ export class API {
 
 	static async init(frontendUrls: string[], disableDocs: boolean) {
 		this.app = new Hono();
+
+		this.app.use(SecurityHeaders.middleware());
 
 		this.app.use(prettyJSON());
 
@@ -265,7 +271,12 @@ export class API {
 		if (!this.app) {
 			throw new Error(`${AppConstants.APP_NAME} API not initialized. Call API.init() first.`);
 		}
-		this.server = Bun.serve({ port, hostname, fetch: this.app.fetch });
+		this.server = Bun.serve({
+			port,
+			hostname,
+			fetch: this.getServerFetch(),
+			maxRequestBodySize: this.MAX_REQUEST_BODY_SIZE,
+		});
 		// logs "<APP_NAME> API listening on http://[::]:12500"
 	}
 
@@ -282,6 +293,18 @@ export class API {
 		}
 		return this.app;
 	}
+
+	/** What `start()` serves: the API at `/` and again under `/api`. */
+	static getServerFetch() {
+		const app = this.getApp();
+		const prefixed = new Hono().route("/api", app);
+
+		return (request: Request, server?: Bun.Server<undefined>) => {
+			const { pathname } = new URL(request.url);
+			const target = pathname === "/api" || pathname.startsWith("/api/") ? prefixed : app;
+			return target.fetch(request, server);
+		};
+	}
 }
 ```
 
@@ -295,8 +318,16 @@ What it serves:
 | `/health` | `{ success: true, code: 200, message: "<APP_NAME> API is running", data: null }` |
 | `/` | Redirect to `<mount prefix>/docs/v<latest>` (keeps e.g. `/api`), or a JSON envelope saying docs are disabled. |
 
-`init()` never listens; `start(port, hostname)` does. Tests and the full-stack shape call only
-`init()` and drive `API.getApp()` directly.
+`start()` serves every path twice: as listed, and under `/api` (`/api/v1/**`, `/api/health`, …),
+so a reverse proxy can forward `app.example.com/api/v1/…` without rewriting the path
+([14 › The API on the app's domain](14-deployment.md#the-api-on-the-apps-domain-recommended)).
+Every response gets the security headers ([14 › Security headers](14-deployment.md#security-headers)),
+and `start()` refuses a body over `API.MAX_REQUEST_BODY_SIZE` (1 MiB)
+([14 › Request size](14-deployment.md#request-size)).
+
+`init()` never listens; `start(port, hostname)` does. The full-stack shape calls only `init()` and
+mounts `API.getApp()` itself. Tests drive `API.getApp()` in-process; the backend preload also
+starts the server, for the tests of `start()`.
 
 ## Route conventions
 
@@ -412,10 +443,25 @@ Use `describeWithWrongInputs(...)` whenever the route validates a body, query, o
 the 400 response. For routes without input use `describeBasic(...)`. See
 [05 — API contract](05-api-contract.md) for the response builders and model conventions.
 
-Routers are untyped `new Hono()` (no `Variables` generic). Read and write the auth context only
+A router whose middleware hands a value to its handlers declares it in Hono's `Variables`, so
+`c.set` / `c.get` are typed: the admin user routes use
+`new Hono<{ Variables: { targetUser: DB.Models.User } }>()`. Read and write the auth context only
 through `AuthHandler.AuthContext.get(c)` / `getAsSession(c)` / `getAsApiKey(c)` / `set(c, ctx)`.
 `getAsSession` / `getAsApiKey` are unchecked casts — use them only behind a guard that already
 established the context type (the account router's session guard, for example).
+
+### Serving files
+
+A route that sends back bytes it didn't produce itself (an upload, a file from another service)
+would otherwise let an uploaded `.html` or `.svg` run scripts in the API's origin. Such a route
+sets:
+
+- `Content-Security-Policy: sandbox`, which replaces `API_CSP` (the middleware keeps a header the
+  route set);
+- `Content-Disposition: attachment` unless the file is meant to be shown in the browser;
+- a `Content-Type` the server chose (from an allow-list or its own detection), not the uploader's,
+  so `nosniff` keeps the browser from guessing;
+- `Cross-Origin-Resource-Policy: same-site`, or `cross-origin` for files other sites may embed.
 
 ## Error handling
 
@@ -902,6 +948,7 @@ full-stack template has the same files under `server/lib/`). Links go to the bac
 | `LCrypt` & co. | [`src/utils/crypto/`](../templates/backend-service/src/utils/crypto/) | `LCrypt.sha256()` — **SHA3-256** despite the name — `randomBytes()`, secp256k1 keys/sign/recover/ECDH, AES-256-GCM `encryptData`/`decryptData`; `ObjectEncryption.encrypt/decrypt(obj, key)`; `PublicKey`/`PrivateKey`/`KeyPair`, `Signature`. |
 | `AppConstants` | [`shared/backend/src/utils/constants.ts`](../shared/backend/src/utils/constants.ts) | `APP_NAME`, `APP_ENV_PREFIX` (`APPPREFIX`), `APP_KEYS_PREFIX` (`appprefix`), `APP_API_DEFAULT_PORT`, `APP_API_DEFAULT_PROD_URL`, `DEFAULT_EMAIL_FROM_HOST`, `DEFAULT_SMTP_FROM`, `BINARY_NAME`. Core file (in `shared/`). |
 | `RateLimiter` | [`shared/backend/src/api/utils/rateLimiter.ts`](../shared/backend/src/api/utils/rateLimiter.ts) | In-memory fixed-window counter per key: `isLimited` + `hit` (or `tryHit`) in one synchronous step, `release` / `clear` to take attempts back, `retryAfterSeconds` for `Retry-After`; expired windows purged, at most `maxKeys` (100 000) keys. Key clients with `getClientRateLimitKey`, and skip a per-client limit when the IP is unknown. Used by login and password reset. Core file (in `shared/`). |
+| `SecurityHeaders` | [`shared/backend/src/api/utils/securityHeaders.ts`](../shared/backend/src/api/utils/securityHeaders.ts) | `BASE` headers and `API_CSP`, added to every API response by `SecurityHeaders.middleware()` (the first middleware in `API.init`); a header the route set itself wins. See [14 › Security headers](14-deployment.md#security-headers). Core file (in `shared/`). |
 | `Utils` | [`shared/backend/src/utils/index.ts`](../shared/backend/src/utils/index.ts) | `getRandomU32`, `splitNTimes(Reverse)`, `mergeObjects`, `sleep`, `ensureDirectoryExists`, `asExact`. Core file (in `shared/`). |
 | Shared models | [`src/api/utils/shared-models/`](../templates/backend-service/src/api/utils/shared-models/) | `UserDataPolicies.Username` / `.Password` / `.isCommonPassword` (with `commonPasswords.ts`), `UserAccountSettings.Roles` / `.Role`, `ApiHelperModels.ListAll.Query` / `.QueryWithSearch` (limit/offset/order paging). |
 
@@ -957,7 +1004,10 @@ builders from `drizzle-orm/sqlite-core`. Column helpers and the `DrizzleDB` type
   Nitro `close` hook plus, in production, the signal/exception handlers — first, then the same
   sequence; see [Mounting Hono in Nitro](#mounting-hono-in-nitro).)*
 - [ ] `API` is a static class: `init(frontendUrls, disableDocs)`, `start(port, hostname)`, `stop()`,
-  `getApp()`; prettyJSON + CORS + `onError`; `/health` at the root.
+  `getApp()`; security headers + prettyJSON + CORS + `onError`; `/health` at the root; `start()`
+  serves the API under `/api` too and caps bodies at `MAX_REQUEST_BODY_SIZE`.
+- [ ] Routes that serve uploaded or proxied bytes set `CSP: sandbox`, `Content-Disposition`, their
+  own `Content-Type` and CORP ([Serving files](#serving-files)).
 - [ ] Each version is an `APIVersionRouter` subclass with `openAPIConfig.documentation` and one
   router that runs `authMiddlewareV1`.
 - [ ] Routers are `new Hono().basePath(...)`; sub-routers mounted via `router.route("/", (await

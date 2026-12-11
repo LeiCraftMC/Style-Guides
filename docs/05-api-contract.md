@@ -38,10 +38,12 @@ Rules:
   **on error it is omitted**. The `APIResponse.*` error helpers, the global `onError` handler, and
   the full-stack catch-all's 503 (`"API is starting, please retry shortly"`) all return
   `{ success, code, message }` only.
-- **One exception:** schema-validation failures from `zValidator` return 400 with
+- **Two exceptions:** schema-validation failures from `zValidator` return 400 with
   `@hono/standard-validator`'s own body `{ success: false, error: [...], data: <input> }`, not the
-  envelope (malformed JSON does return the envelope). See
-  [04 — Error handling](04-backend-hono.md#error-handling).
+  envelope (malformed JSON does return the envelope); see
+  [04 — Error handling](04-backend-hono.md#error-handling). And a request body over the
+  backend's limit gets Bun's 413 with an empty body
+  ([14 › Request size](14-deployment.md#request-size)).
 - On the frontend, `useAPI` turns thrown exceptions into `{ success: false, code: 500, message,
   data: null }`, so client code can always branch on `result.success` and read `result.data`.
 

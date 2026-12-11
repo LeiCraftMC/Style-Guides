@@ -1,4 +1,17 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+/**
+ * Security headers for every response Nitro sends (docs/14 › Security headers). HSTS comes from the
+ * reverse proxy, and a page Content-Security-Policy is opt-in. `SAMEORIGIN`, not `DENY`: Nuxt
+ * DevTools shows its panel in a same-origin frame.
+ */
+const SECURITY_HEADERS = {
+	"X-Content-Type-Options": "nosniff",
+	"X-Frame-Options": "SAMEORIGIN",
+	"Referrer-Policy": "strict-origin-when-cross-origin",
+	"Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+	"Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+};
+
 export default defineNuxtConfig({
 	compatibilityDate: "2026-09-01",
 	devtools: { enabled: true },
@@ -67,7 +80,7 @@ export default defineNuxtConfig({
 	routeRules: {
 		"/dashboard/**": { ssr: false },
 		"/auth/**": { ssr: false },
-		"/**": { ssr: true },
+		"/**": { ssr: true, headers: SECURITY_HEADERS },
 	},
 
 	telemetry: false,

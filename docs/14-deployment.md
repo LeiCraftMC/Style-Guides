@@ -38,44 +38,175 @@ unchanged.
 
 - **Traefik:** add the `compress` middleware to the routers.
 
-### Optional: the API on the app's domain
+### The API on the app's domain (recommended)
 
-A `nuxt-app` calls its API on another domain (`api.example.com`). Every request carries an
-`Authorization` header across origins, so the browser sends a CORS preflight (`OPTIONS`) before
-each new URL (it may reuse one per URL for ten minutes), and it opens a second connection for the
-API. When that delay matters, the proxy can serve the API on the app's domain as well, at
-`/api/v1/` like the full-stack shape: `app.example.com/api/v1/…` goes to the API's `/v1/…`, and
-the app's `APPPREFIX_API_URL` becomes `https://app.example.com/api/v1`.
+Serve the API on the app's own domain as well, at `/api/v1/`, as the full-stack shape does. A
+`nuxt-app` whose API lives only on `api.example.com` sends a CORS preflight (`OPTIONS`) before each
+new URL (it may reuse one per URL for ten minutes) and opens a second connection. On one origin
+neither happens, and cookies and sign-in redirects deal with a single site
+([17 #37](17-decisions.md#37-the-api-on-the-apps-domain-is-recommended)).
 
-- Forward only `/api/v1/`. Nuxt serves its own routes under `/api/` (the icon endpoint
-  `/api/_nuxt_icon`).
-- Strip `/api` without decoding the rest of the path, or an encoded `/` (`%2F`) in an id turns into
-  a path separator. Caddy's `uri strip_prefix` keeps it encoded; nginx's
-  `proxy_pass http://127.0.0.1:12500/v1/;` doesn't.
-- Do it in the proxy on the API's host, so the API still finds the visitor's address in
-  `X-Forwarded-For` ([10 › Client address](10-auth.md#client-address)).
-- Keep `api.example.com` for everything else (API keys, scripts, the API reference, `/health`) and
-  keep CORS configured for it.
+backend-service serves the API under `/api` as well as at `/` (`API.getServerFetch`), so the proxy
+forwards the path unchanged: `app.example.com/api/v1/…` reaches the API as `/api/v1/…`. Nothing is
+rewritten, so an encoded `/` (`%2F`) in an id stays encoded. The app then uses
+`APPPREFIX_API_URL=https://app.example.com/api/v1`.
+
+- Forward `/api/v1/`, and without an `api.` host also `/api/docs/` and `/api/health`. Not all of
+  `/api/`: Nuxt serves its own routes there (the icon endpoint `/api/_nuxt_icon`).
+- Give these locations the API's body-size limit and timeouts ([Request size](#request-size)).
+- Run the proxy on the API's host, so the API finds the visitor's address in `X-Forwarded-For`
+  ([10 › Client address](10-auth.md#client-address)).
+- `api.example.com` is optional. Keep it for API keys, scripts and the API reference, with CORS
+  configured for the app's origin, or drop it and reach everything through the app's domain
+  (`/api/docs/v1`, `/api/health`).
 
 ```caddy
-api.example.com {
-	encode zstd gzip
-	reverse_proxy 127.0.0.1:12500
-}
-
 app.example.com {
 	encode zstd gzip
 
-	# The API a second time: /api/v1/… here is the API's /v1/….
-	handle /api/v1/* {
-		uri strip_prefix /api
+	# The API, path unchanged: it serves itself under /api as well.
+	@api path /api/v1/* /api/docs/* /api/health
+	handle @api {
 		reverse_proxy 127.0.0.1:12500
 	}
 	handle {
 		reverse_proxy 127.0.0.1:12510
 	}
 }
+
+# Optional: the API on a domain of its own as well.
+api.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:12500
+}
 ```
+
+```nginx
+server {
+	server_name app.example.com;
+	# listen, TLS, gzip (see Compression), client_max_body_size (see Request size) …
+
+	# The API, path unchanged: with no URI after the address, nginx passes the path as received.
+	location ~ ^/api/(v1/|docs/|health$) {
+		proxy_pass http://127.0.0.1:12500;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+		proxy_set_header X-Forwarded-Proto $scheme;
+	}
+
+	location / {
+		proxy_pass http://127.0.0.1:12510;
+		proxy_set_header Host $host;
+		proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+		proxy_set_header X-Forwarded-Proto $scheme;
+	}
+}
+```
+
+### Security headers
+
+The apps send these with every response
+([17 #36](17-decisions.md#36-security-headers-from-the-apps-hsts-from-the-proxy)):
+
+| Header | Value |
+| --- | --- |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` from the API; `SAMEORIGIN` from the Nuxt apps, because Nuxt DevTools shows its panel in a same-origin frame |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups`: other sites can't hold on to the app's window, and a sign-in popup the app opens can still reach it |
+| `Content-Security-Policy` | API responses other than HTML: `default-src 'none'; frame-ancestors 'none'`. Pages: none by default, see below. |
+
+- The API adds them in `SecurityHeaders.middleware()`
+  ([04 › Service utilities](04-backend-hono.md#service-utilities)), keeping any header a route set
+  itself ([04 › Serving files](04-backend-hono.md#serving-files)). The Nuxt apps set them through
+  `routeRules` in `nuxt.config.ts` (`SECURITY_HEADERS`), which covers pages, static files and, in
+  the full-stack shape, the API, whose own values win. A project that needs the camera or wants
+  to be framed by another site changes both.
+- The API reference page (`/docs/v1`) gets no CSP: it loads Scalar from a CDN.
+- **HSTS is set by the reverse proxy**, which terminates TLS:
+
+  ```caddy
+  header Strict-Transport-Security "max-age=31536000"
+  ```
+
+  ```nginx
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  ```
+
+  Add `includeSubDomains` only once every subdomain of the domain serves HTTPS.
+- Static sites are files: set the headers where they are hosted.
+
+#### A Content-Security-Policy for pages (opt-in)
+
+Nuxt writes inline scripts into every page (its config and the colour-mode script), so a page CSP
+without `'unsafe-inline'` has to allow them by hash, per response. A Nitro plugin can do that in
+production builds:
+
+```ts
+// server/plugins/csp.ts
+import { createHash } from "node:crypto";
+import { defineNitroPlugin } from "nitropack/runtime";
+
+function inlineScriptHashes(html: string): string {
+	const hashes = new Set<string>();
+	for (const [, body] of html.matchAll(/<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+		if (body) hashes.add(`'sha256-${createHash("sha256").update(body).digest("base64")}'`);
+	}
+	return [...hashes].join(" ");
+}
+
+export default defineNitroPlugin((nitroApp) => {
+	// In development Vite injects its own scripts and needs a websocket.
+	if (import.meta.dev) return;
+
+	nitroApp.hooks.hook("render:response", (response) => {
+		if (typeof response.body !== "string") return;
+		response.headers = {
+			...response.headers,
+			"content-security-policy": [
+				"default-src 'self'",
+				`script-src 'self' ${inlineScriptHashes(response.body)}`,
+				"style-src 'self' 'unsafe-inline'", // Nuxt UI writes its theme into a <style> at runtime
+				"img-src 'self' data:",
+				"font-src 'self' data:",
+				"connect-src 'self'", // add the API's origin if it isn't on the app's domain
+				"object-src 'none'",
+				"base-uri 'self'",
+				"form-action 'self'",
+				"frame-ancestors 'self'",
+			].join("; "),
+		};
+	});
+});
+```
+
+- Run Zod without code generation (`z.config({ jitless: true })` in a plugin); otherwise its
+  first `new Function` probe shows up as a CSP violation.
+- Icons already come from the app itself (`icon.fallbackToApi: false`).
+- Check every page with the browser console open: blocked scripts, styles and requests are logged
+  there. The `nuxt-security` module is the ready-made alternative.
+
+### Request size
+
+- **backend-service:** `Bun.serve` accepts bodies up to `API.MAX_REQUEST_BODY_SIZE` (1 MiB). It
+  answers a bigger one with 413 before any route runs: an empty body rather than the envelope, and
+  it closes the connection, so a client that is still uploading may see the connection reset
+  instead. Raise the constant if a route takes uploads.
+- **Nuxt apps:** Nitro's Bun preset accepts bodies up to Bun's default of 128 MB, and the app can't
+  refuse one earlier. Here the proxy's limit is the only one.
+- **The proxy:** set the limit on every host and location that reaches the app or the API,
+  including `/api/v1/` on the app's domain:
+
+  ```nginx
+  client_max_body_size 1m;   # also nginx's default
+  ```
+
+  ```caddy
+  request_body {
+  	max_size 1MB
+  }
+  ```
 
 ## Backend services
 
@@ -264,9 +395,9 @@ This shape is stateless — no volumes, and the `HEALTHCHECK` probes `/` because
 route. Run `bun run build` before `docker build` (GitLab's `build.docker.yml` does both and pushes
 `:latest` from the default branch). Point the app at its API at runtime with
 `APPPREFIX_API_URL` / `APPPREFIX_APP_URL` — `APPPREFIX_API_URL` is the full API base URL including
-the version prefix (e.g. `https://api.example.com/v1`; the client uses it verbatim, so a proxy
-serving the API under a different path only changes this value, see
-[Optional: the API on the app's domain](#optional-the-api-on-the-apps-domain)). The Nitro banner in
+the version prefix (e.g. `https://app.example.com/api/v1`, or `https://api.example.com/v1` on a
+domain of its own; the client uses it verbatim, see
+[The API on the app's domain](#the-api-on-the-apps-domain-recommended)). The Nitro banner in
 `nuxt.config.ts` maps them to the `NUXT_PUBLIC_*` overrides at server start (set `NUXT_PUBLIC_*`
 directly only to override the prefixed values). The compose file
 ([`docker/docker-compose.yml`](../templates/nuxt-app/docker/docker-compose.yml)) pulls the
@@ -523,3 +654,8 @@ probe liveness only — e.g. the login UI does.
       values fail at startup; image ENV defaults only cover deployment-safe values.
 - [ ] Auto-migration off (and migrations run separately) if more than one process shares a DB.
 - [ ] `/health` (`/api/health` full-stack) monitored via the Docker `HEALTHCHECK`.
+- [ ] The API on the app's domain at `/api/v1/` (path forwarded unchanged), with the API's body
+      limit and timeouts on that location.
+- [ ] Security headers from the apps (`SecurityHeaders`, `routeRules`); HSTS from the proxy.
+- [ ] The proxy limits request bodies (nginx `client_max_body_size`, Caddy `request_body`) to
+      what the app accepts.

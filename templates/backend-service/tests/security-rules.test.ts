@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
+import { Hono } from "hono";
 import { API } from "../src/api";
 import { AuthUtils, SessionHandler } from "../src/api/utils/authHandler";
 import { type CapturedEmail, EmailService } from "../src/api/utils/email";
+import { SecurityHeaders } from "../src/api/utils/securityHeaders";
 import { UserDataPolicies } from "../src/api/utils/shared-models/accountData";
 import { hashResetToken } from "../src/api/versions/v1/routes/auth/reset-password";
 import { DB } from "../src/db";
@@ -398,5 +400,84 @@ describe("Sessions", () => {
 
 		await getSession(session.token, 200);
 		expect(row.get()?.expires_at).toBe(expiresAt);
+	});
+});
+
+describe("Security headers", () => {
+	test("API responses get the base headers and a CSP that allows nothing", async () => {
+		const res = await API.getApp().request("/health");
+		expect(res.status).toBe(200);
+		for (const [name, value] of Object.entries(SecurityHeaders.BASE)) {
+			expect(res.headers.get(name)).toBe(value);
+		}
+		expect(res.headers.get("Content-Security-Policy")).toBe(SecurityHeaders.API_CSP);
+		// HSTS is the reverse proxy's job.
+		expect(res.headers.get("Strict-Transport-Security")).toBeNull();
+	});
+
+	test("error responses get them too", async () => {
+		const res = await API.getApp().request("/v1/account");
+		expect(res.status).toBe(401);
+		expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(res.headers.get("Content-Security-Policy")).toBe(SecurityHeaders.API_CSP);
+	});
+
+	test("the API reference page gets no CSP, so Scalar can load", async () => {
+		const res = await API.getApp().request("/docs/v1");
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Content-Type")).toStartWith("text/html");
+		expect(res.headers.get("Content-Security-Policy")).toBeNull();
+		expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+	});
+
+	test("a header the route set itself is kept", async () => {
+		const app = new Hono();
+		app.use(SecurityHeaders.middleware());
+		app.get("/file", (c) =>
+			c.body("bytes", 200, { "Content-Type": "text/plain", "Content-Security-Policy": "sandbox" }),
+		);
+
+		const res = await app.request("/file");
+		expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+		expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+	});
+});
+
+describe("The API server", () => {
+	const serverFetch = (path: string) => API.getServerFetch()(new Request(`http://localhost${path}`));
+	// Started by tests/helpers/preload.ts.
+	const runningServer = "http://[::1]:12500";
+
+	test("answers at / and again at /api", async () => {
+		expect((await serverFetch("/health")).status).toBe(200);
+		expect((await serverFetch("/api/health")).status).toBe(200);
+		expect((await serverFetch("/api/v1/account")).status).toBe(401);
+	});
+
+	test("the redirect to the API reference keeps the prefix", async () => {
+		expect((await serverFetch("/")).headers.get("Location")).toBe("/docs/v1");
+		expect((await serverFetch("/api")).headers.get("Location")).toBe("/api/docs/v1");
+	});
+
+	test("only the /api segment counts as the prefix", async () => {
+		expect((await serverFetch("/apihealth")).status).toBe(404);
+	});
+
+	test("start() serves both", async () => {
+		expect((await fetch(`${runningServer}/health`)).status).toBe(200);
+		expect((await fetch(`${runningServer}/api/health`)).status).toBe(200);
+	});
+
+	test("start() refuses a body over MAX_REQUEST_BODY_SIZE", async () => {
+		// Bun answers 413 and closes the connection, so a client still sending sees the reset.
+		const outcome = await fetch(`${runningServer}/v1/auth/login`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: "x".repeat(API.MAX_REQUEST_BODY_SIZE + 1),
+		}).then(
+			(res) => res.status,
+			() => "connection closed",
+		);
+		expect([413, "connection closed"]).toContain(outcome);
 	});
 });

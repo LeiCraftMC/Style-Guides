@@ -1372,14 +1372,23 @@ describe("Docs Routes", async () => {
 		await makeAPIRequest("/docs/v1", {}, 200);
 	});
 
-	test("GET /docs/v1/openapi returns 404 if disabled", async () => {
-		await API.stop();
-		await API.init([], true);
+	describe("with docs disabled", () => {
+		beforeAll(async () => {
+			await API.init([], true);
+		});
 
-		await makeAPIRequest("/docs/v1/openapi", {}, 404);
-	});
+		// Later test files share this process and expect the API as the preload built it.
+		afterAll(async () => {
+			const appUrl = ConfigHandler.getConfig()?.APP_URL;
+			await API.init(appUrl ? [appUrl] : [], false);
+		});
 
-	test("GET /docs/v1 returns 404 if disabled", async () => {
-		await makeAPIRequest("/docs/v1", {}, 404);
+		test("GET /docs/v1/openapi returns 404", async () => {
+			await makeAPIRequest("/docs/v1/openapi", {}, 404);
+		});
+
+		test("GET /docs/v1 returns 404", async () => {
+			await makeAPIRequest("/docs/v1", {}, 404);
+		});
 	});
 });

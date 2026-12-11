@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
+import { Hono } from "hono";
 import { API } from "../server/lib/api";
 import { AuthUtils, SessionHandler } from "../server/lib/api/utils/authHandler";
 import { type CapturedEmail, EmailService } from "../server/lib/api/utils/email";
+import { SecurityHeaders } from "../server/lib/api/utils/securityHeaders";
 import { UserDataPolicies } from "../server/lib/api/utils/shared-models/accountData";
 import { hashResetToken } from "../server/lib/api/versions/v1/routes/auth/reset-password";
 import { DB } from "../server/lib/db";
@@ -398,5 +400,45 @@ describe("Sessions", () => {
 
 		await getSession(session.token, 200);
 		expect(row.get()?.expires_at).toBe(expiresAt);
+	});
+});
+
+describe("Security headers", () => {
+	test("API responses get the base headers and a CSP that allows nothing", async () => {
+		const res = await API.getApp().request("/health");
+		expect(res.status).toBe(200);
+		for (const [name, value] of Object.entries(SecurityHeaders.BASE)) {
+			expect(res.headers.get(name)).toBe(value);
+		}
+		expect(res.headers.get("Content-Security-Policy")).toBe(SecurityHeaders.API_CSP);
+		// HSTS is the reverse proxy's job.
+		expect(res.headers.get("Strict-Transport-Security")).toBeNull();
+	});
+
+	test("error responses get them too", async () => {
+		const res = await API.getApp().request("/v1/account");
+		expect(res.status).toBe(401);
+		expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(res.headers.get("Content-Security-Policy")).toBe(SecurityHeaders.API_CSP);
+	});
+
+	test("the API reference page gets no CSP, so Scalar can load", async () => {
+		const res = await API.getApp().request("/docs/v1");
+		expect(res.status).toBe(200);
+		expect(res.headers.get("Content-Type")).toStartWith("text/html");
+		expect(res.headers.get("Content-Security-Policy")).toBeNull();
+		expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+	});
+
+	test("a header the route set itself is kept", async () => {
+		const app = new Hono();
+		app.use(SecurityHeaders.middleware());
+		app.get("/file", (c) =>
+			c.body("bytes", 200, { "Content-Type": "text/plain", "Content-Security-Policy": "sandbox" }),
+		);
+
+		const res = await app.request("/file");
+		expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+		expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
 	});
 });
