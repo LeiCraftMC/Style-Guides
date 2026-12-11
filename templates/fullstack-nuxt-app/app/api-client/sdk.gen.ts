@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -76,6 +76,34 @@ export const postAuthResetPassword = <TComposable extends Composable = '$fetch',
  */
 export const postAuthResetPasswordRequest = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthResetPasswordRequestResponse = PostAuthResetPasswordRequestResponse>(options: Options<TComposable, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestResponse, DefaultT>): RequestResult<TComposable, PostAuthResetPasswordRequestResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthResetPasswordRequestResponse | DefaultT, PostAuthResetPasswordRequestError, DefaultT>({
     url: '/auth/reset-password/request',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Inspect an invitation
+ *
+ * What an invitation link is for: the address and role the account gets. POST, so the token stays out of logs.
+ */
+export const postAuthInvitationsInspect = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthInvitationsInspectResponse = PostAuthInvitationsInspectResponse>(options: Options<TComposable, PostAuthInvitationsInspectData, PostAuthInvitationsInspectResponse, DefaultT>): RequestResult<TComposable, PostAuthInvitationsInspectResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthInvitationsInspectResponse | DefaultT, PostAuthInvitationsInspectError, DefaultT>({
+    url: '/auth/invitations/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Accept an invitation
+ *
+ * Create the invited account with the invitation's address (verified by accepting) and role, and sign in. Refused while signed in.
+ */
+export const postAuthInvitationsAccept = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthInvitationsAcceptResponse = PostAuthInvitationsAcceptResponse>(options: Options<TComposable, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptResponse, DefaultT>): RequestResult<TComposable, PostAuthInvitationsAcceptResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthInvitationsAcceptResponse | DefaultT, PostAuthInvitationsAcceptError, DefaultT>({
+    url: '/auth/invitations/accept',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -404,5 +432,53 @@ export const putAdminUsersByUserIdPassword = <TComposable extends Composable = '
 export const getAdminAuditLog = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminAuditLogResponse = GetAdminAuditLogResponse>(options: Options<TComposable, GetAdminAuditLogData, GetAdminAuditLogResponse, DefaultT>): RequestResult<TComposable, GetAdminAuditLogResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminAuditLogResponse | DefaultT, GetAdminAuditLogError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/admin/audit-log',
+    ...options
+});
+
+/**
+ * List invitations
+ *
+ * Invitations, newest first, with their status.
+ */
+export const getAdminInvitations = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminInvitationsResponse = GetAdminInvitationsResponse>(options: Options<TComposable, GetAdminInvitationsData, GetAdminInvitationsResponse, DefaultT>): RequestResult<TComposable, GetAdminInvitationsResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminInvitationsResponse | DefaultT, GetAdminInvitationsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/invitations',
+    ...options
+});
+
+/**
+ * Invite someone
+ *
+ * Invite an email address to create an account with the given role. The invitation is emailed, or, when it can't be, its link comes back in `delivery` to pass on.
+ */
+export const postAdminInvitations = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminInvitationsResponse = PostAdminInvitationsResponse>(options: Options<TComposable, PostAdminInvitationsData, PostAdminInvitationsResponse, DefaultT>): RequestResult<TComposable, PostAdminInvitationsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminInvitationsResponse | DefaultT, PostAdminInvitationsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/invitations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send an invitation again
+ *
+ * Send the invitation again with a new link, valid as long as the admin first chose; the old link stops working. Works for expired invitations too.
+ */
+export const postAdminInvitationsByInvitationIdResend = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminInvitationsByInvitationIdResendResponse = PostAdminInvitationsByInvitationIdResendResponse>(options: Options<TComposable, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendResponse, DefaultT>): RequestResult<TComposable, PostAdminInvitationsByInvitationIdResendResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminInvitationsByInvitationIdResendResponse | DefaultT, PostAdminInvitationsByInvitationIdResendError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/invitations/{invitationId}/resend',
+    ...options
+});
+
+/**
+ * Revoke an invitation
+ *
+ * Delete an invitation that hasn't been accepted; its link stops working.
+ */
+export const deleteAdminInvitationsByInvitationId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAdminInvitationsByInvitationIdResponse = DeleteAdminInvitationsByInvitationIdResponse>(options: Options<TComposable, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdResponse, DefaultT>): RequestResult<TComposable, DeleteAdminInvitationsByInvitationIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAdminInvitationsByInvitationIdResponse | DefaultT, DeleteAdminInvitationsByInvitationIdError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/invitations/{invitationId}',
     ...options
 });

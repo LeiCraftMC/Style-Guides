@@ -10,6 +10,7 @@ export const DOCS_TAGS = {
 		BASE: "Admin",
 
 		USERS: "Admin / Users",
+		INVITATIONS: "Admin / Invitations",
 		AUDIT_LOG: "Admin / Audit Log",
 	},
 };

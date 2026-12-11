@@ -4,11 +4,15 @@ import type {
 	GetAccountSessionsResponses,
 	GetAdminAuditLogData,
 	GetAdminAuditLogResponses,
+	GetAdminInvitationsData,
+	GetAdminInvitationsResponses,
 	GetAdminUsersByUserIdResponses,
 	GetAdminUsersListData,
 	GetAdminUsersListResponses,
 	PostAccountApikeysData,
+	PostAdminInvitationsByInvitationIdResendResponses,
 	PostAdminUsersByUserIdPasswordLinkResponses,
+	PostAuthInvitationsInspectResponses,
 } from "~/api-client";
 
 export namespace UtilityTypes {
@@ -29,3 +33,8 @@ export type AdminUser = GetAdminUsersListResponses["200"]["data"]["items"][numbe
 export type AdminUserDetail = GetAdminUsersByUserIdResponses["200"]["data"];
 export type AdminUserListQuery = NonNullable<GetAdminUsersListData["query"]>;
 export type PasswordLink = PostAdminUsersByUserIdPasswordLinkResponses["200"]["data"];
+
+export type Invitation = GetAdminInvitationsResponses["200"]["data"]["items"][number];
+export type InvitationListQuery = NonNullable<GetAdminInvitationsData["query"]>;
+export type InvitationDelivery = PostAdminInvitationsByInvitationIdResendResponses["200"]["data"];
+export type InvitationInfo = PostAuthInvitationsInspectResponses["200"]["data"];

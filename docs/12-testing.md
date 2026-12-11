@@ -15,7 +15,7 @@ type-check pass from day one.
 
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,security-rules}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,security-rules}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport}.ts` | `bunfig.toml` → `tests/helpers/preload.ts` |
 | `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format}.test.ts` | the same |
 | `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format}.test.ts` | none |
 | `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |

@@ -104,6 +104,10 @@ function targetLabel(entry: AuditLogEntry) {
 			return name;
 		case "api_key":
 			return `API key "${name}"`;
+		case "invitation":
+			return `Invitation for ${name}`;
+		case "session":
+			return `Session ${name?.slice(0, 8)}…`;
 		default:
 			return `${entry.target_type} ${name}`;
 	}

@@ -241,6 +241,7 @@ export namespace DB.Tables {
 	export const passwordResets = TableSchema.passwordResets;
 	export const apiKeys = TableSchema.apiKeys;
 
+	export const invitations = TableSchema.invitations;
 	export const auditLog = TableSchema.auditLog;
 
 	export const userPreferences = TableSchema.userPreferences;
@@ -257,6 +258,7 @@ export namespace DB.Models {
 	export type PasswordReset = typeof DB.Tables.passwordResets.$inferSelect;
 	export type ApiKey = typeof DB.Tables.apiKeys.$inferSelect;
 
+	export type Invitation = typeof DB.Tables.invitations.$inferSelect;
 	export type AuditLogEntry = typeof DB.Tables.auditLog.$inferSelect;
 
 	export type UserPreference = typeof DB.Tables.userPreferences.$inferSelect;

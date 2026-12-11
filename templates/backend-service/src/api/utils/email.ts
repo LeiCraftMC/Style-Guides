@@ -126,6 +126,33 @@ export class EmailService {
 		});
 	}
 
+	/**
+	 * Send an admin's invitation to create an account. Never throws; resolves to whether the server
+	 * accepted the mail.
+	 */
+	static async sendInvitationEmail(
+		to: string,
+		rawToken: string,
+		options: { inviterName: string | null; validForMs: number },
+	) {
+		const inviter = options.inviterName ?? "An administrator";
+		return this.send(to, `${AppConstants.APP_NAME} — You're invited`, "invitation", {
+			title: `You're invited to ${AppConstants.APP_NAME}`,
+			paragraphs: [
+				`${inviter} invited you to create a ${AppConstants.APP_NAME} account with this email address.`,
+			],
+			button: { label: "Accept invitation", url: this.invitationLinkURL(rawToken) },
+			note: `This invitation expires in ${describeDuration(options.validForMs)}.`,
+			footer: "If you did not expect this invitation, you can ignore this email.",
+		});
+	}
+
+	/** The link to the frontend page that accepts invitations. */
+	static invitationLinkURL(rawToken: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return `${appUrl}/invitation?token=${encodeURIComponent(rawToken)}`;
+	}
+
 	/** `value` with the characters that mean something in HTML escaped. */
 	static escapeHtml(value: string) {
 		return value

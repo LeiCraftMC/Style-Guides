@@ -725,6 +725,30 @@ the address) and `last_used_at`, written with the hourly renewal, so it adds no 
 - Writing `last_used_at` on every request: a write per request for minute precision nobody needs.
 - Storing the full address: the network is enough to recognise one's own devices.
 
+## 43. Invitations are on by default
+
+**Context:** With registration closed, which it is by default, an admin had to create an account
+and choose its password. Iventworks had invitations; adopting them meant fixing what they got
+wrong: accepting ran argon2 before looking up the token and limited failures per token (so every
+guess was free), sending again reset the validity to 7 days, the address check was a select before
+an insert, the conflict messages didn't say which field was taken, a signed-in visitor was sent
+away from the page without a word, and accepted invitations kept the address forever.
+
+**Decision:** Invitations are in the templates, on by default. One open invitation per address (a
+partial unique index), none for an address with an account. Accepting looks the token up before
+hashing the password, limits failures per client, re-checks in the transaction that creates the
+account, gives distinct conflict messages, and is refused while signed in (the page says so and
+offers to sign out). Sending again keeps the chosen validity. The link is emailed or, without
+email, returned to the admin once. Accepting verifies the address. Housekeeping deletes expired
+invitations and clears accepted addresses after 30 days. See
+[10 › Invitations](10-auth.md#invitations).
+
+**Rejected:**
+
+- GET for inspecting an invitation: the token would end up in request logs.
+- Keeping accepted invitations' addresses: the account already has it, and the audit log keeps
+  the event.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

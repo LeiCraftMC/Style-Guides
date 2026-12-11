@@ -8,6 +8,7 @@ import type { AuditLogEntry } from "./types";
 const ACTION_LABELS: Record<string, string> = {
 	"auth.login": "Sign-in",
 	"auth.logout": "Sign-out",
+	"session.revoke": "Session signed out",
 	"password.change": "Password change",
 	"password.reset_request": "Password reset request",
 	"password.reset": "Password reset",
@@ -17,18 +18,28 @@ const ACTION_LABELS: Record<string, string> = {
 	"account.delete": "Account deleted",
 	"user.create": "User created",
 	"user.update": "User updated",
-	"user.password_set": "Password set by an admin",
+	"user.disable": "User disabled",
+	"user.enable": "User enabled",
+	"user.sign_out": "Signed out everywhere",
+	"user.password_link": "Password link sent",
+	"user.password_set": "Temporary password set",
 	"user.delete": "User deleted",
+	"invitation.create": "Invitation sent",
+	"invitation.resend": "Invitation sent again",
+	"invitation.revoke": "Invitation revoked",
+	"invitation.accept": "Invitation accepted",
 };
 
 /** Filter choices: the part of an action before the dot matches all of its actions. */
 export const AUDIT_ACTION_GROUPS = [
 	{ label: "All actions", value: "all" },
 	{ label: "Sign-in and sign-out", value: "auth" },
+	{ label: "Sessions", value: "session" },
 	{ label: "Passwords", value: "password" },
 	{ label: "API keys", value: "api_key" },
 	{ label: "Own account", value: "account" },
 	{ label: "User management", value: "user" },
+	{ label: "Invitations", value: "invitation" },
 ];
 
 export const AUDIT_OUTCOMES = [

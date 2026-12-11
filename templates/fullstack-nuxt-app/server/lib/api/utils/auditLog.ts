@@ -42,13 +42,17 @@ export namespace AuditLog {
 		"user.password_link",
 		"user.password_set",
 		"user.delete",
+		"invitation.create",
+		"invitation.resend",
+		"invitation.revoke",
+		"invitation.accept",
 	] as const;
 	export type Action = (typeof ACTIONS)[number];
 
 	export const OUTCOMES = ["success", "failure", "denied"] as const;
 	export type Outcome = (typeof OUTCOMES)[number];
 
-	export const TARGET_TYPES = ["user", "session", "api_key"] as const;
+	export const TARGET_TYPES = ["user", "session", "api_key", "invitation"] as const;
 	export type TargetType = (typeof TARGET_TYPES)[number];
 
 	export interface Target {

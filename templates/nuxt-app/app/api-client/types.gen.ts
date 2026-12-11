@@ -240,6 +240,143 @@ export type PostAuthResetPasswordRequestResponses = {
 
 export type PostAuthResetPasswordRequestResponse = PostAuthResetPasswordRequestResponses[keyof PostAuthResetPasswordRequestResponses];
 
+export type PostAuthInvitationsInspectData = {
+    body: {
+        /**
+         * The token from the invitation link
+         */
+        token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/invitations/inspect';
+};
+
+export type PostAuthInvitationsInspectErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Too many invalid invitations. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many invalid invitations. Try again later.';
+    };
+};
+
+export type PostAuthInvitationsInspectError = PostAuthInvitationsInspectErrors[keyof PostAuthInvitationsInspectErrors];
+
+export type PostAuthInvitationsInspectResponses = {
+    /**
+     * Invitation found
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Invitation found';
+        data: {
+            /**
+             * The account will be created with this address
+             */
+            email: string;
+            role: 'admin' | 'user';
+            expires_at: number;
+            /**
+             * The display name of the admin who invited
+             */
+            invited_by: string | null;
+        };
+    };
+};
+
+export type PostAuthInvitationsInspectResponse = PostAuthInvitationsInspectResponses[keyof PostAuthInvitationsInspectResponses];
+
+export type PostAuthInvitationsAcceptData = {
+    body: {
+        /**
+         * The token from the invitation link
+         */
+        token: string;
+        username: string;
+        display_name: string;
+        /**
+         * New password for the account: 15–128 characters, not a common password
+         */
+        password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/invitations/accept';
+};
+
+export type PostAuthInvitationsAcceptErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * You are signed in. Sign out to accept the invitation.
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are signed in. Sign out to accept the invitation.';
+    };
+    /**
+     * Conflict: Username already in use / An account with this email already exists
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Username already in use / An account with this email already exists';
+    };
+    /**
+     * Too many invalid invitations. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many invalid invitations. Try again later.';
+    };
+};
+
+export type PostAuthInvitationsAcceptError = PostAuthInvitationsAcceptErrors[keyof PostAuthInvitationsAcceptErrors];
+
+export type PostAuthInvitationsAcceptResponses = {
+    /**
+     * Invitation accepted
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Invitation accepted';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
+            token: string;
+        };
+    };
+};
+
+export type PostAuthInvitationsAcceptResponse = PostAuthInvitationsAcceptResponses[keyof PostAuthInvitationsAcceptResponses];
+
 export type DeleteAccountData = {
     body?: never;
     path?: never;
@@ -1478,7 +1615,7 @@ export type GetAdminAuditLogData = {
          */
         user_id?: number;
         actor_user_id?: number;
-        target_type?: 'user' | 'session' | 'api_key';
+        target_type?: 'user' | 'session' | 'api_key' | 'invitation';
         target_id?: string;
         /**
          * Earliest `created_at`, in ms
@@ -1544,3 +1681,241 @@ export type GetAdminAuditLogResponses = {
 };
 
 export type GetAdminAuditLogResponse = GetAdminAuditLogResponses[keyof GetAdminAuditLogResponses];
+
+export type GetAdminInvitationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+        status?: 'pending' | 'accepted' | 'expired';
+    };
+    url: '/admin/invitations';
+};
+
+export type GetAdminInvitationsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+};
+
+export type GetAdminInvitationsError = GetAdminInvitationsErrors[keyof GetAdminInvitationsErrors];
+
+export type GetAdminInvitationsResponses = {
+    /**
+     * Invitations retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Invitations retrieved successfully';
+        data: {
+            items: Array<{
+                id: number;
+                /**
+                 * Cleared 30 days after the invitation was accepted
+                 */
+                email: string | null;
+                role: 'admin' | 'user';
+                invited_by: number | null;
+                created_at: number;
+                expires_at: number;
+                accepted_at: number | null;
+                accepted_user_id: number | null;
+                status: 'pending' | 'accepted' | 'expired';
+            }>;
+            total: number;
+        };
+    };
+};
+
+export type GetAdminInvitationsResponse = GetAdminInvitationsResponses[keyof GetAdminInvitationsResponses];
+
+export type PostAdminInvitationsData = {
+    body: {
+        email: string;
+        role?: 'admin' | 'user';
+        valid_for_days?: number;
+    };
+    path?: never;
+    query?: never;
+    url: '/admin/invitations';
+};
+
+export type PostAdminInvitationsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: An account with this email exists / This email already has an open invitation
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: An account with this email exists / This email already has an open invitation';
+    };
+};
+
+export type PostAdminInvitationsError = PostAdminInvitationsErrors[keyof PostAdminInvitationsErrors];
+
+export type PostAdminInvitationsResponses = {
+    /**
+     * Invitation created
+     */
+    201: {
+        success: true;
+        code: 201;
+        message: 'Invitation created';
+        data: {
+            id: number;
+            /**
+             * Cleared 30 days after the invitation was accepted
+             */
+            email: string | null;
+            role: 'admin' | 'user';
+            invited_by: number | null;
+            created_at: number;
+            expires_at: number;
+            accepted_at: number | null;
+            accepted_user_id: number | null;
+            status: 'pending' | 'accepted' | 'expired';
+            delivery: {
+                /**
+                 * Whether the invitation went out by email
+                 */
+                email_sent: boolean;
+                /**
+                 * The invitation link, only when it could not be emailed: pass it on. It is shown this once.
+                 */
+                link: string | null;
+                expires_at: number;
+            };
+        };
+    };
+};
+
+export type PostAdminInvitationsResponse = PostAdminInvitationsResponses[keyof PostAdminInvitationsResponses];
+
+export type PostAdminInvitationsByInvitationIdResendData = {
+    body?: never;
+    path: {
+        invitationId: number;
+    };
+    query?: never;
+    url: '/admin/invitations/{invitationId}/resend';
+};
+
+export type PostAdminInvitationsByInvitationIdResendErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * Invitation not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Invitation not found';
+    };
+    /**
+     * Conflict: The invitation was already accepted
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The invitation was already accepted';
+    };
+};
+
+export type PostAdminInvitationsByInvitationIdResendError = PostAdminInvitationsByInvitationIdResendErrors[keyof PostAdminInvitationsByInvitationIdResendErrors];
+
+export type PostAdminInvitationsByInvitationIdResendResponses = {
+    /**
+     * Invitation sent again
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Invitation sent again';
+        data: {
+            /**
+             * Whether the invitation went out by email
+             */
+            email_sent: boolean;
+            /**
+             * The invitation link, only when it could not be emailed: pass it on. It is shown this once.
+             */
+            link: string | null;
+            expires_at: number;
+        };
+    };
+};
+
+export type PostAdminInvitationsByInvitationIdResendResponse = PostAdminInvitationsByInvitationIdResendResponses[keyof PostAdminInvitationsByInvitationIdResendResponses];
+
+export type DeleteAdminInvitationsByInvitationIdData = {
+    body?: never;
+    path: {
+        invitationId: number;
+    };
+    query?: never;
+    url: '/admin/invitations/{invitationId}';
+};
+
+export type DeleteAdminInvitationsByInvitationIdErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * Invitation not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Invitation not found';
+    };
+    /**
+     * Conflict: The invitation was already accepted
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The invitation was already accepted';
+    };
+};
+
+export type DeleteAdminInvitationsByInvitationIdError = DeleteAdminInvitationsByInvitationIdErrors[keyof DeleteAdminInvitationsByInvitationIdErrors];
+
+export type DeleteAdminInvitationsByInvitationIdResponses = {
+    /**
+     * Invitation revoked
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Invitation revoked';
+        data: null;
+    };
+};
+
+export type DeleteAdminInvitationsByInvitationIdResponse = DeleteAdminInvitationsByInvitationIdResponses[keyof DeleteAdminInvitationsByInvitationIdResponses];

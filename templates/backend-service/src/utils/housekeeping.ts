@@ -1,5 +1,6 @@
-import { and, isNotNull, lte, or } from "drizzle-orm";
+import { and, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { SessionHandler } from "../api/utils/authHandler";
+import { Invitations } from "../api/utils/invitations";
 import { DB } from "../db";
 import { ConfigHandler } from "./config";
 import { Logger } from "./logger";
@@ -60,12 +61,33 @@ export class Housekeeping {
 							.all().length
 					: 0;
 
-			return { sessions, passwordResets, auditEntries, auditAddresses };
+			// Expired invitations stay listed (to be sent again) for a while; accepted ones lose the
+			// address after the same time.
+			const keepSince = now - Invitations.RETENTION_MS;
+			const invitations = tx
+				.delete(DB.Tables.invitations)
+				.where(
+					and(
+						isNull(DB.Tables.invitations.accepted_at),
+						lte(DB.Tables.invitations.expires_at, keepSince),
+					),
+				)
+				.returning({ id: DB.Tables.invitations.id })
+				.all().length;
+			tx
+				.update(DB.Tables.invitations)
+				.set({ email: null })
+				.where(
+					and(lte(DB.Tables.invitations.accepted_at, keepSince), isNotNull(DB.Tables.invitations.email)),
+				)
+				.run();
+
+			return { sessions, passwordResets, auditEntries, auditAddresses, invitations };
 		});
 
 		if (Object.values(removed).some((count) => count > 0)) {
 			Logger.info(
-				`Housekeeping removed ${removed.sessions} expired sessions, ${removed.passwordResets} expired password-reset links and ${removed.auditEntries} audit log entries, and cleared the addresses of ${removed.auditAddresses} more.`,
+				`Housekeeping removed ${removed.sessions} expired sessions, ${removed.passwordResets} expired password-reset links, ${removed.invitations} expired invitations and ${removed.auditEntries} audit log entries, and cleared the addresses of ${removed.auditAddresses} more.`,
 			);
 		}
 

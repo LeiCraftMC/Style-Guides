@@ -28,6 +28,7 @@ my-service/
 │   │   ├── utils/
 │   │   │   ├── api-res.ts          # `APIResponse` — envelope helpers + Schema/Utils/Types
 │   │   │   ├── auditLog.ts         # `AuditLog` — the security trail
+│   │   │   ├── invitations.ts      # `Invitations` — admin invitations
 │   │   │   ├── apiVersionRouter.ts # `APIVersionRouter` base class
 │   │   │   ├── authHandler.ts      # AuthUtils, SessionHandler, APIKeyHandler, AuthHandler
 │   │   │   ├── clientIP.ts         # `getClientIP` / `getClientRateLimitKey`
@@ -42,9 +43,9 @@ my-service/
 │   │       ├── docs/index.ts       # `DOCS_TAGS`
 │   │       ├── middleware/auth.ts  # `authMiddlewareV1`
 │   │       └── routes/
-│   │           ├── auth/{index,model}.ts        + reset-password/{index,model}.ts
+│   │           ├── auth/{index,model}.ts        + reset-password/, invitations/{index,model}.ts
 │   │           ├── account/{index,model}.ts     + apikeys/, preferences/, sessions/{index,model}.ts
-│   │           └── admin/index.ts               + users/, audit-log/{index,model}.ts
+│   │           └── admin/index.ts               + users/, invitations/, audit-log/{index,model}.ts
 │   ├── db/{index,schema,utils}.ts  # `DB` (DB.Tables / DB.Models) + Drizzle schema + SQLUtils
 │   ├── tasks/{index,sampleTask,utils}.ts        # `TaskScheduler` — persisted background tasks
 │   └── utils/
@@ -64,7 +65,7 @@ my-service/
 │   └── db-utils.ts                 # ensures ./data/ exists before drizzle-kit runs
 ├── tests/
 │   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
-│   ├── foundations.test.ts  security-rules.test.ts
+│   ├── foundations.test.ts  invitations.test.ts  security-rules.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # binary + drizzle/migrations on debian:stable-slim
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
@@ -111,7 +112,7 @@ my-app/
 │   │   └── dashboard/
 │   │       ├── index.vue  settings.vue  settings/{index,security}.vue
 │   │       ├── apikeys/{index.vue, [api_key_id].vue, [api_key_id]/index.vue}
-│   │       └── admin/users/{index,[id]}.vue, admin/audit-log.vue
+│   │       └── admin/users/{index,[id]}.vue, admin/invitations.vue, admin/audit-log.vue
 │   └── utils/{abstractStore,auditLog,routeMatcher,format,roles,safeRedirectPath,types,url,userAgent}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}
 ├── scripts/{api-client-generate,patch-api-client}.ts   # api-client generation + patch (see 05)
@@ -195,7 +196,8 @@ my-app/
 │   └── compile/  entrypoint.ts     # present, not wired to a script; no working binary (see 14)
 ├── tests/
 │   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
-│   ├── foundations.test.ts  security-rules.test.ts  safe-redirect-path.test.ts
+│   ├── foundations.test.ts  invitations.test.ts  security-rules.test.ts
+│   ├── safe-redirect-path.test.ts
 │   ├── audit-log-display.test.ts  format.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}

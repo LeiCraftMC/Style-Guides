@@ -167,6 +167,7 @@ The template's tables:
 | `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`; `user_agent`, `ip` (the network only) and `last_used_at` for the user's session list; `password_change_required`. |
 | `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable; `user_disabled`, a copy like `user_role`. |
 | `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
+| `invitations` | `invitations` | Admin invitations ([10 › Invitations](10-auth.md#invitations)): `token_hash`, `email` (one open invitation per address), `role`, `invited_by`, `valid_for_ms`, `expires_at`, `accepted_at`, `accepted_user_id`. |
 | `audit_log` | `auditLog` | The security trail ([10 › Audit log](10-auth.md#audit-log)): actor, action, outcome, target, IP address, user agent, details; no foreign keys. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |
 | `scheduled_tasks` (+ `scheduled_tasks_paused_state`) | `scheduled_tasks`, `scheduled_tasks_paused_state` | `TaskScheduler` persistence. |

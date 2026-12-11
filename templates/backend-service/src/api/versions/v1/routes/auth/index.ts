@@ -305,3 +305,4 @@ router.post(
 );
 
 router.route("/", (await import("./reset-password")).router);
+router.route("/", (await import("./invitations")).router);

@@ -78,6 +78,49 @@ export const zPostAuthResetPasswordRequestResponse = z.object({
     data: z.null()
 });
 
+export const zPostAuthInvitationsInspectBody = z.object({
+    token: z.string().min(1).max(256)
+});
+
+/**
+ * Invitation found
+ */
+export const zPostAuthInvitationsInspectResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Invitation found'),
+    data: z.object({
+        email: z.string(),
+        role: z.enum(['admin', 'user']),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        invited_by: z.string().nullable()
+    })
+});
+
+export const zPostAuthInvitationsAcceptBody = z.object({
+    token: z.string().min(1).max(256),
+    username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
+    display_name: z.string().min(1).max(64),
+    password: z.string().min(15).max(128)
+});
+
+/**
+ * Invitation accepted
+ */
+export const zPostAuthInvitationsAcceptResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Invitation accepted'),
+    data: z.object({
+        user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        user_role: z.enum(['admin', 'user']),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_change_required: z.boolean(),
+        token: z.string()
+    })
+});
+
 /**
  * Account deleted successfully
  */
@@ -585,7 +628,8 @@ export const zGetAdminAuditLogQuery = z.object({
     target_type: z.enum([
         'user',
         'session',
-        'api_key'
+        'api_key',
+        'invitation'
     ]).optional(),
     target_id: z.string().min(1).max(128).optional(),
     from: z.int().gte(0).lte(9007199254740991).optional(),
@@ -627,4 +671,108 @@ export const zGetAdminAuditLogResponse = z.object({
         })),
         next_cursor: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
     })
+});
+
+export const zGetAdminInvitationsQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(25),
+    offset: z.int().gte(0).lte(9007199254740991).optional().default(0),
+    status: z.enum([
+        'pending',
+        'accepted',
+        'expired'
+    ]).optional()
+});
+
+/**
+ * Invitations retrieved successfully
+ */
+export const zGetAdminInvitationsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Invitations retrieved successfully'),
+    data: z.object({
+        items: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            email: z.string().nullable(),
+            role: z.enum(['admin', 'user']),
+            invited_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            accepted_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            accepted_user_id: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            status: z.enum([
+                'pending',
+                'accepted',
+                'expired'
+            ])
+        })),
+        total: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAdminInvitationsBody = z.object({
+    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
+    role: z.enum(['admin', 'user']).optional().default('user'),
+    valid_for_days: z.int().gte(1).lte(30).optional().default(7)
+});
+
+/**
+ * Invitation created
+ */
+export const zPostAdminInvitationsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(201),
+    message: z.literal('Invitation created'),
+    data: z.object({
+        id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        email: z.string().nullable(),
+        role: z.enum(['admin', 'user']),
+        invited_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        accepted_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        accepted_user_id: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        status: z.enum([
+            'pending',
+            'accepted',
+            'expired'
+        ]),
+        delivery: z.object({
+            email_sent: z.boolean(),
+            link: z.string().nullable(),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        })
+    })
+});
+
+export const zPostAdminInvitationsByInvitationIdResendPath = z.object({
+    invitationId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Invitation sent again
+ */
+export const zPostAdminInvitationsByInvitationIdResendResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Invitation sent again'),
+    data: z.object({
+        email_sent: z.boolean(),
+        link: z.string().nullable(),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zDeleteAdminInvitationsByInvitationIdPath = z.object({
+    invitationId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Invitation revoked
+ */
+export const zDeleteAdminInvitationsByInvitationIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Invitation revoked'),
+    data: z.null()
 });

@@ -110,6 +110,38 @@ export const apiKeys = sqliteTable("api_keys", {
 });
 
 /**
+ * An admin's invitation to create an account (docs/10 › Invitations). The link carries the token;
+ * the row keeps only its SHA3-256 hash.
+ *
+ * @deprecated Use DB.Tables.invitations to access this table.
+ */
+export const invitations = sqliteTable(
+	"invitations",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement("id"),
+		token_hash: text().notNull().unique(),
+		// Lower-cased; the account is created with it. Cleared a while after the invitation was
+		// accepted (housekeeping), so it doesn't stay forever.
+		email: text(),
+		role: text({ enum: UserAccountSettings.Roles }).notNull().default("user"),
+		// The admin who sent it; no foreign key, like the audit log.
+		invited_by: integer(),
+		// The validity the admin chose; sending the invitation again starts it over.
+		valid_for_ms: integer().notNull(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer().notNull(),
+		accepted_at: integer(),
+		accepted_user_id: integer(),
+	},
+	(table) => [
+		// One open invitation per address.
+		uniqueIndex("invitations_open_email_unique")
+			.on(sql`lower(${table.email})`)
+			.where(sql`${table.accepted_at} IS NULL`),
+	],
+);
+
+/**
  * The security trail (docs/10 › Audit log). Rows are never updated, except that `ip` and
  * `user_agent` are cleared after `AUDIT_LOG_IP_RETENTION_DAYS`, and never deleted before
  * `AUDIT_LOG_RETENTION_DAYS`. Write them with `AuditLog.record`.

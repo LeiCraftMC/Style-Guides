@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { type GenerateSpecOptions } from "hono-openapi";
+import type { GenerateSpecOptions } from "hono-openapi";
 import { AppConstants } from "../../../utils/constants";
 import { APIVersionRouter } from "../../utils/apiVersionRouter";
 import { DOCS_TAGS } from "./docs";
@@ -61,7 +61,11 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 			},
 			{
 				name: DOCS_TAGS.ADMIN_API.BASE,
-				tags: [DOCS_TAGS.ADMIN_API.USERS, DOCS_TAGS.ADMIN_API.AUDIT_LOG],
+				tags: [
+					DOCS_TAGS.ADMIN_API.USERS,
+					DOCS_TAGS.ADMIN_API.INVITATIONS,
+					DOCS_TAGS.ADMIN_API.AUDIT_LOG,
+				],
 			},
 		],
 
@@ -107,6 +111,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "Users",
 				parent: DOCS_TAGS.ADMIN_API.BASE,
 				description: "Endpoints for user management",
+			},
+			{
+				name: DOCS_TAGS.ADMIN_API.INVITATIONS,
+				// @ts-ignore
+				"x-displayName": "Invitations",
+				summary: "Invitations",
+				parent: DOCS_TAGS.ADMIN_API.BASE,
+				description: "Invite people to create an account; the accepting side is under Authentication",
 			},
 			{
 				name: DOCS_TAGS.ADMIN_API.AUDIT_LOG,

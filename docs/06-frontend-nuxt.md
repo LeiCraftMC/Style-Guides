@@ -322,7 +322,7 @@ app/
     dashboard/                    # <DashboardPageHeader> <DashboardPageBody> <DashboardModal>
                                   # <DashboardDeleteModal> <DashboardDataTable> <DashboardUserMenu>
                                   # <DashboardAuditLogTable>
-    dashboard/admin/              # <DashboardAdminUserActions> <DashboardAdminPasswordLinkModal>
+    dashboard/admin/              # <DashboardAdminUserActions> <DashboardAdminLinkModal>
     form/DateRangePicker.vue      # <FormDateRangePicker>
     img/{AppLogo,AppIcon}.vue     # <ImgAppLogo> <ImgAppIcon>
     layout/{Header,Footer}.vue    # <LayoutHeader> <LayoutFooter>
@@ -345,6 +345,7 @@ app/
       apikeys/[api_key_id]/index.vue
       admin/users/index.vue       # paged list, create
       admin/users/[id].vue        # one user: details, actions, activity
+      admin/invitations.vue
       admin/audit-log.vue
   utils/{abstractStore,auditLog,routeMatcher,types,format,roles,url,userAgent}.ts
 public/{favicon.ico, robots.txt, static/logo/icon.{svg,png}, static/utils/sitemap.xml}
@@ -407,11 +408,13 @@ Delete whatever your project doesn't need.
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
 | `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
 | `/auth/signup` | `auth` | Signup form, **UI only** — the backend has no register route yet |
+| `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
 | `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password, sessions + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
 | `/dashboard/admin/users`, `/dashboard/admin/users/<id>` | `dashboard` | Admin-only user management: a paged, filtered list; a user's page with actions and activity |
+| `/dashboard/admin/invitations` | `dashboard` | Admin-only invitations: send, send again, revoke |
 | `/dashboard/admin/audit-log` | `dashboard` | Admin-only audit log: security events, filters, paging |
 
 Trimming it down:

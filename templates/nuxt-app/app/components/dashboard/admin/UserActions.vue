@@ -333,7 +333,12 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 		</div>
 	</DashboardModal>
 
-	<DashboardAdminPasswordLinkModal v-model:open="linkOpen" :link="passwordLink" :username="user.username" />
+	<DashboardAdminLinkModal
+		v-model:open="linkOpen"
+		:link="passwordLink"
+		title="Password link"
+		:description="`With this link ${user.username} chooses a new password; anyone who has it can.`"
+	/>
 
 	<DashboardDeleteModal
 		v-model:open="deleteOpen"

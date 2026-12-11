@@ -4,7 +4,12 @@ import { AuthHandler } from "../../../utils/authHandler";
 
 // Endpoints that stay reachable with a malformed, invalid or expired token (login, signup,
 // password reset), so a stale session cookie can never lock a user out of signing in again.
-const PUBLIC_AUTH_PATHS = ["/v1/auth/login", "/v1/auth/signup", "/v1/auth/reset-password"];
+const PUBLIC_AUTH_PATHS = [
+	"/v1/auth/login",
+	"/v1/auth/signup",
+	"/v1/auth/reset-password",
+	"/v1/auth/invitations",
+];
 
 // What a session signed in with a temporary password may do until the password is changed.
 const PASSWORD_CHANGE_ROUTES = [

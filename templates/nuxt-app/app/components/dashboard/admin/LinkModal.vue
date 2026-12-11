@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
- * Shows a link to choose a password that could not be emailed, so the admin can pass it on.
- * It is shown this once: the server keeps only its hash.
+ * Shows a link that could not be emailed (a password link, an invitation), so the admin can pass
+ * it on. It is shown this once: the server keeps only its hash.
  */
-import type { PasswordLink } from "~/utils/types";
-
 const props = defineProps<{
-	link: PasswordLink | null;
-	username: string;
+	link: { link: string | null; expires_at: number } | null;
+	title: string;
+	/** Who gets the link and what it allows, in a sentence. */
+	description: string;
 }>();
 
 const open = defineModel<boolean>("open", { required: true });
@@ -30,11 +30,11 @@ async function copyLink() {
 </script>
 
 <template>
-	<DashboardModal v-model:open="open" title="Password link" icon="i-lucide-link" icon-color="amber">
+	<DashboardModal v-model:open="open" :title="props.title" icon="i-lucide-link" icon-color="amber">
 		<div class="space-y-4">
 			<p class="text-sm text-slate-300">
-				The link could not be emailed. Pass it on to <strong>{{ props.username }}</strong> over a channel
-				you trust; anyone with it can set the account's password. It is shown only now.
+				{{ props.description }} The link could not be emailed: pass it on over a channel you trust. It is
+				shown only now.
 			</p>
 
 			<div class="flex items-center gap-2">

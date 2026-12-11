@@ -51,6 +51,11 @@ const adminItems: NavigationMenuItem[] = [
 		to: "/dashboard/admin/users",
 	},
 	{
+		label: "Invitations",
+		icon: "i-lucide-mail-plus",
+		to: "/dashboard/admin/invitations",
+	},
+	{
 		label: "Audit Log",
 		icon: "i-lucide-scroll-text",
 		to: "/dashboard/admin/audit-log",

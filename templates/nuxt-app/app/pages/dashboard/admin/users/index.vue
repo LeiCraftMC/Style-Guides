@@ -263,5 +263,10 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 		</UForm>
 	</DashboardModal>
 
-	<DashboardAdminPasswordLinkModal v-model:open="linkOpen" :link="createdLink" :username="createdUsername" />
+	<DashboardAdminLinkModal
+		v-model:open="linkOpen"
+		:link="createdLink"
+		title="Password link"
+		:description="`With this link ${createdUsername} chooses a password; anyone who has it can.`"
+	/>
 </template>

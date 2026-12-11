@@ -116,12 +116,29 @@ access, except for rejecting bad credentials:
 ```ts
 // Endpoints that stay reachable with a malformed, invalid or expired token (login, signup,
 // password reset), so a stale session cookie can never lock a user out of signing in again.
-const PUBLIC_AUTH_PATHS = ["/v1/auth/login", "/v1/auth/signup", "/v1/auth/reset-password"];
+const PUBLIC_AUTH_PATHS = [
+	"/v1/auth/login",
+	"/v1/auth/signup",
+	"/v1/auth/reset-password",
+	"/v1/auth/invitations",
+];
+
+// What a session signed in with a temporary password may do until the password is changed.
+const PASSWORD_CHANGE_ROUTES = [
+	"GET /v1/account",
+	"PUT /v1/account/password",
+	"GET /v1/auth/session",
+	"POST /v1/auth/logout",
+];
 
 // `c.req.path` is the full request path. Compare from `/v1/` on, so this also works when the
 // API is mounted under a prefix (the full-stack template serves it at `/api/v1/...`).
+function versionedPath(fullPath: string) {
+	return fullPath.slice(Math.max(fullPath.indexOf("/v1/"), 0)).replace(/\/$/, "");
+}
+
 function isPublicAuthPath(fullPath: string) {
-	const path = fullPath.slice(Math.max(fullPath.indexOf("/v1/"), 0));
+	const path = versionedPath(fullPath);
 	return PUBLIC_AUTH_PATHS.some((publicPath) => path.startsWith(publicPath));
 }
 
@@ -158,6 +175,14 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 		return APIResponse.unauthorized(c, "Invalid or expired token");
 	}
 
+	if (
+		authContext.type === "session" &&
+		authContext.password_change_required &&
+		!PASSWORD_CHANGE_ROUTES.includes(`${c.req.method} ${versionedPath(c.req.path)}`)
+	) {
+		return APIResponse.forbidden(c, "Change your temporary password first");
+	}
+
 	AuthHandler.AuthContext.set(c, authContext);
 
 	return await next();
@@ -168,6 +193,8 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
   paths (prefix match, so `/v1/auth/reset-password/request` is included).
 - `/v1/auth/signup` is pre-listed for when a project adds registration; the template has no signup
   route.
+- A session signed in with a temporary password reaches only `PASSWORD_CHANGE_ROUTES`; everything
+  else answers 403 ([Account states](#account-states-and-user-management)).
 
 **Access is enforced by router guards and handlers:**
 
@@ -178,6 +205,7 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 | `GET /auth/session`, `POST /auth/logout` | `type === "session"` (in the handler) | 401 |
 | `POST /auth/login` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
 | `POST /auth/reset-password`, `POST /auth/reset-password/request` | `type === "unauthenticated"` | 401 `"You are already authenticated"` |
+| `POST /auth/invitations/accept` | `type === "unauthenticated"` | 403 `"You are signed in. Sign out to accept the invitation."` |
 
 There are no `requireSession` / `requireAdmin` helpers — write a guard on the router (see
 [04 — Authentication middleware](04-backend-hono.md#authentication-middleware)) or check
@@ -487,6 +515,37 @@ hours (`temporary_password_expires_at`). A session signed in with it carries
 `PUT /v1/account/password`, `GET /v1/auth/session` and `POST /v1/auth/logout` answer; every other
 route answers 403 `"Change your temporary password first"`. Changing it lifts that for the same
 session, and the frontend's route guard keeps the user on the security page until then.
+
+## Invitations
+
+Admins invite people to create an account
+([17 #43](17-decisions.md#43-invitations-are-on-by-default)). An invitation is bound to an email
+address and a role; accepting it creates the account with that address, already verified, and
+signs in.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/admin/invitations` | `{ items, total }` with each invitation's `status` (`pending`, `accepted`, `expired`); `status`, `limit`, `offset`. |
+| `POST /v1/admin/invitations` | `{ email, role?, valid_for_days? }` (1–30, default 7). Emails the link, or returns it once in `delivery` when it can't be emailed. |
+| `POST /v1/admin/invitations/:invitationId/resend` | A new link (the old one stops working), valid for as long as first chosen; works for expired invitations. |
+| `DELETE /v1/admin/invitations/:invitationId` | Revokes an invitation that isn't accepted. |
+| `POST /v1/auth/invitations/inspect` | `{ token }` → the invitation's address, role, expiry and the inviting admin's display name. |
+| `POST /v1/auth/invitations/accept` | `{ token, username, display_name, password }` → the login response. |
+
+- One open invitation per address (a partial unique index on `lower(email)`), and none for an
+  address that has an account (409 for both). An expired invitation is replaced by a new one.
+- The token is 32 random bytes; the row keeps its SHA3-256. The public endpoints take it in a POST
+  body, so it stays out of request logs, and they are public auth paths, so a stale session cookie
+  doesn't get in the way.
+- Accepting looks the token up **before** hashing the password, so unknown tokens cost no argon2;
+  after 10 unknown or expired tokens from one client within 15 minutes it answers 429. It checks
+  the invitation again in the transaction that creates the account, and answers 409
+  `"Username already in use"` or `"An account with this email already exists"` separately.
+- Accepting is refused while signed in (403). The page `/invitation?token=…` says so and offers to
+  sign out, instead of sending the visitor away.
+- Housekeeping deletes invitations 30 days after they expired and clears the address of accepted
+  ones 30 days after acceptance.
+- Every step is recorded in the audit log (`invitation.create`, `.resend`, `.revoke`, `.accept`).
 
 ## Audit log
 
