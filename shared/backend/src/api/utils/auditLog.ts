@@ -26,6 +26,7 @@ export namespace AuditLog {
 	export const ACTIONS = [
 		"auth.login",
 		"auth.logout",
+		"session.revoke",
 		"password.change",
 		"password.reset_request",
 		"password.reset",
@@ -35,6 +36,10 @@ export namespace AuditLog {
 		"account.delete",
 		"user.create",
 		"user.update",
+		"user.disable",
+		"user.enable",
+		"user.sign_out",
+		"user.password_link",
 		"user.password_set",
 		"user.delete",
 	] as const;

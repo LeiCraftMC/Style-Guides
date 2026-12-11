@@ -91,6 +91,17 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	await useUserInfoStore().refresh();
 	await useOnboardingStore().clear();
 
+	if (result.data.password_change_required) {
+		toast.add({
+			title: "Choose your own password",
+			description: "You signed in with a temporary password. Replace it to continue.",
+			icon: "i-lucide-key-round",
+			color: "warning",
+		});
+		await navigateTo("/dashboard/settings/security");
+		return;
+	}
+
 	toast.add({
 		title: "Login Successful",
 		description: "You have been logged in successfully.",

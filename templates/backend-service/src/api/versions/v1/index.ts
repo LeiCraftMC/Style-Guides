@@ -55,6 +55,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 					DOCS_TAGS.ACCOUNT,
 					DOCS_TAGS.ACCOUNT_API_KEYS,
 					DOCS_TAGS.ACCOUNT_PREFERENCES,
+					DOCS_TAGS.ACCOUNT_SESSIONS,
 					DOCS_TAGS.AUTHENTICATION,
 				],
 			},
@@ -84,6 +85,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "Preferences",
 				parent: DOCS_TAGS.ACCOUNT,
 				description: "Endpoints for managing account preferences (e.g. remote email content policy)",
+			},
+			{
+				name: DOCS_TAGS.ACCOUNT_SESSIONS,
+				// @ts-ignore
+				"x-displayName": "Sessions",
+				summary: "Sessions",
+				parent: DOCS_TAGS.ACCOUNT,
+				description: "The account's signed-in sessions: list them, sign one or all others out",
 			},
 
 			{

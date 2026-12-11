@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+export namespace ApiHelperModels {
+	/**
+	 * A boolean query parameter: exactly "true" or "false", nothing else (like config booleans,
+	 * docs/17 #20). `z.coerce.boolean()` would read "false" as true.
+	 */
+	export const QueryBoolean = z.enum(["true", "false"]).transform((value) => value === "true");
+}
+
 export namespace ApiHelperModels.ListAll {
 	export const Query = z.object({
 		limit: z.coerce.number().int().positive().min(1).max(100).default(10),

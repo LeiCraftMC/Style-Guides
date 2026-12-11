@@ -299,16 +299,23 @@ export namespace AdminUsersModel {
 	export type SafeUser = z.infer<typeof SafeUser>;
 }
 
-export namespace AdminUsersModel.GetAll {
+export namespace AdminUsersModel.List {
 	export const Query = z.object({
-		role: UserAccountSettings.Role.optional(),
+		limit: z.coerce.number().int().min(1).max(100).default(25),
+		offset: z.coerce.number().int().min(0).default(0),
 		search: z.string().min(1).max(64).optional(),
-		limit: z.coerce.number().int().min(1).max(100).optional(),
-		offset: z.coerce.number().int().min(0).optional(),
+		role: UserAccountSettings.Role.optional(),
+		status: z.enum(["active", "disabled"]).optional(),
+		verified: ApiHelperModels.QueryBoolean.optional(),
+		sort: z.enum(["created_at", "username", "last_login_at"]).default("created_at"),
+		order: z.enum(["asc", "desc"]).default("desc"),
 	});
 	export type Query = z.infer<typeof Query>;
 
-	export const Response = z.array(AdminUsersModel.SafeUser);
+	export const Response = z.object({
+		items: z.array(AdminUsersModel.SafeUser),
+		total: z.number().int(),
+	});
 	export type Response = z.infer<typeof Response>;
 }
 
@@ -326,11 +333,14 @@ export namespace AdminUsersModel.Create {
 	});
 
 	export const Body = InsertSchema.extend({
-		password: UserDataPolicies.Password,
+		// A temporary password; leave it out to send the user a link (docs/10).
+		password: UserDataPolicies.Password.optional(),
 	});
 	export type Body = z.infer<typeof Body>;
 
-	export const Response = AdminUsersModel.SafeUser;
+	export const Response = AdminUsersModel.SafeUser.extend({
+		password_link: AdminUsersModel.PasswordLink.nullable(),
+	});
 	export type Response = z.infer<typeof Response>;
 }
 
@@ -345,10 +355,28 @@ export namespace AdminUsersModel.UserId {
 - Zod 4 API: `z.email()`, not `z.string().email()`.
 - Path and query values arrive as strings: use `z.coerce.number().int().positive()` for numeric ids.
 - Derive response schemas from the table (`createSelectSchema`) and `.omit(...)` secrets such as
-  `password_hash` and `hashed_token`. The `Response` schema is what appears inside `data`; pass it
-  to `APIResponseSpec.success(...)` so the generated client types are accurate.
+  `password_hash` and `hashed_token`. A response that isn't an admin's view of the whole row
+  (`GET /v1/account`, the login response, a user's sessions) lists its fields with `.pick()`
+  instead, so a column added later doesn't reach it. The `Response` schema is what appears inside
+  `data`; pass it to `APIResponseSpec.success(...)` so the generated client types are accurate.
+- A boolean query parameter is `ApiHelperModels.QueryBoolean`: exactly `"true"` or `"false"`.
+  `z.coerce.boolean()` would read `"false"` as true.
 - Reuse the shared policies (`UserDataPolicies.*`, `UserAccountSettings.Role`) instead of repeating
   regexes and enums.
+
+## List responses
+
+- A list that can grow returns `{ items, total }` and takes `limit` and `offset`
+  (`GET /v1/admin/users/list`); `total` counts all matches, for the number of pages.
+- An append-only log returns `{ items, next_cursor }`, newest first; the next page passes
+  `next_cursor` as `before` (`GET /v1/admin/audit-log`). Counting every match would cost more
+  than the page.
+- A short per-user list (API keys, sessions) is a plain array.
+- **Never change an existing list's response shape.** Add the paged list on a new path and keep
+  the old route, with `deprecated: true` in its spec (the generated SDK marks the function
+  `@deprecated`), until the next major version
+  ([17 #41](17-decisions.md#41-paged-lists-get-a-new-path)). Register a static path like
+  `/users/list` before `/users/:userId` routes: Hono runs handlers in registration order.
 
 ## Versioning
 

@@ -24,6 +24,22 @@ export const users = sqliteTable(
 			.default("user")
 			.notNull(),
 
+		// When the user proved they control `email` (an invitation or a confirmation link); null if
+		// they never did, e.g. an account an admin created.
+		email_verified_at: integer(),
+
+		// A disabled account can't sign in, its sessions are gone and its API keys are refused
+		// (docs/10 › Account states). `disabled_by` is the admin's user id, no foreign key.
+		disabled_at: integer(),
+		disabled_reason: text(),
+		disabled_by: integer(),
+
+		last_login_at: integer(),
+
+		// Set while the password is a temporary one an admin chose: it must be changed at the next
+		// sign-in and stops working at this time.
+		temporary_password_expires_at: integer(),
+
 		created_at: SQLUtils.getCreatedAtColumn(),
 	},
 	// Also keeps out emails that differ only in case, whatever code wrote them.
@@ -62,6 +78,15 @@ export const sessions = sqliteTable("sessions", {
 	}).notNull(),
 	created_at: SQLUtils.getCreatedAtColumn(),
 	expires_at: integer().notNull(),
+
+	// Shown in the user's session list: the browser, a coarse address (IPv4 /24, IPv6 /48) and
+	// when the session was last used (to the hour: it is written together with `expires_at`).
+	user_agent: text(),
+	ip: text(),
+	last_used_at: integer(),
+
+	// Signed in with a temporary password: until it is changed, only a few routes answer.
+	password_change_required: integer({ mode: "boolean" }).notNull().default(false),
 });
 
 /**
@@ -80,6 +105,8 @@ export const apiKeys = sqliteTable("api_keys", {
 	description: text().notNull(),
 	created_at: SQLUtils.getCreatedAtColumn(),
 	expires_at: integer(),
+	// A copy of whether the user is disabled, like `user_role`: the key is kept but refused.
+	user_disabled: integer({ mode: "boolean" }).notNull().default(false),
 });
 
 /**

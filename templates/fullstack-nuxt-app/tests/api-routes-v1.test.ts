@@ -420,7 +420,9 @@ describe("Last administrator protection", async () => {
 			.run();
 	});
 
-	test("PUT /v1/admin/users/:userId cannot remove the last admin's role", async () => {
+	// The admin routes refuse these on the acting admin's own account, so the last active admin
+	// can only reach the account route's last-admin guard.
+	test("PUT /v1/admin/users/:userId refuses to change the admin's own role", async () => {
 		await makeAPIRequest(
 			`/v1/admin/users/${soleAdmin.id}`,
 			{ method: "PUT", authToken: soleAdminToken, body: { role: "user" } },
@@ -435,7 +437,7 @@ describe("Last administrator protection", async () => {
 		expect(user?.role).toBe("admin");
 	});
 
-	test("DELETE /v1/admin/users/:userId cannot delete the last admin", async () => {
+	test("DELETE /v1/admin/users/:userId refuses the admin's own account", async () => {
 		await makeAPIRequest(
 			`/v1/admin/users/${soleAdmin.id}`,
 			{ method: "DELETE", authToken: soleAdminToken },
@@ -447,7 +449,7 @@ describe("Last administrator protection", async () => {
 		await makeAPIRequest("/v1/account", { method: "DELETE", authToken: soleAdminToken }, 409);
 	});
 
-	test("the role can be removed once another admin exists", async () => {
+	test("another admin can remove the role", async () => {
 		const promoted = await seedUser("user");
 		await makeAPIRequest(`/v1/admin/users/${promoted.id}`, {
 			method: "PUT",
@@ -455,10 +457,11 @@ describe("Last administrator protection", async () => {
 			body: { role: "admin" },
 		});
 		demotedAdminIds.push(promoted.id);
+		const promotedToken = (await seedSession(promoted.id)).token;
 
 		await makeAPIRequest(`/v1/admin/users/${soleAdmin.id}`, {
 			method: "PUT",
-			authToken: soleAdminToken,
+			authToken: promotedToken,
 			body: { role: "user" },
 		});
 	});
@@ -755,9 +758,10 @@ describe("Account routes", async () => {
 		await makeAPIRequest("/v1/account", { authToken: token });
 	});
 
-	test("PUT /v1/account/password rotates credentials and invalidates old sessions", async () => {
+	test("PUT /v1/account/password rotates credentials and signs out the other sessions", async () => {
 		const oldPassword = testUser.password;
 		const newPassword = "NewP@ssw0rd1234!";
+		const otherSession = await seedSession(testUser.id);
 
 		await makeAPIRequest("/v1/account/password", {
 			method: "PUT",
@@ -770,14 +774,9 @@ describe("Account routes", async () => {
 
 		testUser.password = newPassword;
 
-		// Old session should be invalidated
-		await makeAPIRequest(
-			"/v1/account",
-			{
-				authToken: session_token,
-			},
-			401,
-		);
+		// The session that changed the password stays; every other one ends.
+		await makeAPIRequest("/v1/account", { authToken: session_token }, 200);
+		await makeAPIRequest("/v1/account", { authToken: otherSession.token }, 401);
 
 		// Login with old password should fail
 		await makeAPIRequest(

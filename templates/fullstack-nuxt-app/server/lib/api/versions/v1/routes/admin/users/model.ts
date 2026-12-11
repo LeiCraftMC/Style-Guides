@@ -5,12 +5,26 @@ import {
 	UserAccountSettings,
 	UserDataPolicies,
 } from "../../../../../utils/shared-models/accountData";
+import { ApiHelperModels } from "../../../../../utils/shared-models/api-helper-models";
 
 export namespace AdminUsersModel {
 	const BaseUser = createSelectSchema(DB.Tables.users);
 
 	export const SafeUser = BaseUser.omit({ password_hash: true });
 	export type SafeUser = z.infer<typeof SafeUser>;
+
+	/** A link to choose a password that an admin issued: emailed, or handed back if it couldn't be. */
+	export const PasswordLink = z.object({
+		email_sent: z.boolean().describe("Whether the link went out by email"),
+		link: z
+			.string()
+			.nullable()
+			.describe(
+				"The link itself, only when it could not be emailed: pass it on to the user. It is shown this once.",
+			),
+		expires_at: z.number().int(),
+	});
+	export type PasswordLink = z.infer<typeof PasswordLink>;
 }
 
 export namespace AdminUsersModel.GetAll {
@@ -23,6 +37,33 @@ export namespace AdminUsersModel.GetAll {
 	export type Query = z.infer<typeof Query>;
 
 	export const Response = z.array(AdminUsersModel.SafeUser);
+	export type Response = z.infer<typeof Response>;
+}
+
+export namespace AdminUsersModel.List {
+	export const Query = z.object({
+		limit: z.coerce.number().int().min(1).max(100).default(25),
+		offset: z.coerce.number().int().min(0).default(0),
+		search: z
+			.string()
+			.min(1)
+			.max(64)
+			.optional()
+			.describe("Part of the username, display name or email, in any case"),
+		role: UserAccountSettings.Role.optional(),
+		status: z.enum(["active", "disabled"]).optional(),
+		verified: ApiHelperModels.QueryBoolean.optional().describe(
+			"Whether the user has verified their email address",
+		),
+		sort: z.enum(["created_at", "username", "last_login_at"]).default("created_at"),
+		order: z.enum(["asc", "desc"]).default("desc"),
+	});
+	export type Query = z.infer<typeof Query>;
+
+	export const Response = z.object({
+		items: z.array(AdminUsersModel.SafeUser),
+		total: z.number().int().describe("How many users match the filters, on all pages together"),
+	});
 	export type Response = z.infer<typeof Response>;
 }
 
@@ -40,11 +81,25 @@ export namespace AdminUsersModel.Create {
 	});
 
 	export const Body = InsertSchema.extend({
-		password: UserDataPolicies.Password,
+		password: UserDataPolicies.Password.optional().describe(
+			"A temporary password: it has to be changed at the first sign-in and stops working after 72 hours. Leave it out to send the user a link to choose their own (recommended).",
+		),
 	});
 	export type Body = z.infer<typeof Body>;
 
-	export const Response = AdminUsersModel.SafeUser;
+	export const Response = AdminUsersModel.SafeUser.extend({
+		password_link: AdminUsersModel.PasswordLink.nullable().describe(
+			"The link to choose a password, when no temporary password was given",
+		),
+	});
+	export type Response = z.infer<typeof Response>;
+}
+
+export namespace AdminUsersModel.Detail {
+	export const Response = AdminUsersModel.SafeUser.extend({
+		active_sessions: z.number().int(),
+		api_keys: z.number().int(),
+	});
 	export type Response = z.infer<typeof Response>;
 }
 
@@ -70,10 +125,37 @@ export namespace AdminUsersModel.Update {
 
 export namespace AdminUsersModel.UpdatePassword {
 	export const Body = z.object({
-		password: UserDataPolicies.Password,
+		password: UserDataPolicies.Password.describe(
+			"A temporary password: it has to be changed at the next sign-in and stops working after 72 hours",
+		),
 	});
 
 	export type Body = z.infer<typeof Body>;
+}
+
+export namespace AdminUsersModel.Disable {
+	export const Body = z.object({
+		reason: z
+			.string()
+			.trim()
+			.max(500)
+			.optional()
+			.describe("Why, for other admins; not shown to the user"),
+	});
+	export type Body = z.infer<typeof Body>;
+}
+
+export namespace AdminUsersModel.SignOut {
+	export const Body = z.object({
+		include_api_keys: z.boolean().default(false).describe("Also delete the user's API keys"),
+	});
+	export type Body = z.infer<typeof Body>;
+
+	export const Response = z.object({
+		sessions: z.number().int().describe("How many sessions were signed out"),
+		api_keys: z.number().int().describe("How many API keys were deleted"),
+	});
+	export type Response = z.infer<typeof Response>;
 }
 
 export namespace AdminUsersModel.UserId {

@@ -321,6 +321,8 @@ app/
     Gravatar.vue                  # <Gravatar>
     dashboard/                    # <DashboardPageHeader> <DashboardPageBody> <DashboardModal>
                                   # <DashboardDeleteModal> <DashboardDataTable> <DashboardUserMenu>
+                                  # <DashboardAuditLogTable>
+    dashboard/admin/              # <DashboardAdminUserActions> <DashboardAdminPasswordLinkModal>
     form/DateRangePicker.vue      # <FormDateRangePicker>
     img/{AppLogo,AppIcon}.vue     # <ImgAppLogo> <ImgAppIcon>
     layout/{Header,Footer}.vue    # <LayoutHeader> <LayoutFooter>
@@ -341,8 +343,10 @@ app/
       apikeys/index.vue
       apikeys/[api_key_id].vue    # parent route: loads the key, provides it to children
       apikeys/[api_key_id]/index.vue
-      admin/users.vue
-  utils/{abstractStore,routeMatcher,types,format,roles,url}.ts
+      admin/users/index.vue       # paged list, create
+      admin/users/[id].vue        # one user: details, actions, activity
+      admin/audit-log.vue
+  utils/{abstractStore,auditLog,routeMatcher,types,format,roles,url,userAgent}.ts
 public/{favicon.ico, robots.txt, static/logo/icon.{svg,png}, static/utils/sitemap.xml}
 ```
 
@@ -405,9 +409,9 @@ Delete whatever your project doesn't need.
 | `/auth/signup` | `auth` | Signup form, **UI only** — the backend has no register route yet |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
-| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password + account deletion |
+| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile; password, sessions + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
-| `/dashboard/admin/users` | `dashboard` | Admin-only user management |
+| `/dashboard/admin/users`, `/dashboard/admin/users/<id>` | `dashboard` | Admin-only user management: a paged, filtered list; a user's page with actions and activity |
 | `/dashboard/admin/audit-log` | `dashboard` | Admin-only audit log: security events, filters, paging |
 
 Trimming it down:
@@ -444,8 +448,9 @@ Trimming it down:
   `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
   the guard.
 - **No signup:** delete `pages/auth/signup.vue` and its link in `pages/auth/login.vue`.
-- **No admin area:** delete `pages/dashboard/admin/`, the Admin group in `layouts/dashboard.vue` and
-  the "Manage Users" entry in `components/dashboard/UserMenu.vue`.
+- **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/`,
+  `components/dashboard/AuditLogTable.vue`, the Admin group in `layouts/dashboard.vue` and the
+  "Manage Users" entry in `components/dashboard/UserMenu.vue`.
 
 Placeholders to replace: `ProjectName` (texts, SEO titles, `img/AppLogo.vue`), `<PREFIX>` (session
 cookie name in `composables/useAppCookies.ts`), the links in `components/layout/Footer.vue`, and the

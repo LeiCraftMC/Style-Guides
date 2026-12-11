@@ -163,9 +163,9 @@ The template's tables:
 
 | Table | `DB.Tables.*` | Purpose |
 | --- | --- | --- |
-| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`. |
-| `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`. |
-| `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable. |
+| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`; the account's state: `email_verified_at`, `disabled_at` / `disabled_reason` / `disabled_by`, `last_login_at`, `temporary_password_expires_at` ([10 › Account states](10-auth.md#account-states-and-user-management)). |
+| `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`; `user_agent`, `ip` (the network only) and `last_used_at` for the user's session list; `password_change_required`. |
+| `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable; `user_disabled`, a copy like `user_role`. |
 | `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
 | `audit_log` | `auditLog` | The security trail ([10 › Audit log](10-auth.md#audit-log)): actor, action, outcome, target, IP address, user agent, details; no foreign keys. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |

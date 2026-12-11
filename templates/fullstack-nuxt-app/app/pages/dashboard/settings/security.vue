@@ -3,8 +3,15 @@ import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { zPutAccountPasswordBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import type { AccountSession } from "~/utils/types";
 
 const toast = useToast();
+
+const userStore = useUserInfoStore();
+const user = await userStore.use();
+// Signed in with a temporary password an admin set: the route guard keeps the user on this page,
+// and the API answers little else, until it is replaced.
+const passwordChangeRequired = computed(() => user.value?.password_change_required === true);
 
 const passwordSchema = z.object({
 	current_password: z.string("Current Password is required").min(1, "Current Password is required"),
@@ -67,13 +74,24 @@ async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 	passwordLoading.value = false;
 
 	if (result.success) {
+		const wasRequired = passwordChangeRequired.value;
 		toast.add({
 			title: "Password updated",
-			description: "Your password has been successfully updated. Please log in again.",
+			description: "Your other sessions were signed out; this one stays signed in.",
 			icon: "i-lucide-check",
 			color: "success",
 		});
-		await endSession("/auth/login");
+		Object.assign(password, {
+			current_password: undefined,
+			new_password: undefined,
+			confirm_password: undefined,
+		});
+		await userStore.refresh();
+		if (wasRequired) {
+			await navigateTo("/dashboard");
+			return;
+		}
+		await refreshSessions();
 	} else {
 		toast.add({
 			title: "Error",
@@ -82,6 +100,53 @@ async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 			color: "error",
 		});
 	}
+}
+
+const {
+	data: sessions,
+	loading: sessionsLoading,
+	refresh: refreshSessions,
+} = await useAPILazyAsyncData<AccountSession[]>("account-sessions", async () => {
+	if (passwordChangeRequired.value) return [];
+	const res = await useAPI((api) => api.getAccountSessions({}));
+	if (!res.success) {
+		toast.add({ title: "Failed to load sessions", description: res.message, color: "error" });
+		return [];
+	}
+	return res.data;
+});
+
+const otherSessions = computed(() => (sessions.value ?? []).filter((session) => !session.current));
+
+/** `last_used_at` is updated at most once an hour. */
+function lastActive(session: AccountSession) {
+	if (session.current) return "Active now";
+	if (session.last_used_at && Date.now() - session.last_used_at < 60 * 60 * 1000) {
+		return "Active within the last hour";
+	}
+	return `Last active ${formatRelativeTime(session.last_used_at)}`;
+}
+
+async function signOutSession(session: AccountSession) {
+	const res = await useAPI((api) =>
+		api.deleteAccountSessionsBySessionId({ path: { sessionId: session.id } }),
+	);
+	if (!res.success) {
+		toast.add({ title: "Signing out failed", description: res.message, color: "error" });
+		return;
+	}
+	toast.add({ title: "Session signed out", color: "success" });
+	await refreshSessions();
+}
+
+async function signOutOtherSessions() {
+	const res = await useAPI((api) => api.deleteAccountSessions({}));
+	if (!res.success) {
+		toast.add({ title: "Signing out failed", description: res.message, color: "error" });
+		return;
+	}
+	toast.add({ title: `${res.data.revoked} other sessions signed out`, color: "success" });
+	await refreshSessions();
 }
 
 const deleteConfirmOpen = ref(false);
@@ -116,6 +181,15 @@ async function onDeleteAccount() {
 			<h2 class="text-xl font-semibold text-white">Security Settings</h2>
 			<p class="mt-1 text-sm text-slate-400">Manage your password and account security</p>
 		</div>
+
+		<UAlert
+			v-if="passwordChangeRequired"
+			color="warning"
+			variant="soft"
+			icon="i-lucide-key-round"
+			title="Choose your own password"
+			description="An administrator set a temporary password for your account. Replace it to continue."
+		/>
 
 		<DashboardSectionCard
 			title="Change Password"
@@ -190,6 +264,53 @@ async function onDeleteAccount() {
 		</DashboardSectionCard>
 
 		<DashboardSectionCard
+			v-if="!passwordChangeRequired"
+			title="Active Sessions"
+			description="Where your account is signed in. Sign out what you don't recognise."
+			icon="i-lucide-monitor-smartphone"
+		>
+			<div v-if="sessionsLoading && !sessions?.length" class="text-sm text-slate-400">Loading…</div>
+			<div v-else class="divide-y divide-slate-800">
+				<div
+					v-for="session in sessions ?? []"
+					:key="session.id"
+					class="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
+				>
+					<div class="min-w-0">
+						<div class="flex items-center gap-2 font-medium text-white">
+							{{ describeUserAgent(session.user_agent) }}
+							<UBadge v-if="session.current" color="primary" variant="soft" size="sm">This session</UBadge>
+						</div>
+						<div class="text-sm text-slate-400">
+							{{ session.ip ?? "Unknown network" }} · {{ lastActive(session) }} · Signed in
+							{{ formatDate(session.created_at) }}
+						</div>
+					</div>
+					<UButton
+						v-if="!session.current"
+						label="Sign out"
+						color="neutral"
+						variant="soft"
+						size="sm"
+						@click="signOutSession(session)"
+					/>
+				</div>
+			</div>
+
+			<div class="pt-4">
+				<UButton
+					label="Sign out all other sessions"
+					icon="i-lucide-log-out"
+					color="neutral"
+					variant="soft"
+					:disabled="otherSessions.length === 0"
+					@click="signOutOtherSessions"
+				/>
+			</div>
+		</DashboardSectionCard>
+
+		<DashboardSectionCard
+			v-if="!passwordChangeRequired"
 			title="Danger Zone"
 			description="Irreversible and destructive actions"
 			icon="i-lucide-alert-triangle"

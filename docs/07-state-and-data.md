@@ -84,10 +84,10 @@ Store with metadata (not in the templates — a sketch against the real SDK). No
 `*WithMetadata` options type requires both `enableAutoFetchIfEmpty` and `defaultMetadata`:
 
 ```ts
-import type { GetAdminUsersResponses } from "~/api-client";
+import type { GetAdminUsersListResponses } from "~/api-client";
 import { BasicAbstractStoreWithMetadata } from "~/utils/abstractStore";
 
-type AdminUser = GetAdminUsersResponses["200"]["data"][number];
+type AdminUser = GetAdminUsersListResponses["200"]["data"]["items"][number];
 type AdminUsersMeta = { fetchedAt: number | null };
 
 class AdminUsersStore extends BasicAbstractStoreWithMetadata<AdminUser[], AdminUsersMeta> {
@@ -99,13 +99,13 @@ class AdminUsersStore extends BasicAbstractStoreWithMetadata<AdminUser[], AdminU
 	}
 
 	protected override async fetchData() {
-		const response = await useAPI((api) => api.getAdminUsers({}));
+		const response = await useAPI((api) => api.getAdminUsersList({ query: { limit: 100 } }));
 		if (!response.success) {
 			return null;
 		}
 
 		this.useMetadataRaw().value = { fetchedAt: Date.now() };
-		return response.data;
+		return response.data.items;
 	}
 }
 
@@ -530,8 +530,8 @@ export type APIKey = GetAccountApikeysResponses["200"]["data"][number];
 export type NewAPIKey = NonNullable<PostAccountApikeysData["body"]>;
 ```
 
-Types used by one page can stay local (`admin/users.vue` declares
-`type AdminUser = GetAdminUsersResponses["200"]["data"][number]`). Annotate `useAPI` results with
+Types used in one place can stay local (`admin/users/index.vue` declares
+`type UserRole = AdminUser["role"]`). Annotate `useAPI` results with
 these aliases where the inferred type is too wide or clarity matters
 (`useAPIAsyncData<APIKey[]>(…)`, `satisfies UserInfo`).
 
@@ -540,7 +540,7 @@ these aliases where the inferred type is too wide or clarity matters
 `~/api-client/zod.gen` exports a schema per request part: `z<Operation>Body`, `…Path`, `…Query`,
 `…Response` (`zPostAdminUsersBody`, `zPostAccountApikeysBody`, `zGetAdminUsersQuery`, …). Use them
 as the `UForm` schema when the form maps 1:1 to the request body
-([`admin/users.vue`](../templates/nuxt-app/app/pages/dashboard/admin/users.vue)):
+([`admin/users/index.vue`](../templates/nuxt-app/app/pages/dashboard/admin/users/index.vue)):
 
 ```ts
 import type { FormSubmitEvent } from "@nuxt/ui";
@@ -555,8 +555,8 @@ const createForm = reactive<CreateSchema>({
 	username: "",
 	display_name: "",
 	email: "",
-	password: "",
 	role: "user",
+	password: undefined, // optional: without it the user gets a link to choose one
 });
 
 async function handleCreate(event: FormSubmitEvent<CreateSchema>) {

@@ -32,6 +32,14 @@ export type PostAuthLoginErrors = {
         message: 'Unauthorized: Invalid username or password';
     };
     /**
+     * The account is disabled / The temporary password has expired (only after the right password)
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'The account is disabled / The temporary password has expired (only after the right password)';
+    };
+    /**
      * Too many login attempts. Try again later.
      */
     429: {
@@ -56,6 +64,10 @@ export type PostAuthLoginResponses = {
             user_role: 'admin' | 'user';
             created_at: number;
             expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
             token: string;
         };
     };
@@ -304,7 +316,13 @@ export type GetAccountResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            email_verified_at: number | null;
+            last_login_at: number | null;
             created_at: number;
+            /**
+             * This session signed in with a temporary password, which has to be changed before anything else
+             */
+            password_change_required: boolean;
             /**
              * Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding). Left out when the stored preference can't be read.
              */
@@ -454,6 +472,7 @@ export type PostAccountApikeysData = {
     body: {
         description: string;
         expires_at: '7d' | '30d' | '90d' | '180d' | '365d' | null;
+        user_disabled?: boolean;
     };
     path?: never;
     query?: never;
@@ -583,6 +602,114 @@ export type GetAccountApikeysByApiKeyIdResponses = {
 
 export type GetAccountApikeysByApiKeyIdResponse = GetAccountApikeysByApiKeyIdResponses[keyof GetAccountApikeysByApiKeyIdResponses];
 
+export type DeleteAccountSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/sessions';
+};
+
+export type DeleteAccountSessionsResponses = {
+    /**
+     * Other sessions signed out
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Other sessions signed out';
+        data: {
+            /**
+             * How many sessions were signed out
+             */
+            revoked: number;
+        };
+    };
+};
+
+export type DeleteAccountSessionsResponse = DeleteAccountSessionsResponses[keyof DeleteAccountSessionsResponses];
+
+export type GetAccountSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/sessions';
+};
+
+export type GetAccountSessionsResponses = {
+    /**
+     * Sessions retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sessions retrieved successfully';
+        data: Array<{
+            id: string;
+            created_at: number;
+            expires_at: number;
+            /**
+             * When the session was last used, to the hour
+             */
+            last_used_at: number | null;
+            user_agent: string | null;
+            /**
+             * The client's network, not its exact address: an IPv4 /24 or an IPv6 /48
+             */
+            ip: string | null;
+            /**
+             * Whether this is the session making the request
+             */
+            current: boolean;
+        }>;
+    };
+};
+
+export type GetAccountSessionsResponse = GetAccountSessionsResponses[keyof GetAccountSessionsResponses];
+
+export type DeleteAccountSessionsBySessionIdData = {
+    body?: never;
+    path: {
+        sessionId: string;
+    };
+    query?: never;
+    url: '/account/sessions/{sessionId}';
+};
+
+export type DeleteAccountSessionsBySessionIdErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Session not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Session not found';
+    };
+};
+
+export type DeleteAccountSessionsBySessionIdError = DeleteAccountSessionsBySessionIdErrors[keyof DeleteAccountSessionsBySessionIdErrors];
+
+export type DeleteAccountSessionsBySessionIdResponses = {
+    /**
+     * Session signed out
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Session signed out';
+        data: null;
+    };
+};
+
+export type DeleteAccountSessionsBySessionIdResponse = DeleteAccountSessionsBySessionIdResponses[keyof DeleteAccountSessionsBySessionIdResponses];
+
 export type GetAccountPreferencesData = {
     body?: never;
     path?: never;
@@ -706,6 +833,12 @@ export type GetAdminUsersResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            email_verified_at: number | null;
+            disabled_at: number | null;
+            disabled_reason: string | null;
+            disabled_by: number | null;
+            last_login_at: number | null;
+            temporary_password_expires_at: number | null;
             created_at: number;
         }>;
     };
@@ -720,9 +853,9 @@ export type PostAdminUsersData = {
         email: string;
         role?: 'admin' | 'user';
         /**
-         * New password for the account: 15–128 characters, not a common password
+         * A temporary password: it has to be changed at the first sign-in and stops working after 72 hours. Leave it out to send the user a link to choose their own (recommended).
          */
-        password: string;
+        password?: string;
     };
     path?: never;
     query?: never;
@@ -739,12 +872,12 @@ export type PostAdminUsersErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Conflict: Username or email already exists
+     * Conflict: Username already in use / Email already in use
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Username or email already exists';
+        message: 'Conflict: Username already in use / Email already in use';
     };
 };
 
@@ -764,12 +897,100 @@ export type PostAdminUsersResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            email_verified_at: number | null;
+            disabled_at: number | null;
+            disabled_reason: string | null;
+            disabled_by: number | null;
+            last_login_at: number | null;
+            temporary_password_expires_at: number | null;
             created_at: number;
+            /**
+             * The link to choose a password, when no temporary password was given
+             */
+            password_link: {
+                /**
+                 * Whether the link went out by email
+                 */
+                email_sent: boolean;
+                /**
+                 * The link itself, only when it could not be emailed: pass it on to the user. It is shown this once.
+                 */
+                link: string | null;
+                expires_at: number;
+            } | null;
         };
     };
 };
 
 export type PostAdminUsersResponse = PostAdminUsersResponses[keyof PostAdminUsersResponses];
+
+export type GetAdminUsersListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number;
+        offset?: number;
+        /**
+         * Part of the username, display name or email, in any case
+         */
+        search?: string;
+        role?: 'admin' | 'user';
+        status?: 'active' | 'disabled';
+        /**
+         * Whether the user has verified their email address
+         */
+        verified?: 'true' | 'false';
+        sort?: 'created_at' | 'username' | 'last_login_at';
+        order?: 'asc' | 'desc';
+    };
+    url: '/admin/users/list';
+};
+
+export type GetAdminUsersListErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+};
+
+export type GetAdminUsersListError = GetAdminUsersListErrors[keyof GetAdminUsersListErrors];
+
+export type GetAdminUsersListResponses = {
+    /**
+     * Users retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Users retrieved successfully';
+        data: {
+            items: Array<{
+                id: number;
+                username: string;
+                display_name: string;
+                email: string;
+                role: 'admin' | 'user';
+                email_verified_at: number | null;
+                disabled_at: number | null;
+                disabled_reason: string | null;
+                disabled_by: number | null;
+                last_login_at: number | null;
+                temporary_password_expires_at: number | null;
+                created_at: number;
+            }>;
+            /**
+             * How many users match the filters, on all pages together
+             */
+            total: number;
+        };
+    };
+};
+
+export type GetAdminUsersListResponse = GetAdminUsersListResponses[keyof GetAdminUsersListResponses];
 
 export type DeleteAdminUsersByUserIdData = {
     body?: never;
@@ -798,12 +1019,12 @@ export type DeleteAdminUsersByUserIdErrors = {
         message: 'User not found';
     };
     /**
-     * Cannot delete the last administrator
+     * Conflict: The last active administrator / Your own account
      */
     409: {
         success: false;
         code: 409;
-        message: 'Cannot delete the last administrator';
+        message: 'Conflict: The last active administrator / Your own account';
     };
 };
 
@@ -867,7 +1088,15 @@ export type GetAdminUsersByUserIdResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            email_verified_at: number | null;
+            disabled_at: number | null;
+            disabled_reason: string | null;
+            disabled_by: number | null;
+            last_login_at: number | null;
+            temporary_password_expires_at: number | null;
             created_at: number;
+            active_sessions: number;
+            api_keys: number;
         };
     };
 };
@@ -906,12 +1135,12 @@ export type PutAdminUsersByUserIdErrors = {
         message: 'User not found';
     };
     /**
-     * Conflict: Username or email already exists / Would remove the last administrator
+     * Conflict: Username or email already in use / Would remove the last active administrator / Can't change your own role
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Username or email already exists / Would remove the last administrator';
+        message: 'Conflict: Username or email already in use / Would remove the last active administrator / Can\'t change your own role';
     };
 };
 
@@ -931,6 +1160,12 @@ export type PutAdminUsersByUserIdResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            email_verified_at: number | null;
+            disabled_at: number | null;
+            disabled_reason: string | null;
+            disabled_by: number | null;
+            last_login_at: number | null;
+            temporary_password_expires_at: number | null;
             created_at: number;
         };
     };
@@ -938,10 +1173,239 @@ export type PutAdminUsersByUserIdResponses = {
 
 export type PutAdminUsersByUserIdResponse = PutAdminUsersByUserIdResponses[keyof PutAdminUsersByUserIdResponses];
 
+export type PostAdminUsersByUserIdDisableData = {
+    body?: {
+        /**
+         * Why, for other admins; not shown to the user
+         */
+        reason?: string;
+    };
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/disable';
+};
+
+export type PostAdminUsersByUserIdDisableErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+    /**
+     * Conflict: Already disabled / The last active administrator / Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Already disabled / The last active administrator / Your own account';
+    };
+};
+
+export type PostAdminUsersByUserIdDisableError = PostAdminUsersByUserIdDisableErrors[keyof PostAdminUsersByUserIdDisableErrors];
+
+export type PostAdminUsersByUserIdDisableResponses = {
+    /**
+     * User disabled
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'User disabled';
+        data: null;
+    };
+};
+
+export type PostAdminUsersByUserIdDisableResponse = PostAdminUsersByUserIdDisableResponses[keyof PostAdminUsersByUserIdDisableResponses];
+
+export type PostAdminUsersByUserIdEnableData = {
+    body?: never;
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/enable';
+};
+
+export type PostAdminUsersByUserIdEnableErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+    /**
+     * Conflict: The account is not disabled
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account is not disabled';
+    };
+};
+
+export type PostAdminUsersByUserIdEnableError = PostAdminUsersByUserIdEnableErrors[keyof PostAdminUsersByUserIdEnableErrors];
+
+export type PostAdminUsersByUserIdEnableResponses = {
+    /**
+     * User enabled
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'User enabled';
+        data: null;
+    };
+};
+
+export type PostAdminUsersByUserIdEnableResponse = PostAdminUsersByUserIdEnableResponses[keyof PostAdminUsersByUserIdEnableResponses];
+
+export type PostAdminUsersByUserIdSignOutData = {
+    body?: {
+        /**
+         * Also delete the user's API keys
+         */
+        include_api_keys?: boolean;
+    };
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/sign-out';
+};
+
+export type PostAdminUsersByUserIdSignOutErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+};
+
+export type PostAdminUsersByUserIdSignOutError = PostAdminUsersByUserIdSignOutErrors[keyof PostAdminUsersByUserIdSignOutErrors];
+
+export type PostAdminUsersByUserIdSignOutResponses = {
+    /**
+     * User signed out
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'User signed out';
+        data: {
+            /**
+             * How many sessions were signed out
+             */
+            sessions: number;
+            /**
+             * How many API keys were deleted
+             */
+            api_keys: number;
+        };
+    };
+};
+
+export type PostAdminUsersByUserIdSignOutResponse = PostAdminUsersByUserIdSignOutResponses[keyof PostAdminUsersByUserIdSignOutResponses];
+
+export type PostAdminUsersByUserIdPasswordLinkData = {
+    body?: never;
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/password-link';
+};
+
+export type PostAdminUsersByUserIdPasswordLinkErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+    /**
+     * Conflict: The account is disabled / Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account is disabled / Your own account';
+    };
+};
+
+export type PostAdminUsersByUserIdPasswordLinkError = PostAdminUsersByUserIdPasswordLinkErrors[keyof PostAdminUsersByUserIdPasswordLinkErrors];
+
+export type PostAdminUsersByUserIdPasswordLinkResponses = {
+    /**
+     * Password link created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Password link created';
+        data: {
+            /**
+             * Whether the link went out by email
+             */
+            email_sent: boolean;
+            /**
+             * The link itself, only when it could not be emailed: pass it on to the user. It is shown this once.
+             */
+            link: string | null;
+            expires_at: number;
+        };
+    };
+};
+
+export type PostAdminUsersByUserIdPasswordLinkResponse = PostAdminUsersByUserIdPasswordLinkResponses[keyof PostAdminUsersByUserIdPasswordLinkResponses];
+
 export type PutAdminUsersByUserIdPasswordData = {
     body: {
         /**
-         * New password for the account: 15–128 characters, not a common password
+         * A temporary password: it has to be changed at the next sign-in and stops working after 72 hours
          */
         password: string;
     };
@@ -969,18 +1433,26 @@ export type PutAdminUsersByUserIdPasswordErrors = {
         code: 404;
         message: 'User not found';
     };
+    /**
+     * Conflict: Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Your own account';
+    };
 };
 
 export type PutAdminUsersByUserIdPasswordError = PutAdminUsersByUserIdPasswordErrors[keyof PutAdminUsersByUserIdPasswordErrors];
 
 export type PutAdminUsersByUserIdPasswordResponses = {
     /**
-     * Password reset successfully
+     * Temporary password set
      */
     200: {
         success: true;
         code: 200;
-        message: 'Password reset successfully';
+        message: 'Temporary password set';
         data: null;
     };
 };

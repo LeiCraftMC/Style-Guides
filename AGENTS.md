@@ -52,6 +52,9 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
   ([`docs/08`](docs/08-database.md#transaction-boundaries)).
 - Security-relevant changes write an audit entry with `AuditLog.record(c, event, tx)` inside their
   `DB.transaction` ([`docs/10`](docs/10-auth.md#audit-log)).
+- A list that can grow returns `{ items, total }` (or `{ items, next_cursor }`); never change an
+  existing response's shape — add a new path and deprecate the old one
+  ([`docs/05`](docs/05-api-contract.md#list-responses)).
 - Emails are stored lower-cased and looked up by `lower(email)`. Every route that sets a password
   also checks `UserDataPolicies.isCommonPassword`
   ([`docs/10`](docs/10-auth.md#password-policy)).

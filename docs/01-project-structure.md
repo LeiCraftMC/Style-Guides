@@ -43,7 +43,7 @@ my-service/
 │   │       ├── middleware/auth.ts  # `authMiddlewareV1`
 │   │       └── routes/
 │   │           ├── auth/{index,model}.ts        + reset-password/{index,model}.ts
-│   │           ├── account/{index,model}.ts     + apikeys/{index,model}.ts, preferences/{index,model}.ts
+│   │           ├── account/{index,model}.ts     + apikeys/, preferences/, sessions/{index,model}.ts
 │   │           └── admin/index.ts               + users/, audit-log/{index,model}.ts
 │   ├── db/{index,schema,utils}.ts  # `DB` (DB.Tables / DB.Models) + Drizzle schema + SQLUtils
 │   ├── tasks/{index,sampleTask,utils}.ts        # `TaskScheduler` — persisted background tasks
@@ -63,8 +63,8 @@ my-service/
 │   ├── entrypoint.ts               # sets APPPREFIX_DB_AUTO_MIGRATE=true, imports src/index
 │   └── db-utils.ts                 # ensures ./data/ exists before drizzle-kit runs
 ├── tests/
-│   ├── api-routes-v1.test.ts  audit-log.test.ts  email.test.ts  foundations.test.ts
-│   ├── security-rules.test.ts
+│   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
+│   ├── foundations.test.ts  security-rules.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # binary + drizzle/migrations on debian:stable-slim
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
@@ -111,11 +111,11 @@ my-app/
 │   │   └── dashboard/
 │   │       ├── index.vue  settings.vue  settings/{index,security}.vue
 │   │       ├── apikeys/{index.vue, [api_key_id].vue, [api_key_id]/index.vue}
-│   │       └── admin/users.vue
-│   └── utils/{abstractStore,auditLog,routeMatcher,format,roles,safeRedirectPath,types,url}.ts
+│   │       └── admin/users/{index,[id]}.vue, admin/audit-log.vue
+│   └── utils/{abstractStore,auditLog,routeMatcher,format,roles,safeRedirectPath,types,url,userAgent}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}
 ├── scripts/{api-client-generate,patch-api-client}.ts   # api-client generation + patch (see 05)
-├── tests/{safe-redirect-path,audit-log-display}.test.ts
+├── tests/{safe-redirect-path,audit-log-display,format}.test.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # oven/bun:1-slim + .output/, NITRO_PORT 12510
 ├── nuxt.config.ts  openapi-ts.config.ts
 ├── tsconfig.json  tsconfig/tsconfig.typecheck.json
@@ -194,8 +194,9 @@ my-app/
 │   ├── db-utils.ts
 │   └── compile/  entrypoint.ts     # present, not wired to a script; no working binary (see 14)
 ├── tests/
-│   ├── api-routes-v1.test.ts  audit-log.test.ts  email.test.ts  foundations.test.ts
-│   ├── security-rules.test.ts  safe-redirect-path.test.ts  audit-log-display.test.ts
+│   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
+│   ├── foundations.test.ts  security-rules.test.ts  safe-redirect-path.test.ts
+│   ├── audit-log-display.test.ts  format.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}
 ├── docker/{Dockerfile, docker-compose.yml}      # oven/bun:1-slim + .output/ + drizzle/migrations

@@ -1,10 +1,11 @@
 import { timingSafeEqual as crypto_timingSafeEqual } from "crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { Context } from "hono";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
 import { AppConstants } from "../../utils/constants";
 import { LCrypt } from "../../utils/crypto/lcrypt";
+import { getCoarseAddress } from "./clientIP";
 import type { UserAccountSettings } from "./shared-models/accountData";
 
 // Opaque bearer-token auth. Token shape: `<prefix><id>:<base>`
@@ -28,14 +29,15 @@ export class AuthUtils {
 	}
 
 	/**
-	 * Whether `userID` is the only admin, so removing their role or account would leave none.
-	 * Synchronous on purpose: call it right before the write, with no `await` in between.
+	 * Whether `userID` is the only active (not disabled) admin, so demoting, disabling or deleting
+	 * them would leave no one to run the app. Synchronous on purpose: call it right before the
+	 * write, with no `await` in between.
 	 */
-	static isLastAdmin(userID: number): boolean {
-		const admins = DB.instance()
+	static isLastAdmin(userID: number, tx: DrizzleDB = DB.instance()): boolean {
+		const admins = tx
 			.select({ id: DB.Tables.users.id })
 			.from(DB.Tables.users)
-			.where(eq(DB.Tables.users.role, "admin"))
+			.where(and(eq(DB.Tables.users.role, "admin"), isNull(DB.Tables.users.disabled_at)))
 			.limit(2)
 			.all();
 		return admins.length === 1 && admins[0]?.id === userID;
@@ -125,7 +127,18 @@ export class SessionHandler {
 	/** `expires_at` moves forward at most this often per session, so most requests don't write. */
 	static readonly SESSION_RENEW_INTERVAL_MS = 60 * 60 * 1000;
 
-	static createSession(userID: number, tx: DrizzleDB = DB.instance()) {
+	/** The maximum length of a stored user agent; longer ones are cut. */
+	static readonly USER_AGENT_MAX_LENGTH = 512;
+
+	/**
+	 * @param details What the user's session list shows (the browser, and the client's address,
+	 * stored coarsely), and whether the session may only change the password (a temporary one).
+	 */
+	static createSession(
+		userID: number,
+		tx: DrizzleDB = DB.instance(),
+		details: SessionHandler.NewSessionDetails = {},
+	) {
 		const tokenID = AuthUtils.createRandomTokenID();
 		const tokenBase = AuthUtils.createBaseToken();
 
@@ -142,6 +155,10 @@ export class SessionHandler {
 				// Set here, in milliseconds: the absolute timeout counts from it.
 				created_at: now,
 				expires_at: now + this.SESSION_IDLE_TIMEOUT_MS,
+				last_used_at: now,
+				user_agent: details.userAgent?.slice(0, this.USER_AGENT_MAX_LENGTH) || null,
+				ip: details.ip ? getCoarseAddress(details.ip) : null,
+				password_change_required: details.passwordChangeRequired ?? false,
 			})
 			.returning()
 			.get();
@@ -152,7 +169,11 @@ export class SessionHandler {
 			user_role: result.user_role,
 			created_at: result.created_at,
 			expires_at: result.expires_at,
-		} satisfies Omit<DB.Models.Session, "id" | "hashed_token"> & { token: string };
+			password_change_required: result.password_change_required,
+		} satisfies Pick<
+			DB.Models.Session,
+			"user_id" | "user_role" | "created_at" | "expires_at" | "password_change_required"
+		> & { token: string };
 	}
 
 	static async getSession(tokenParts: AuthHandler.TokenParts, tx: DrizzleDB = DB.instance()) {
@@ -206,8 +227,9 @@ export class SessionHandler {
 	}
 
 	/**
-	 * Move `expires_at` to a full idle timeout from now, capped by the absolute timeout. Writes only
-	 * when that moves it by at least `SESSION_RENEW_INTERVAL_MS`; updates `session` in place.
+	 * Move `expires_at` to a full idle timeout from now, capped by the absolute timeout, and set
+	 * `last_used_at`. Writes at most once per `SESSION_RENEW_INTERVAL_MS`: when `expires_at` would
+	 * move by at least that much, or `last_used_at` is that old. Updates `session` in place.
 	 */
 	static renewSession(
 		session: DB.Models.Session,
@@ -218,14 +240,15 @@ export class SessionHandler {
 			now + this.SESSION_IDLE_TIMEOUT_MS,
 			this.getAbsoluteExpiry(session),
 		);
-		if (renewedExpiry - session.expires_at < this.SESSION_RENEW_INTERVAL_MS) return;
+		const expiryMoves = renewedExpiry - session.expires_at >= this.SESSION_RENEW_INTERVAL_MS;
+		const lastUseIsOld = now - (session.last_used_at ?? 0) >= this.SESSION_RENEW_INTERVAL_MS;
+		if (!expiryMoves && !lastUseIsOld) return;
 
-		tx
-			.update(DB.Tables.sessions)
-			.set({ expires_at: renewedExpiry })
-			.where(eq(DB.Tables.sessions.id, session.id))
-			.run();
-		session.expires_at = renewedExpiry;
+		const values = expiryMoves
+			? { expires_at: renewedExpiry, last_used_at: now }
+			: { last_used_at: now };
+		tx.update(DB.Tables.sessions).set(values).where(eq(DB.Tables.sessions.id, session.id)).run();
+		Object.assign(session, values);
 	}
 
 	/** When the session ends at the latest, however active it is. */
@@ -233,8 +256,26 @@ export class SessionHandler {
 		return session.created_at + this.SESSION_ABSOLUTE_TIMEOUT_MS;
 	}
 
+	/** Delete all sessions of the user; returns how many there were. */
 	static inValidateAllSessionsForUser(userID: number, tx: DrizzleDB = DB.instance()) {
-		tx.delete(DB.Tables.sessions).where(eq(DB.Tables.sessions.user_id, userID)).run();
+		return tx
+			.delete(DB.Tables.sessions)
+			.where(eq(DB.Tables.sessions.user_id, userID))
+			.returning({ id: DB.Tables.sessions.id })
+			.all().length;
+	}
+
+	/** Delete the sessions of the user except `keepSessionID`; returns how many there were. */
+	static inValidateOtherSessionsForUser(
+		userID: number,
+		keepSessionID: string,
+		tx: DrizzleDB = DB.instance(),
+	) {
+		return tx
+			.delete(DB.Tables.sessions)
+			.where(and(eq(DB.Tables.sessions.user_id, userID), ne(DB.Tables.sessions.id, keepSessionID)))
+			.returning({ id: DB.Tables.sessions.id })
+			.all().length;
 	}
 
 	static inValidateSession(tokenID: string, tx: DrizzleDB = DB.instance()) {
@@ -294,7 +335,10 @@ export class APIKeyHandler {
 			created_at: result.created_at,
 			expires_at: result.expires_at,
 			description: result.description,
-		} satisfies Omit<DB.Models.ApiKey, "id" | "hashed_token"> & { token: string };
+		} satisfies Pick<
+			DB.Models.ApiKey,
+			"user_id" | "user_role" | "created_at" | "expires_at" | "description"
+		> & { token: string };
 	}
 
 	static async getApiKey(tokenParts: AuthHandler.TokenParts, tx: DrizzleDB = DB.instance()) {
@@ -337,11 +381,34 @@ export class APIKeyHandler {
 			return false;
 		}
 
+		// Kept while the user is disabled, but refused.
+		if (key.user_disabled) {
+			return false;
+		}
+
 		return true;
 	}
 
+	/** Delete all API keys of the user; returns how many there were. */
 	static deleteAllApiKeysForUser(userID: number, tx: DrizzleDB = DB.instance()) {
-		tx.delete(DB.Tables.apiKeys).where(eq(DB.Tables.apiKeys.user_id, userID)).run();
+		return tx
+			.delete(DB.Tables.apiKeys)
+			.where(eq(DB.Tables.apiKeys.user_id, userID))
+			.returning({ id: DB.Tables.apiKeys.id })
+			.all().length;
+	}
+
+	/** Copy whether the user is disabled onto their API keys: the keys of a disabled user are refused. */
+	static changeUserDisabledInApiKeys(
+		userID: number,
+		disabled: boolean,
+		tx: DrizzleDB = DB.instance(),
+	) {
+		tx
+			.update(DB.Tables.apiKeys)
+			.set({ user_disabled: disabled })
+			.where(eq(DB.Tables.apiKeys.user_id, userID))
+			.run();
 	}
 
 	static deleteApiKey(apiKeyID: string, tx: DrizzleDB = DB.instance()) {
@@ -435,9 +502,12 @@ export class AuthHandler {
 		}
 	}
 
+	/** Delete all sessions and API keys of the user; returns how many of each there were. */
 	static invalidateAllAuthContextsForUser(userID: number, tx: DrizzleDB = DB.instance()) {
-		SessionHandler.inValidateAllSessionsForUser(userID, tx);
-		APIKeyHandler.deleteAllApiKeysForUser(userID, tx);
+		return {
+			sessions: SessionHandler.inValidateAllSessionsForUser(userID, tx),
+			apiKeys: APIKeyHandler.deleteAllApiKeysForUser(userID, tx),
+		};
 	}
 
 	static changeUserRoleInAuthContexts(
@@ -447,6 +517,15 @@ export class AuthHandler {
 	) {
 		SessionHandler.changeUserRoleInSessions(userID, newRole, tx);
 		APIKeyHandler.changeUserRoleInApiKeys(userID, newRole, tx);
+	}
+}
+
+export namespace SessionHandler {
+	export interface NewSessionDetails {
+		userAgent?: string | null;
+		/** The client's address; the session stores only its network (`getCoarseAddress`). */
+		ip?: string | null;
+		passwordChangeRequired?: boolean;
 	}
 }
 

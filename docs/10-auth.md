@@ -22,7 +22,7 @@ There are two token kinds, dispatched by prefix (`AppConstants.APP_KEYS_PREFIX`,
 | Kind | Prefix | Table | Lifetime |
 | --- | --- | --- | --- |
 | Session | `appprefix_sess_` | `sessions` | ends after 7 days without use and 30 days after login ([Session lifetime](#session-lifetime)) |
-| API key | `appprefix_apikey_` | `api_keys` | 7 / 30 / 90 / 180 / 365 days or never; an expired key is rejected (the row stays until deleted) |
+| API key | `appprefix_apikey_` | `api_keys` | 7 / 30 / 90 / 180 / 365 days or never; an expired key is rejected (the row stays until deleted), and so is the key of a disabled user |
 
 The full token is `<prefix><id>:<base>`:
 
@@ -67,9 +67,9 @@ stay inside a `DB.transaction` callback ([08](08-database.md#transaction-boundar
 
 | Class | Methods |
 | --- | --- |
-| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID)`, `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `digestTokenBase(base)` (SHA3-256 hex), `hashTokenBase(base)` (`@deprecated`, argon2id), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
-| `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID)` (→ `{ token, user_id, user_role, created_at, expires_at }`), `getSession(tokenParts)`, `isValidSession(session)` (deletes an ended session, renews a valid one), `renewSession(session)`, `getAbsoluteExpiry(session)`, `SESSION_IDLE_TIMEOUT_MS` / `SESSION_ABSOLUTE_TIMEOUT_MS` / `SESSION_RENEW_INTERVAL_MS`, `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)`, `changeUserRoleInSessions(userID, role)` |
-| `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)`, `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)` |
+| `AuthUtils` | `getUserRole(userID)`, `isLastAdmin(userID, tx?)` (the only *active* admin), `createRandomTokenID()`, `createBaseToken()`, `getFullToken(prefix, id, base)`, `getTokenParts(fullToken)` (→ `{ prefix, id, base }` or `null`), `digestTokenBase(base)` (SHA3-256 hex), `hashTokenBase(base)` (`@deprecated`, argon2id), `isLegacyTokenHash(hash)`, `verifyHashedTokenBase(base, hash)` |
+| `SessionHandler` | `SESSION_TOKEN_PREFIX`, `createSession(userID, tx?, details?)` (→ `{ token, user_id, user_role, created_at, expires_at, password_change_required }`; `details`: user agent, client address, `passwordChangeRequired`), `getSession(tokenParts)`, `isValidSession(session)` (deletes an ended session, renews a valid one), `renewSession(session)`, `getAbsoluteExpiry(session)`, `SESSION_IDLE_TIMEOUT_MS` / `SESSION_ABSOLUTE_TIMEOUT_MS` / `SESSION_RENEW_INTERVAL_MS`, `inValidateSession(tokenID)`, `inValidateAllSessionsForUser(userID)` / `inValidateOtherSessionsForUser(userID, keepSessionID)` (both return the count), `changeUserRoleInSessions(userID, role)` |
+| `APIKeyHandler` | `API_KEY_PREFIX`, `createApiKey(userID, description, expiresInDays?)`, `getApiKey(tokenParts)`, `isValidApiKey(key)` (also refuses a disabled user's key), `deleteApiKey(id)`, `deleteAllApiKeysForUser(userID)`, `changeUserRoleInApiKeys(userID, role)`, `changeUserDisabledInApiKeys(userID, disabled)` |
 | `AuthHandler` | `getTokenType(token)`, `getAuthContext(fullToken)`, `isValidAuthContext(ctx)`, `invalidateAuthContext(ctx)`, `invalidateAllAuthContextsForUser(userID)` (sessions **and** API keys), `changeUserRoleInAuthContexts(userID, role)` |
 | `AuthHandler.AuthContext` | `get(c)`, `getAsSession(c)`, `getAsApiKey(c)`, `set(c, ctx)` — the only way routes touch `c.get("authContext")` |
 
@@ -212,15 +212,17 @@ takes `{ username, password }` and does four things:
 3. **Timing-safe failure.** For an unknown username it verifies against `DUMMY_PASSWORD_HASH`
    (a real `Bun.password` hash computed at module load), so a missing user costs the same time as a
    wrong password; both return 401 `"Invalid username or password"`.
-4. **Session creation** in a transaction:
+4. **Session creation** in a transaction that first reads the user again, so a change committed
+   while the password hash ran is not skipped:
 
-   ```ts
-   const session = DB.transaction((tx) => SessionHandler.createSession(user.id, tx));
+   - a changed password (another request reset it) → 401, as for a wrong password;
+   - a disabled account → 403 `"This account is disabled. Contact an administrator."`;
+   - an expired temporary password → 403. Both 403s come only after the right password.
 
-   return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
-   ```
-
-   `data` is `{ token, user_id, user_role, created_at, expires_at }` (the token is shown only here).
+   Otherwise it creates the session (with the user agent, the client's network and, for a
+   temporary password, `password_change_required`), sets `last_login_at` and records the sign-in
+   in the audit log. `data` is `{ token, user_id, user_role, created_at, expires_at,
+   password_change_required }` (the token is shown only here).
 
 ### Client address
 
@@ -280,12 +282,13 @@ When an admin changes a user's role (`PUT /v1/admin/users/:userId`), the route c
 `AuthHandler.changeUserRoleInAuthContexts(userId, role)` to update the cached copies. Do the same
 anywhere you change `users.role`.
 
-**At least one admin must remain.** `AuthUtils.isLastAdmin(userID)` guards every way to lose the
-last one — removing its `admin` role (`PUT /v1/admin/users/:userId`), deleting it
-(`DELETE /v1/admin/users/:userId`) and deleting one's own account (`DELETE /v1/account`); each
-answers 409. The seed admin is only created on an empty `users` table, so without this guard
-recovery means editing the database. The check is synchronous; call it right before the write,
-with no `await` in between.
+**At least one active admin must remain.** `AuthUtils.isLastAdmin(userID, tx?)` is true for the
+only admin who isn't disabled. It guards every way to lose them: demoting, disabling or deleting
+them through the admin routes, and deleting one's own account (`DELETE /v1/account`); each answers
+409. The admin routes also refuse to act on the acting admin's own account (role, disabling,
+deleting, password actions), so there the guard is a fallback. The seed admin is only created on
+an empty `users` table, so without the guard recovery means editing the database. The check is
+synchronous; call it in the transaction that makes the change.
 
 Services that need roles per resource keep them next to the site role (LeiOS's API-Server, not in
 the templates): a `PermissionHelper` static class with an `OrgRoles` enum (`ADMIN`, `MAINTAINER`,
@@ -340,10 +343,13 @@ Account endpoints (all session-only):
 
 | Endpoint | Notes |
 | --- | --- |
-| `GET /v1/account` | Profile without `password_hash`. |
+| `GET /v1/account` | Profile fields (`id`, `username`, `display_name`, `email`, `role`, `email_verified_at`, `last_login_at`, `created_at`; an allow-list), `onboarding_completed` and `password_change_required`. |
 | `PUT /v1/account` | Partial profile update of exactly `username`, `display_name` and `email` (an allow-list, [08](08-database.md#zod-schemas-from-tables)); requires `current_password`; 409 on a taken username or email (any case). `role` is not part of the body — only admins change roles. |
-| `PUT /v1/account/password` | `{ current_password, new_password }`; invalidates **all sessions** of the user (API keys survive) and deletes their open reset links. |
-| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last admin. |
+| `PUT /v1/account/password` | `{ current_password, new_password }` (they must differ). Ends the user's **other** sessions; this one stays signed in. API keys survive. Deletes open reset links and replaces a temporary password. |
+| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last active admin. |
+| `GET /v1/account/sessions` | The user's sessions, most recently used first: `id`, `current`, `created_at`, `last_used_at` (to the hour), `expires_at`, `user_agent`, `ip` (the network only: an IPv4 /24 or IPv6 /48). |
+| `DELETE /v1/account/sessions` | Signs out all other sessions; `data` is `{ revoked }`. |
+| `DELETE /v1/account/sessions/:sessionId` | Signs out one session of the user (404 for anyone else's); the current one logs out. |
 
 A wrong `current_password` answers **400** `"Current password is incorrect"`, never 401: `useAPI`
 treats every 401 as an expired session, clears the token and redirects to the login page, so a typo
@@ -385,6 +391,7 @@ has two unauthenticated endpoints (authenticated callers get 401):
   guessable.
 - Rate limit: 1 request per email per 15 minutes; a limited request gets the same 200 and does
   nothing.
+- A disabled account gets no link either.
 - The email is matched in any case. For a known one, in one transaction: delete the user's earlier
   **`reset`** links, then insert `hashResetToken(token)` with purpose `reset` and a **1-hour**
   expiry, where `token = randomBytes(64)` as hex and `hashResetToken` is
@@ -398,8 +405,8 @@ the [password policy](#password-policy).
   (IPv6 by /64) within 15 minutes → 429 with `Retry-After`. Tokens are 64 random bytes, so this
   doesn't stop guessing (nothing needs to); it keeps one client from hammering the endpoint.
   Without a client address the limit is skipped.
-- The new password is hashed first. Then, in one transaction, the token is checked again, the new
-  `password_hash` is set, **all sessions and API keys** of the user are invalidated
+- The new password is hashed first. Then, in one transaction, the token and the account (not
+  disabled) are checked again, the new `password_hash` is set and a temporary password cleared, **all sessions and API keys** of the user are invalidated
   (`AuthHandler.invalidateAllAuthContextsForUser`), and all of the user's links are deleted,
   whatever their purpose.
 
@@ -438,6 +445,48 @@ Logins don't check the policy, so existing passwords keep working.
   and admin set-password; add it to every new route that sets a password.
 - The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 15–128
   characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
+
+## Account states and user management
+
+The admin user routes ([`routes/admin/users`](../templates/backend-service/src/api/versions/v1/routes/admin/users/index.ts))
+cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-their-api-keys),
+[#40](17-decisions.md#40-admins-dont-choose-permanent-passwords)):
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/admin/users/list` | A page of users, `{ items, total }`: `limit` (≤ 100), `offset`, `search`, `role`, `status` (`active` / `disabled`), `verified` (`true` / `false`), `sort` (`created_at`, `username`, `last_login_at`), `order`. |
+| `GET /v1/admin/users` | **Deprecated:** the same users as a plain array, without the total ([05 › List responses](05-api-contract.md#list-responses)). |
+| `POST /v1/admin/users` | Creates a user. Without `password`, the user gets a link to choose one (7 days); with one, it is a temporary password. |
+| `GET /v1/admin/users/:userId` | The user, with `active_sessions` and `api_keys` counts. |
+| `PUT /v1/admin/users/:userId` | `username`, `display_name`, `email`, `role` (not your own role). |
+| `POST /v1/admin/users/:userId/disable` | `{ reason? }`: see below. |
+| `POST /v1/admin/users/:userId/enable` | Undoes it; the API keys work again. |
+| `POST /v1/admin/users/:userId/sign-out` | `{ include_api_keys? }`: ends all sessions, and deletes the API keys too if asked. |
+| `POST /v1/admin/users/:userId/password-link` | A link to choose a new password (72 hours), replacing the user's open links. |
+| `PUT /v1/admin/users/:userId/password` | `{ password }`: a temporary password. |
+| `DELETE /v1/admin/users/:userId` | Deletes the user and their data. |
+
+None of them works on the acting admin's own account, except editing the profile; admins use their
+own settings for that. Every change is recorded in the [audit log](#audit-log).
+
+**Disabled accounts** can't sign in: login says so with a 403, but only after the right password.
+Disabling ends the account's sessions in the same transaction, deletes its open password links,
+and marks its API keys `user_disabled`: they are kept but refused until the account is enabled
+again, so a temporary suspension doesn't break the user's integrations for good. A disabled
+account gets no reset link. `disabled_reason` and `disabled_by` are for admins; the user never
+sees the reason.
+
+**Admins don't choose permanent passwords.** The default is a link: `password-link` (and creating
+a user without a password) emails it, or returns it once (`{ email_sent, link, expires_at }`)
+when it can't be emailed, for the admin to pass on. The link is a reset link with purpose
+`setup`, so the user's own reset requests don't replace it, and the current password keeps
+working until it is used. A **temporary password** (`PUT …/password`, or `password` on create)
+ends the user's sessions and deletes their API keys and open links. It stops working after 72
+hours (`temporary_password_expires_at`). A session signed in with it carries
+`password_change_required`: until the password is changed, only `GET /v1/account`,
+`PUT /v1/account/password`, `GET /v1/auth/session` and `POST /v1/auth/logout` answer; every other
+route answers 403 `"Change your temporary password first"`. Changing it lifts that for the same
+session, and the frontend's route guard keeps the user on the security page until then.
 
 ## Audit log
 
@@ -634,7 +683,15 @@ const REQUIRE_ONBOARDING = true;
 - [ ] Sessions end after 7 days without use and 30 days after login (deleted on access and by the
   nightly job); renewal writes at most once an hour; expired API keys rejected.
 - [ ] Role changes update the cached `user_role` (`changeUserRoleInAuthContexts`).
-- [ ] The last admin cannot be demoted or deleted (`AuthUtils.isLastAdmin`, 409).
+- [ ] The last active admin cannot be demoted, disabled or deleted (`AuthUtils.isLastAdmin`,
+  409); the admin routes refuse the acting admin's own account.
+- [ ] Login re-reads the user in the session's transaction: disabled or an expired temporary
+  password → 403 after the right password only.
+- [ ] Disabling ends sessions and refuses (keeps) API keys; admins send password links or set
+  temporary passwords, never permanent ones; a temporary-password session reaches only the
+  password-change routes.
+- [ ] A password change ends the other sessions and keeps the current one; users can list and
+  end their sessions.
 - [ ] API keys: no scopes, token returned once, managed from a session.
 - [ ] Password reset: enumeration-safe, rate-limited per email and (invalid tokens) per client,
   64 random bytes, SHA3-256 hash, 1-hour expiry; nothing happens without email; requests replace

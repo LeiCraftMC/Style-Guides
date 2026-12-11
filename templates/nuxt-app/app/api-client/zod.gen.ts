@@ -19,6 +19,7 @@ export const zPostAuthLoginResponse = z.object({
         user_role: z.enum(['admin', 'user']),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_change_required: z.boolean(),
         token: z.string()
     })
 });
@@ -100,7 +101,10 @@ export const zGetAccountResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
+        email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_change_required: z.boolean().default(false),
         onboarding_completed: z.boolean().optional()
     })
 });
@@ -160,7 +164,8 @@ export const zPostAccountApikeysBody = z.object({
         z.literal('90d'),
         z.literal('180d'),
         z.literal('365d')
-    ]).nullable()
+    ]).nullable(),
+    user_disabled: z.boolean().optional()
 });
 
 /**
@@ -207,6 +212,50 @@ export const zGetAccountApikeysByApiKeyIdResponse = z.object({
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
     })
+});
+
+/**
+ * Other sessions signed out
+ */
+export const zDeleteAccountSessionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Other sessions signed out'),
+    data: z.object({
+        revoked: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+/**
+ * Sessions retrieved successfully
+ */
+export const zGetAccountSessionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sessions retrieved successfully'),
+    data: z.array(z.object({
+        id: z.string(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        user_agent: z.string().nullable(),
+        ip: z.string().nullable(),
+        current: z.boolean()
+    }))
+});
+
+export const zDeleteAccountSessionsBySessionIdPath = z.object({
+    sessionId: z.string().min(1).max(128)
+});
+
+/**
+ * Session signed out
+ */
+export const zDeleteAccountSessionsBySessionIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Session signed out'),
+    data: z.null()
 });
 
 /**
@@ -269,6 +318,12 @@ export const zGetAdminUsersResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
+        email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_reason: z.string().nullable(),
+        disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     }))
 });
@@ -278,7 +333,7 @@ export const zPostAdminUsersBody = z.object({
     display_name: z.string().min(1).max(64),
     email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     role: z.enum(['admin', 'user']).optional(),
-    password: z.string().min(15).max(128)
+    password: z.string().min(15).max(128).optional()
 });
 
 /**
@@ -294,7 +349,59 @@ export const zPostAdminUsersResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
-        created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_reason: z.string().nullable(),
+        disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_link: z.object({
+            email_sent: z.boolean(),
+            link: z.string().nullable(),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        }).nullable()
+    })
+});
+
+export const zGetAdminUsersListQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(25),
+    offset: z.int().gte(0).lte(9007199254740991).optional().default(0),
+    search: z.string().min(1).max(64).optional(),
+    role: z.enum(['admin', 'user']).optional(),
+    status: z.enum(['active', 'disabled']).optional(),
+    verified: z.enum(['true', 'false']).optional(),
+    sort: z.enum([
+        'created_at',
+        'username',
+        'last_login_at'
+    ]).optional().default('created_at'),
+    order: z.enum(['asc', 'desc']).optional().default('desc')
+});
+
+/**
+ * Users retrieved successfully
+ */
+export const zGetAdminUsersListResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Users retrieved successfully'),
+    data: z.object({
+        items: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            username: z.string(),
+            display_name: z.string(),
+            email: z.string(),
+            role: z.enum(['admin', 'user']),
+            email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            disabled_reason: z.string().nullable(),
+            disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        })),
+        total: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
 });
 
@@ -329,7 +436,15 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
-        created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+        email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_reason: z.string().nullable(),
+        disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        active_sessions: z.int().gte(-9007199254740991).lte(9007199254740991),
+        api_keys: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
 });
 
@@ -357,7 +472,84 @@ export const zPutAdminUsersByUserIdResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
+        email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        disabled_reason: z.string().nullable(),
+        disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAdminUsersByUserIdDisableBody = z.object({
+    reason: z.string().max(500).optional()
+});
+
+export const zPostAdminUsersByUserIdDisablePath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * User disabled
+ */
+export const zPostAdminUsersByUserIdDisableResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('User disabled'),
+    data: z.null()
+});
+
+export const zPostAdminUsersByUserIdEnablePath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * User enabled
+ */
+export const zPostAdminUsersByUserIdEnableResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('User enabled'),
+    data: z.null()
+});
+
+export const zPostAdminUsersByUserIdSignOutBody = z.object({
+    include_api_keys: z.boolean().optional().default(false)
+});
+
+export const zPostAdminUsersByUserIdSignOutPath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * User signed out
+ */
+export const zPostAdminUsersByUserIdSignOutResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('User signed out'),
+    data: z.object({
+        sessions: z.int().gte(-9007199254740991).lte(9007199254740991),
+        api_keys: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAdminUsersByUserIdPasswordLinkPath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Password link created
+ */
+export const zPostAdminUsersByUserIdPasswordLinkResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Password link created'),
+    data: z.object({
+        email_sent: z.boolean(),
+        link: z.string().nullable(),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
 });
 
@@ -370,12 +562,12 @@ export const zPutAdminUsersByUserIdPasswordPath = z.object({
 });
 
 /**
- * Password reset successfully
+ * Temporary password set
  */
 export const zPutAdminUsersByUserIdPasswordResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Password reset successfully'),
+    message: z.literal('Temporary password set'),
     data: z.null()
 });
 

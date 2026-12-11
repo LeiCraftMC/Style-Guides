@@ -83,6 +83,7 @@ router.get(
 		const userWithoutSensitive = AccountModel.GetInfo.Response.parse({
 			...user,
 			onboarding_completed: onboarding?.completed,
+			password_change_required: authContext.password_change_required,
 		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
@@ -189,7 +190,8 @@ router.put(
 
 	APIRouteSpec.authenticated({
 		summary: "Change account password",
-		description: "Change the password of the authenticated user's account.",
+		description:
+			"Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
@@ -210,6 +212,10 @@ router.put(
 
 		if (UserDataPolicies.isCommonPassword(body.new_password)) {
 			return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
+		}
+
+		if (body.new_password === body.current_password) {
+			return APIResponse.badRequest(c, "Choose a password that differs from the current one");
 		}
 
 		try {
@@ -239,11 +245,18 @@ router.put(
 					.update(DB.Tables.users)
 					.set({
 						password_hash: newPasswordHash,
+						temporary_password_expires_at: null,
 					})
 					.where(eq(DB.Tables.users.id, authContext.user_id))
 					.run();
 
-				SessionHandler.inValidateAllSessionsForUser(authContext.user_id, tx);
+				// This session stays: it just proved the current password. The others end.
+				SessionHandler.inValidateOtherSessionsForUser(authContext.user_id, authContext.id, tx);
+				tx
+					.update(DB.Tables.sessions)
+					.set({ password_change_required: false })
+					.where(eq(DB.Tables.sessions.id, authContext.id))
+					.run();
 
 				// A reset link mailed earlier must not undo this change.
 				tx
@@ -325,4 +338,5 @@ router.delete(
 );
 
 router.route("/", (await import("./apikeys")).router);
+router.route("/", (await import("./sessions")).router);
 router.route("/", (await import("./preferences")).router);

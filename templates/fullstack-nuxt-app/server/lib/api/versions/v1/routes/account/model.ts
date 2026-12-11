@@ -4,11 +4,25 @@ import { DB } from "../../../../../db";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 
 export namespace AccountModel.GetInfo {
+	// An allow-list: admin-only columns (`disabled_*`, `temporary_password_expires_at`) stay out.
 	export const Response = createSelectSchema(DB.Tables.users)
-		.omit({
-			password_hash: true,
+		.pick({
+			id: true,
+			username: true,
+			display_name: true,
+			email: true,
+			role: true,
+			email_verified_at: true,
+			last_login_at: true,
+			created_at: true,
 		})
 		.extend({
+			password_change_required: z
+				.boolean()
+				.default(false)
+				.describe(
+					"This session signed in with a temporary password, which has to be changed before anything else",
+				),
 			// Optional, so parsing a plain user row with this schema keeps working.
 			onboarding_completed: z
 				.boolean()

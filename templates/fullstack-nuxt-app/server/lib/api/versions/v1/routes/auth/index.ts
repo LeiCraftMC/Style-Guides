@@ -92,6 +92,9 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Login successful", AuthModel.Login.Response),
 			APIResponseSpec.unauthorized("Unauthorized: Invalid username or password"),
+			APIResponseSpec.forbidden(
+				"The account is disabled / The temporary password has expired (only after the right password)",
+			),
 			APIResponseSpec.tooManyRequests("Too many login attempts. Try again later."),
 		),
 	}),
@@ -148,10 +151,35 @@ router.post(
 				return APIResponse.unauthorized(c, "Invalid username or password");
 			}
 
-			releaseLoginAttempt();
+			// Checked again in the transaction that creates the session: a change committed while the
+			// password hash ran (the account disabled, the password changed) is not skipped.
+			const outcome = DB.transaction((tx) => {
+				const current = tx.select().from(DB.Tables.users).where(eq(DB.Tables.users.id, user.id)).get();
+				if (!current || current.password_hash !== user.password_hash) {
+					return { refused: "invalid_credentials" } as const;
+				}
+				if (current.disabled_at !== null) {
+					return { refused: "disabled" } as const;
+				}
 
-			const session = DB.transaction((tx) => {
-				const session = SessionHandler.createSession(user.id, tx);
+				const now = Date.now();
+				const temporaryPassword = current.temporary_password_expires_at !== null;
+				if (temporaryPassword && (current.temporary_password_expires_at ?? 0) <= now) {
+					return { refused: "temporary_password_expired" } as const;
+				}
+
+				const session = SessionHandler.createSession(user.id, tx, {
+					userAgent: c.req.header("User-Agent"),
+					ip: clientIP,
+					passwordChangeRequired: temporaryPassword,
+				});
+
+				tx
+					.update(DB.Tables.users)
+					.set({ last_login_at: now })
+					.where(eq(DB.Tables.users.id, user.id))
+					.run();
+
 				AuditLog.record(
 					c,
 					{
@@ -162,11 +190,48 @@ router.post(
 							label: user.username,
 							authContextID: AuthUtils.getTokenParts(session.token)?.id,
 						},
+						details: temporaryPassword ? { temporary_password: true } : undefined,
 					},
 					tx,
 				);
-				return session;
+				return { session } as const;
 			});
+
+			if ("refused" in outcome) {
+				// Only reached with the right password, so these may say what is wrong.
+				const target = { type: "user", id: user.id, label: user.username } as const;
+				switch (outcome.refused) {
+					case "invalid_credentials":
+						AuditLog.recordFailure(c, {
+							action: "auth.login",
+							target,
+							details: { reason: "invalid_credentials" },
+						});
+						return APIResponse.unauthorized(c, "Invalid username or password");
+					case "disabled":
+						AuditLog.recordFailure(c, {
+							action: "auth.login",
+							outcome: "denied",
+							target,
+							details: { reason: "disabled" },
+						});
+						return APIResponse.forbidden(c, "This account is disabled. Contact an administrator.");
+					case "temporary_password_expired":
+						AuditLog.recordFailure(c, {
+							action: "auth.login",
+							outcome: "denied",
+							target,
+							details: { reason: "temporary_password_expired" },
+						});
+						return APIResponse.forbidden(
+							c,
+							"This temporary password has expired. Ask an administrator for a new one.",
+						);
+				}
+			}
+
+			releaseLoginAttempt();
+			const { session } = outcome;
 
 			return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
 		} catch (error: any) {

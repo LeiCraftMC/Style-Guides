@@ -3,10 +3,11 @@ import z from "zod";
 import { DB } from "../../../../../../db";
 
 export namespace AccountAPIKeysModel.GetById {
-	export const Response = createSelectSchema(DB.Tables.apiKeys).omit({
-		user_id: true,
-		user_role: true,
-		hashed_token: true,
+	export const Response = createSelectSchema(DB.Tables.apiKeys).pick({
+		id: true,
+		description: true,
+		created_at: true,
+		expires_at: true,
 	});
 
 	export type Response = z.infer<typeof Response>;

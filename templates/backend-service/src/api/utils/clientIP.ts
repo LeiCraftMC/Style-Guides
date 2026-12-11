@@ -40,6 +40,24 @@ export function getClientRateLimitKey(ip: string): string {
 	return `${prefix.map((group) => group.toString(16)).join(":")}::/64`;
 }
 
+/**
+ * The network `ip` belongs to, for display, e.g. in a user's list of sessions: its IPv4 /24
+ * (`203.0.113.0/24`) or IPv6 /48 (`2001:db8:1::/48`). Enough to tell networks apart without
+ * keeping the exact address.
+ */
+export function getCoarseAddress(ip: string): string {
+	switch (isIP(ip)) {
+		case 4:
+			return `${ip.split(".").slice(0, 3).join(".")}.0/24`;
+		case 6: {
+			const prefix = expandIPv6(ip.split("%")[0] ?? ip).slice(0, 3);
+			return `${prefix.map((group) => group.toString(16)).join(":")}::/48`;
+		}
+		default:
+			return ip;
+	}
+}
+
 function getForwardedAddress(c: Context): string | null {
 	const forwarded = c.req.header("x-forwarded-for")?.split(",").at(-1)?.trim();
 	return forwarded ? normalizeIP(forwarded) : null;

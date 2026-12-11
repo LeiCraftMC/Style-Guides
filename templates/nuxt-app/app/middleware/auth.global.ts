@@ -6,6 +6,8 @@
  * - `PROTECTED_PREFIXES` need a valid session, otherwise → `/auth/login?url=…`.
  * - `ADMIN_PREFIXES` additionally need `role === "admin"`, otherwise → `HOME_ROUTE`.
  * - `PUBLIC_ROUTES` are exceptions inside a protected prefix (`[param]` segments supported).
+ * - `PASSWORD_CHANGE_ROUTE`: a session signed in with a temporary password (`password_change_required`
+ *   from `GET /account`) is kept there until it is replaced; the API answers little else meanwhile.
  * - `ONBOARDING_ROUTE` needs a session; with `REQUIRE_ONBOARDING`, signed-in users who haven't
  *   completed it (`onboarding_completed` from `GET /account`) are sent there before any other
  *   protected page.
@@ -21,6 +23,7 @@ const PROTECTED_PREFIXES = ["/dashboard"];
 const ADMIN_PREFIXES = ["/dashboard/admin"];
 const PUBLIC_ROUTES: string[] = [];
 const ONBOARDING_ROUTE = "/welcome";
+const PASSWORD_CHANGE_ROUTE = "/dashboard/settings/security";
 const REQUIRE_ONBOARDING = true;
 
 function hasPrefix(path: string, prefixes: string[]) {
@@ -60,6 +63,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 	if (!store.isValid(user)) {
 		sessionToken.set(null);
 		return navigateTo(loginRoute);
+	}
+
+	if (user.value.password_change_required && to.path !== PASSWORD_CHANGE_ROUTE) {
+		return navigateTo(PASSWORD_CHANGE_ROUTE);
 	}
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome

@@ -31,3 +31,25 @@ export function formatDuration(seconds: number): string {
 	if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
 	return `${Math.floor(seconds / 86400)}d`;
 }
+
+const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+	["year", 365 * 24 * 60 * 60 * 1000],
+	["month", 30 * 24 * 60 * 60 * 1000],
+	["day", 24 * 60 * 60 * 1000],
+	["hour", 60 * 60 * 1000],
+	["minute", 60 * 1000],
+];
+
+/** `3 hours ago`, `in 2 days`, or `just now` within a minute. */
+export function formatRelativeTime(
+	ts: number | null | undefined,
+	now: number = Date.now(),
+): string {
+	if (!ts) return "-";
+	const diff = ts - now;
+	const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+	for (const [unit, ms] of RELATIVE_UNITS) {
+		if (Math.abs(diff) >= ms) return format.format(Math.round(diff / ms), unit);
+	}
+	return "just now";
+}

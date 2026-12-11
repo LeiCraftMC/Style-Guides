@@ -656,6 +656,75 @@ See [10 › Audit log](10-auth.md#audit-log).
 - Writing failed attempts in a transaction, or failing the request when their write fails: an
   audit table that can't be written would block logins.
 
+## 39. Disabled accounts keep their API keys
+
+**Context:** The templates could only delete an account. The derived projects that could suspend
+one had the same three bugs: the sign-in read the suspension before the password hash and created
+the session after it, so a suspension committed in between still let the user in; none kept the
+last admin from being disabled; and API keys either survived a "sign out everywhere" or a
+temporary ban deleted them for good.
+
+**Decision:** An admin can disable and enable an account. Disabling ends its sessions and open
+password links in one transaction and copies `user_disabled` onto its API keys, like
+`user_role`: the keys are kept but refused, and work again once the account is enabled. Sign-in
+reads the user again in the transaction that creates the session; a disabled account is refused
+with a 403 only after the right password. `isLastAdmin` counts only active admins, and the admin
+routes refuse to act on the acting admin's own account.
+
+**Rejected:**
+
+- Deleting a disabled user's API keys: a suspension of a day would break their integrations for
+  good.
+- Joining `users` on every API key request to read the state: the copied flag costs nothing per
+  request, the same trade as `user_role`.
+
+## 40. Admins don't choose permanent passwords
+
+**Context:** An admin set a user's password directly, and created users with one. The admin then
+knows a password the user keeps (ASVS 5.0 asks that credentials an admin issues are temporary).
+
+**Decision:** The default is a link to choose a password, emailed, or returned once to the admin
+when it can't be: 7 days for a new account, 72 hours for an existing one, and the old password
+works until it is used. An admin may still set a **temporary** password: it ends the user's
+sessions and API keys and stops working after 72 hours, and its session can only change it
+(`password_change_required`). The user's own password change keeps the current session and ends
+the others.
+
+**Rejected:**
+
+- Handing a temporary-password login a reset token instead of a session: the login response
+  would have two shapes, and the frontend two flows.
+- Ending every session on a password change, the current one included: after a forced change the
+  user would have to sign in again with what they just typed.
+
+## 41. Paged lists get a new path
+
+**Context:** `GET /v1/admin/users` returned every user as an array. Proposal D8 changed it to
+`{ items, total }` in place, which breaks every client that hasn't synced.
+
+**Decision:** Existing response shapes don't change. The paged list is `GET /v1/admin/users/list`
+(`{ items, total }`, `limit`, `offset`, filters, sorting); the old route stays with
+`deprecated: true` until the next major API version. Append-only logs page by cursor
+(`{ items, next_cursor }`). Boolean query parameters are exactly `"true"` or `"false"`. See
+[05 › List responses](05-api-contract.md#list-responses).
+
+**Rejected:** a query parameter that switches the old route's shape: one route with two response
+types defeats the generated client's types.
+
+## 42. Users see and end their sessions
+
+**Context:** A user could not see where their account was signed in, nor end one session; the
+only way was changing the password, which ended all of them.
+
+**Decision:** Sessions store the user agent, the client's network (an IPv4 /24 or IPv6 /48, not
+the address) and `last_used_at`, written with the hourly renewal, so it adds no writes.
+`GET /v1/account/sessions` lists them; one or all others can be signed out.
+
+**Rejected:**
+
+- Writing `last_used_at` on every request: a write per request for minute precision nobody needs.
+- Storing the full address: the network is enough to recognise one's own devices.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

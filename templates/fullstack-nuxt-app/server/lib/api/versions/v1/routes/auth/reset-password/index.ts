@@ -1,5 +1,5 @@
 import { randomBytes as crypto_randomBytes } from "crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
@@ -114,9 +114,17 @@ router.post(
 				const resetToken = findUsableResetToken(tx);
 				if (!resetToken) return false;
 
+				// A disabled account keeps its password until an admin enables it again.
+				const user = tx
+					.select({ disabled_at: DB.Tables.users.disabled_at })
+					.from(DB.Tables.users)
+					.where(eq(DB.Tables.users.id, resetToken.user_id))
+					.get();
+				if (!user || user.disabled_at !== null) return false;
+
 				tx
 					.update(DB.Tables.users)
-					.set({ password_hash: newPasswordHash })
+					.set({ password_hash: newPasswordHash, temporary_password_expires_at: null })
 					.where(eq(DB.Tables.users.id, resetToken.user_id))
 					.run();
 
@@ -195,10 +203,11 @@ router.post(
 			return genericResponse();
 		}
 
+		// A disabled account gets no link; the answer is the same either way.
 		const user = DB.instance()
 			.select()
 			.from(DB.Tables.users)
-			.where(eq(sql`lower(${DB.Tables.users.email})`, email))
+			.where(and(eq(sql`lower(${DB.Tables.users.email})`, email), isNull(DB.Tables.users.disabled_at)))
 			.get();
 
 		if (user) {

@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -123,7 +123,7 @@ export const putAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Change account password
  *
- * Change the password of the authenticated user's account.
+ * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password.
  */
 export const putAccountPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountPasswordResponse = PutAccountPasswordResponse>(options: Options<TComposable, PutAccountPasswordData, PutAccountPasswordResponse, DefaultT>): RequestResult<TComposable, PutAccountPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountPasswordResponse | DefaultT, PutAccountPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -184,6 +184,39 @@ export const getAccountApikeysByApiKeyId = <TComposable extends Composable = '$f
 });
 
 /**
+ * Sign out other sessions
+ *
+ * Sign out every session of the account except the one making this request.
+ */
+export const deleteAccountSessions = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountSessionsResponse = DeleteAccountSessionsResponse>(options: Options<TComposable, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DefaultT>): RequestResult<TComposable, DeleteAccountSessionsResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountSessionsResponse | DefaultT, unknown, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/sessions',
+    ...options
+});
+
+/**
+ * List sessions
+ *
+ * The account's signed-in sessions, most recently used first, with the browser and network they were signed in from.
+ */
+export const getAccountSessions = <TComposable extends Composable = '$fetch', DefaultT extends GetAccountSessionsResponse = GetAccountSessionsResponse>(options: Options<TComposable, GetAccountSessionsData, GetAccountSessionsResponse, DefaultT>): RequestResult<TComposable, GetAccountSessionsResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAccountSessionsResponse | DefaultT, unknown, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/sessions',
+    ...options
+});
+
+/**
+ * Sign out a session
+ *
+ * Sign out one session of the account. Signing out the current one logs out.
+ */
+export const deleteAccountSessionsBySessionId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountSessionsBySessionIdResponse = DeleteAccountSessionsBySessionIdResponse>(options: Options<TComposable, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdResponse, DefaultT>): RequestResult<TComposable, DeleteAccountSessionsBySessionIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountSessionsBySessionIdResponse | DefaultT, DeleteAccountSessionsBySessionIdError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/sessions/{sessionId}',
+    ...options
+});
+
+/**
  * Get all preferences
  *
  * Retrieve all of the authenticated user's preferences in a single request, keyed by the same names as the per-preference routes. Preferences that were never set are returned with their defaults.
@@ -221,9 +254,11 @@ export const putAccountPreferencesOnboarding = <TComposable extends Composable =
 });
 
 /**
- * List users
+ * List users (deprecated)
  *
- * Retrieve user accounts with optional role and search filters.
+ * Retrieve user accounts with optional role and search filters, as a plain array. Deprecated: use GET /admin/users/list, which also returns the total for paging.
+ *
+ * @deprecated
  */
 export const getAdminUsers = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminUsersResponse = GetAdminUsersResponse>(options: Options<TComposable, GetAdminUsersData, GetAdminUsersResponse, DefaultT>): RequestResult<TComposable, GetAdminUsersResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminUsersResponse | DefaultT, GetAdminUsersError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -234,7 +269,7 @@ export const getAdminUsers = <TComposable extends Composable = '$fetch', Default
 /**
  * Create user
  *
- * Provision a new user account with the desired role.
+ * Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in.
  */
 export const postAdminUsers = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersResponse = PostAdminUsersResponse>(options: Options<TComposable, PostAdminUsersData, PostAdminUsersResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersResponse | DefaultT, PostAdminUsersError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -244,6 +279,17 @@ export const postAdminUsers = <TComposable extends Composable = '$fetch', Defaul
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List users
+ *
+ * One page of user accounts, filtered and sorted, with the total number of matches for paging.
+ */
+export const getAdminUsersList = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminUsersListResponse = GetAdminUsersListResponse>(options: Options<TComposable, GetAdminUsersListData, GetAdminUsersListResponse, DefaultT>): RequestResult<TComposable, GetAdminUsersListResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminUsersListResponse | DefaultT, GetAdminUsersListError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/list',
+    ...options
 });
 
 /**
@@ -260,7 +306,7 @@ export const deleteAdminUsersByUserId = <TComposable extends Composable = '$fetc
 /**
  * Get user
  *
- * Retrieve details for a specific user account.
+ * Retrieve a user account, with how many sessions and API keys it has.
  */
 export const getAdminUsersByUserId = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminUsersByUserIdResponse = GetAdminUsersByUserIdResponse>(options: Options<TComposable, GetAdminUsersByUserIdData, GetAdminUsersByUserIdResponse, DefaultT>): RequestResult<TComposable, GetAdminUsersByUserIdResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminUsersByUserIdResponse | DefaultT, GetAdminUsersByUserIdError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -284,9 +330,61 @@ export const putAdminUsersByUserId = <TComposable extends Composable = '$fetch',
 });
 
 /**
- * Reset user password
+ * Disable user
  *
- * Set a new password for a user account and revoke active sessions.
+ * Disable an account: it can't sign in, its sessions end, its API keys are refused (but kept), and its open password links are deleted.
+ */
+export const postAdminUsersByUserIdDisable = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdDisableResponse = PostAdminUsersByUserIdDisableResponse>(options: Options<TComposable, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdDisableResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdDisableResponse | DefaultT, PostAdminUsersByUserIdDisableError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/{userId}/disable',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Enable user
+ *
+ * Enable a disabled account again; its API keys work again.
+ */
+export const postAdminUsersByUserIdEnable = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdEnableResponse = PostAdminUsersByUserIdEnableResponse>(options: Options<TComposable, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdEnableResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdEnableResponse | DefaultT, PostAdminUsersByUserIdEnableError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/{userId}/enable',
+    ...options
+});
+
+/**
+ * Sign user out everywhere
+ *
+ * End all sessions of a user, and with `include_api_keys` delete their API keys.
+ */
+export const postAdminUsersByUserIdSignOut = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdSignOutResponse = PostAdminUsersByUserIdSignOutResponse>(options: Options<TComposable, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, PostAdminUsersByUserIdSignOutError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/{userId}/sign-out',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a password link
+ *
+ * Send the user a link to choose a new password (valid 72 hours), replacing their open links. When it can't be emailed, the response carries the link to pass on. The current password keeps working until the link is used.
+ */
+export const postAdminUsersByUserIdPasswordLink = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdPasswordLinkResponse = PostAdminUsersByUserIdPasswordLinkResponse>(options: Options<TComposable, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdPasswordLinkResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdPasswordLinkResponse | DefaultT, PostAdminUsersByUserIdPasswordLinkError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/admin/users/{userId}/password-link',
+    ...options
+});
+
+/**
+ * Set a temporary password
+ *
+ * Set a temporary password: the user has to change it at the next sign-in, and it stops working after 72 hours. Ends the user's sessions and deletes their API keys and open password links. Prefer POST /admin/users/{userId}/password-link, which lets the user choose.
  */
 export const putAdminUsersByUserIdPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAdminUsersByUserIdPasswordResponse = PutAdminUsersByUserIdPasswordResponse>(options: Options<TComposable, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordResponse, DefaultT>): RequestResult<TComposable, PutAdminUsersByUserIdPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAdminUsersByUserIdPasswordResponse | DefaultT, PutAdminUsersByUserIdPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],

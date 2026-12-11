@@ -88,55 +88,137 @@ export class EmailService {
 	/**
 	 * Send a password-reset email to a user.
 	 *
-	 * This is fire-and-forget: errors are logged but never thrown, so callers
-	 * should use `.catch()` if they need to react to failures.
+	 * Never throws: failures are logged. Resolves to whether the server accepted the mail.
 	 */
 	static async sendPasswordResetEmail(to: string, rawToken: string) {
-		if (!this.transporter) {
-			Logger.warn("Email service not available — cannot send password reset email");
-			return;
-		}
+		return this.send(to, `${AppConstants.APP_NAME} — Password Reset Request`, "password reset", {
+			title: "Password Reset Request",
+			paragraphs: [
+				`We received a request to reset the password for your ${AppConstants.APP_NAME} account. If you made this request, click the button below to set a new password.`,
+			],
+			button: { label: "Reset Password", url: this.passwordLinkURL(rawToken) },
+			note: "This link expires in 1 hour.",
+			footer:
+				"If you did not request a password reset, you can safely ignore this email. Your account remains secure.",
+		});
+	}
 
-		const config = ConfigHandler.getConfig() as NonNullable<
-			ReturnType<typeof ConfigHandler.getConfig>
-		>;
-		const appUrl = config.APP_URL;
-		const resetUrl = `${appUrl}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
+	/**
+	 * Send a link to set the password that an admin issued: for a new account (`newAccount`) or for
+	 * an existing one. Never throws; resolves to whether the server accepted the mail.
+	 */
+	static async sendPasswordSetupEmail(
+		to: string,
+		rawToken: string,
+		options: { newAccount: boolean; validForMs: number },
+	) {
+		const intro = options.newAccount
+			? `An administrator created a ${AppConstants.APP_NAME} account for you. Choose a password to sign in.`
+			: `An administrator sent you a link to set a new password for your ${AppConstants.APP_NAME} account.`;
 
-		const html = [
+		return this.send(to, `${AppConstants.APP_NAME} — Set your password`, "password setup", {
+			title: "Set your password",
+			paragraphs: [intro],
+			button: { label: "Set password", url: this.passwordLinkURL(rawToken) },
+			note: `This link expires in ${describeDuration(options.validForMs)}.`,
+			footer:
+				"If you did not expect this email, you can ignore it. Nothing changes until the link is used.",
+		});
+	}
+
+	/** `value` with the characters that mean something in HTML escaped. */
+	static escapeHtml(value: string) {
+		return value
+			.replaceAll("&", "&amp;")
+			.replaceAll("<", "&lt;")
+			.replaceAll(">", "&gt;")
+			.replaceAll('"', "&quot;")
+			.replaceAll("'", "&#39;");
+	}
+
+	/**
+	 * The HTML of a transactional email. Pass plain text: every value is escaped here, so a display
+	 * name or an address someone typed can't add markup or links.
+	 */
+	static renderEmail(content: EmailService.Content) {
+		const esc = (value: string) => this.escapeHtml(value);
+		return [
 			"<!DOCTYPE html>",
 			'<html><head><meta charset="utf-8"></head><body>',
 			"<div style=\"max-width:560px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif\">",
-			"",
-			'  <h2 style="color:#1a1a2e">Password Reset Request</h2>',
-			"",
-			`  <p>We received a request to reset the password for your ${AppConstants.APP_NAME} account.`,
-			"  If you made this request, click the button below to set a new password.</p>",
-			"",
-			`  <a href="${resetUrl}" style="display:inline-block;padding:12px 28px;margin:20px 0;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:600">Reset Password</a>`,
-			"",
-			'  <p style="color:#666;font-size:14px">This link will expire in <strong>1 hour</strong>.</p>',
-			"",
-			'  <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">',
-			"",
-			'  <p style="color:#999;font-size:13px">',
-			"  If you did not request a password reset, you can safely ignore this email.",
-			"  Your account remains secure.</p>",
-			"",
+			`  <h2 style="color:#1a1a2e">${esc(content.title)}</h2>`,
+			...content.paragraphs.map((paragraph) => `  <p>${esc(paragraph)}</p>`),
+			...(content.button
+				? [
+						`  <a href="${esc(content.button.url)}" style="display:inline-block;padding:12px 28px;margin:20px 0;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:600">${esc(content.button.label)}</a>`,
+					]
+				: []),
+			...(content.note ? [`  <p style="color:#666;font-size:14px">${esc(content.note)}</p>`] : []),
+			...(content.footer
+				? [
+						'  <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0">',
+						`  <p style="color:#999;font-size:13px">${esc(content.footer)}</p>`,
+					]
+				: []),
 			"</div>",
 			"</body></html>",
 		].join("\n");
+	}
+
+	/** The link to the frontend page that takes password reset and setup tokens. */
+	static passwordLinkURL(rawToken: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return `${appUrl}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
+	}
+
+	/** Hand an email to the SMTP server. Never throws; resolves to whether it was accepted. */
+	private static async send(
+		to: string,
+		subject: string,
+		kind: string,
+		content: EmailService.Content,
+	): Promise<boolean> {
+		if (!this.transporter) {
+			Logger.warn(`Email service not available — cannot send ${kind} email`);
+			return false;
+		}
 
 		try {
 			const info = await this.transporter.sendMail({
 				from: this._from,
 				to,
-				subject: `${AppConstants.APP_NAME} — Password Reset Request`,
-				html,
+				subject,
+				html: this.renderEmail(content),
 			});
-			Logger.log(`Password reset email sent to ${to} (message-id: ${info.messageId})`);
+			Logger.log(`${capitalize(kind)} email sent to ${to} (message-id: ${info.messageId})`);
+			return true;
 		} catch (err) {
-			Logger.error(`Failed to send password reset email to ${to}: ${err}`);
+			Logger.error(`Failed to send ${kind} email to ${to}: ${err}`);
+			return false;
 		}
 	}
+}
+
+export namespace EmailService {
+	export interface Content {
+		title: string;
+		paragraphs: string[];
+		button?: { label: string; url: string };
+		/** A short line under the button, e.g. when the link expires. */
+		note?: string;
+		/** Small print below a rule. */
+		footer?: string;
+	}
+}
+
+function capitalize(text: string) {
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** `72 hours`, `7 days`: whole days from two days on. */
+function describeDuration(ms: number) {
+	const hours = Math.round(ms / (60 * 60 * 1000));
+	if (hours < 48) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+	const days = Math.round(hours / 24);
+	return `${days} days`;
 }
