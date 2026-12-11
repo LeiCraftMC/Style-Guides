@@ -482,6 +482,30 @@ taken: accessibility/contrast standards, i18n/localization, observability/metric
 envelope extension, and backup/restore for SQLite beyond the Vault CLI. (Publishing `shared/` as
 packages: not for now, see #32.)
 
+**Nuxt 5 (Nitro 3).** Nuxt 5 builds the server with Nitro 3, whose Bun server passes the client's
+socket address to `getRequestIP()`, so the full-stack shape gets a client IP without trusting a
+proxy header. Move the Nuxt templates to Nuxt 5 as soon as it is released. Tested on 2026-12-11
+with Nuxt 4.7.1's opt-in (`nitro` 3.0.261103-rc in `package.json`, which Nuxt calls highly
+experimental):
+
+- oxc, Rolldown's TypeScript compiler, breaks a bare reference to a member of another block of the
+  same namespace. The templates now use full names
+  ([03](03-naming-and-typescript.md#zod-schemas-with-paired-zinfer-types)); projects must check
+  theirs before upgrading (Iventworks, LAVIAC and X-Ray had such references).
+- `bun run typecheck` fails in the generated API client (`client/utils.gen.ts`) against Nitro 3's
+  `$fetch` types. It needs a `@hey-api/openapi-ts` / `@hey-api/nuxt` release that supports them
+  (0.99.0 / 0.2.1 don't).
+- `nuxt dev` answers every server route with 503 when Nitro builds with Rolldown;
+  `NITRO_BUILDER=rollup` in the `dev` script works around it. Nuxt traces this to rolldown#9548,
+  closed on 2026-12-07: check again once Nitro ships a newer Rolldown.
+- Server code: `toWebRequest(event)` becomes `event.req`, `defineNitroPlugin` from
+  `nitropack/runtime` becomes `definePlugin` from `nitro`, and `nitro.esbuild` goes (ignored).
+- The production build worked: rendering, the API, icons, compressed assets, the startup plugin,
+  and the client IP reached the login limiter.
+
+Opting in early on Nuxt 4 (adding `nitro`) becomes possible once the API client type-checks; after
+the move to Nuxt 5, which brings Nitro 3 itself, remove `nitro` from `package.json` again.
+
 **TypeScript 7 for the Nuxt templates.** The backend template is on TypeScript 7; the Nuxt
 templates stay on 6 because vue-tsc doesn't support 7 yet, and on Bun they don't type-check
 `.vue` files at all (see [06 › Type checking](06-frontend-nuxt.md#type-checking)). Upgrade them
