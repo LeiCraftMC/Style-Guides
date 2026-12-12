@@ -60,6 +60,11 @@ export class APIResponse {
 	static tooManyRequests(c: Context, message: string) {
 		return c.json({ success: false, code: 429, message }, 429);
 	}
+
+	/** A server this one relies on (e.g. a sign-in provider) didn't answer, or not properly. */
+	static badGateway(c: Context, message: string) {
+		return c.json({ success: false, code: 502, message }, 502);
+	}
 }
 
 export namespace APIResponse.Utils {
@@ -125,6 +130,7 @@ export namespace APIResponse.Schema {
 	export const notFound = APIResponse.Utils.createErrorSchemaFactory(404);
 	export const conflict = APIResponse.Utils.createErrorSchemaFactory(409);
 	export const tooManyRequests = APIResponse.Utils.createErrorSchemaFactory(429);
+	export const badGateway = APIResponse.Utils.createErrorSchemaFactory(502);
 }
 
 export namespace APIResponse.Types {
@@ -143,7 +149,8 @@ export namespace APIResponse.Types {
 		| ReturnType<typeof APIResponse.badRequest>
 		| ReturnType<typeof APIResponse.notFound>
 		| ReturnType<typeof APIResponse.conflict>
-		| ReturnType<typeof APIResponse.tooManyRequests>;
+		| ReturnType<typeof APIResponse.tooManyRequests>
+		| ReturnType<typeof APIResponse.badGateway>;
 
 	export type BasicResponseSchema =
 		| z.infer<ReturnType<typeof APIResponse.Schema.success<any, z.ZodType<NonRequiredReturnData>>>>
@@ -155,5 +162,6 @@ export namespace APIResponse.Types {
 		| z.infer<ReturnType<typeof APIResponse.Schema.badRequest<any>>>
 		| z.infer<ReturnType<typeof APIResponse.Schema.notFound<any>>>
 		| z.infer<ReturnType<typeof APIResponse.Schema.conflict<any>>>
-		| z.infer<ReturnType<typeof APIResponse.Schema.tooManyRequests<any>>>;
+		| z.infer<ReturnType<typeof APIResponse.Schema.tooManyRequests<any>>>
+		| z.infer<ReturnType<typeof APIResponse.Schema.badGateway<any>>>;
 }

@@ -1,6 +1,7 @@
 import type {
 	GetAccount2FaResponses,
 	GetAccountApikeysResponses,
+	GetAccountOidcResponses,
 	GetAccountPasskeysResponses,
 	GetAccountResponses,
 	GetAccountSessionsResponses,
@@ -55,3 +56,5 @@ export type PendingSignIn = PostAuthLoginResponses["202"]["data"]["second_factor
 export type SecondFactorMethod = PostAuthLoginSecondFactorData["body"]["method"];
 export type TwoFactorStatus = GetAccount2FaResponses["200"]["data"];
 export type AccountPasskey = GetAccountPasskeysResponses["200"]["data"][number];
+export type OIDCSettings = GetAccountOidcResponses["200"]["data"];
+export type OIDCLink = OIDCSettings["links"][number];

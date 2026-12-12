@@ -308,6 +308,8 @@ async function onDeleteAccount() {
 
 		<DashboardSettingsTwoFactorCard v-if="!passwordChangeRequired" @changed="onTwoFactorChanged" />
 
+		<DashboardSettingsProvidersCard v-if="!restricted" />
+
 		<DashboardSectionCard
 			v-if="!restricted"
 			title="Active Sessions"

@@ -58,6 +58,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 					DOCS_TAGS.ACCOUNT_SESSIONS,
 					DOCS_TAGS.ACCOUNT_TWO_FACTOR,
 					DOCS_TAGS.ACCOUNT_PASSKEYS,
+					DOCS_TAGS.ACCOUNT_OIDC,
 					DOCS_TAGS.AUTHENTICATION,
 				],
 			},
@@ -116,6 +117,14 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				summary: "Passkeys",
 				parent: DOCS_TAGS.ACCOUNT,
 				description: "The account's passkeys: add, rename, remove",
+			},
+			{
+				name: DOCS_TAGS.ACCOUNT_OIDC,
+				// @ts-ignore
+				"x-displayName": "Sign-in Providers",
+				summary: "Sign-in Providers",
+				parent: DOCS_TAGS.ACCOUNT,
+				description: "The OpenID Connect providers the account signs in with: link, unlink",
 			},
 
 			{

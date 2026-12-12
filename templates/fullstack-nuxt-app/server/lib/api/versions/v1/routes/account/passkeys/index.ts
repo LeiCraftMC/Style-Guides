@@ -6,6 +6,7 @@ import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
+import { OIDC } from "../../../../../utils/oidc";
 import { Passkeys } from "../../../../../utils/passkeys";
 import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
@@ -205,14 +206,16 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Remove a passkey",
 		description:
-			"Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one. Without a second factor left, the recovery codes go too.",
+			"Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one, and an account without a password keeps a way to sign in. Without a second factor left, the recovery codes go too.",
 		tags: [DOCS_TAGS.ACCOUNT_PASSKEYS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.successNoData("Passkey removed"),
 			APIResponseSpec.forbidden("Confirm it's you with your second factor first"),
 			APIResponseSpec.notFound("Passkey not found"),
-			APIResponseSpec.conflict("Conflict: The account must keep a second factor"),
+			APIResponseSpec.conflict(
+				"Conflict: The account must keep a second factor / It is the account's only way to sign in",
+			),
 		),
 	}),
 
@@ -242,6 +245,7 @@ router.post(
 			if (AuthUtils.isSecondFactorRequired(user.role) && TwoFactor.factorCount(user.id, tx) === 1) {
 				return "required";
 			}
+			if (!OIDC.canSignInWithout(user, { passkeyID: passkey.id }, tx)) return "last-method";
 
 			tx.delete(DB.Tables.passkeys).where(eq(DB.Tables.passkeys.id, passkey.id)).run();
 			TwoFactor.removeRecoveryCodesIfUnused(user.id, tx);
@@ -260,6 +264,11 @@ router.post(
 				return APIResponse.conflict(
 					c,
 					"Your account must keep a second factor. Add another one before removing this one.",
+				);
+			case "last-method":
+				return APIResponse.conflict(
+					c,
+					"This is how you sign in. Set a password before removing this passkey.",
 				);
 			default:
 				return APIResponse.successNoData(c, "Passkey removed");

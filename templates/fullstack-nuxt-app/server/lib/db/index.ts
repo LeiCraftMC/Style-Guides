@@ -248,6 +248,7 @@ export namespace DB.Tables {
 	export const totpAuthenticators = TableSchema.totpAuthenticators;
 	export const passkeys = TableSchema.passkeys;
 	export const recoveryCodes = TableSchema.recoveryCodes;
+	export const oidcLinks = TableSchema.oidcLinks;
 	export const auditLog = TableSchema.auditLog;
 
 	export const userPreferences = TableSchema.userPreferences;
@@ -270,6 +271,7 @@ export namespace DB.Models {
 	export type TotpAuthenticator = typeof DB.Tables.totpAuthenticators.$inferSelect;
 	export type Passkey = typeof DB.Tables.passkeys.$inferSelect;
 	export type RecoveryCode = typeof DB.Tables.recoveryCodes.$inferSelect;
+	export type OidcLink = typeof DB.Tables.oidcLinks.$inferSelect;
 	export type AuditLogEntry = typeof DB.Tables.auditLog.$inferSelect;
 
 	export type UserPreference = typeof DB.Tables.userPreferences.$inferSelect;

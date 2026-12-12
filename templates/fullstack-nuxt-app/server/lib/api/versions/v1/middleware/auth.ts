@@ -12,6 +12,7 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/email",
 	"/v1/auth/methods",
 	"/v1/auth/passkey",
+	"/v1/auth/oidc",
 ];
 
 // What a session signed in with a temporary password may do until the password is changed,

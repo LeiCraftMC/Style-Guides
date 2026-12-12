@@ -5,6 +5,7 @@ export const DOCS_TAGS = {
 	ACCOUNT_SESSIONS: "Account / Sessions",
 	ACCOUNT_TWO_FACTOR: "Account / Two-Factor Authentication",
 	ACCOUNT_PASSKEYS: "Account / Passkeys",
+	ACCOUNT_OIDC: "Account / Sign-in Providers",
 
 	AUTHENTICATION: "Authentication",
 

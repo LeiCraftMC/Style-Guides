@@ -7,6 +7,7 @@ import { APIResponse } from "../../../../utils/api-res";
 import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { EmailService } from "../../../../utils/email";
+import { OIDC } from "../../../../utils/oidc";
 import { UserPreferencesHandler } from "../../../../utils/preferences";
 import { Registration } from "../../../../utils/registration";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
@@ -105,6 +106,7 @@ router.get(
 			password_change_required: authContext.password_change_required,
 			second_factor_setup_required: AuthUtils.mustSetUpSecondFactor(authContext),
 			pending_email: pendingEmail,
+			profile_managed_by: OIDC.profileManager(user.id)?.name ?? null,
 		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
@@ -117,7 +119,7 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Update account information",
 		description:
-			"Update information about the authenticated user's account. Changing the username or email needs the current password; other fields don't. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified.",
+			"Update information about the authenticated user's account. Changing the username or email needs the current password; other fields don't. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified. While a linked provider keeps the profile (`profile_managed_by`), these fields can't be changed here.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
@@ -126,6 +128,7 @@ router.put(
 			APIResponseSpec.badRequest(
 				"Current password is missing or incorrect / Syntax or validation error in request",
 			),
+			APIResponseSpec.forbidden("The profile comes from a linked provider"),
 			APIResponseSpec.conflict("Username or email already in use"),
 		),
 	}),
@@ -147,6 +150,19 @@ router.put(
 
 		if (!user) {
 			throw new Error("User not found but session exists");
+		}
+
+		// A provider with `syncProfile` sets these at every sign-in (docs/10 › Sign-in with a provider).
+		const manager = OIDC.profileManager(user.id);
+		const changesProfile =
+			(updates.username !== undefined && updates.username !== user.username) ||
+			(updates.display_name !== undefined && updates.display_name !== user.display_name) ||
+			(updates.email !== undefined && updates.email !== user.email.toLowerCase());
+		if (manager && changesProfile) {
+			return APIResponse.forbidden(
+				c,
+				`Your profile comes from ${manager.name}: change it there, and it updates at your next sign-in.`,
+			);
 		}
 
 		// Only what can hand over the account needs the password: the username signs in, the email
@@ -440,3 +456,4 @@ router.route("/", (await import("./email")).router);
 router.route("/", (await import("./preferences")).router);
 router.route("/", (await import("./two-factor")).router);
 router.route("/", (await import("./passkeys")).router);
+router.route("/", (await import("./oidc")).router);

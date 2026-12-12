@@ -1,0 +1,48 @@
+[
+	{
+		"id": "basic",
+		"name": "Basic IdP",
+		"issuer": "http://127.0.0.1:12540/basic",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret"
+	},
+	{
+		"id": "jit",
+		"name": "JIT IdP",
+		"issuer": "http://127.0.0.1:12540/jit",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"createUsers": true,
+		"emailDomains": ["example.com"],
+		"roleAttributePath": "contains(groups[*], 'admins') && 'admin' || 'user'"
+	},
+	{
+		"id": "strict",
+		"name": "Strict IdP",
+		"issuer": "http://127.0.0.1:12540/strict",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"createUsers": true,
+		"roleAttributePath": "app_role",
+		"roleAttributeStrict": true
+	},
+	{
+		"id": "sync",
+		"name": "Sync IdP",
+		"issuer": "http://127.0.0.1:12540/sync",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"linkByEmail": true,
+		"syncProfile": true
+	},
+	{
+		"id": "skiprole",
+		"name": "Skip-role IdP",
+		"issuer": "http://127.0.0.1:12540/skiprole",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"createUsers": true,
+		"roleAttributePath": "app_role",
+		"skipRoleSync": true
+	}
+]

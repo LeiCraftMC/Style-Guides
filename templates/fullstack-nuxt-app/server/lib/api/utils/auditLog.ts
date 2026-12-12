@@ -45,6 +45,10 @@ export namespace AuditLog {
 		"two_factor.confirm",
 		"passkey.create",
 		"passkey.delete",
+		"two_factor.oidc_enable",
+		"two_factor.oidc_disable",
+		"oidc_link.create",
+		"oidc_link.delete",
 		"user.create",
 		"user.update",
 		"user.disable",
@@ -73,6 +77,7 @@ export namespace AuditLog {
 		"invitation",
 		"signup",
 		"passkey",
+		"oidc_link",
 	] as const;
 	export type TargetType = (typeof TARGET_TYPES)[number];
 

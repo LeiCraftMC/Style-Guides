@@ -38,6 +38,15 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `AUTH_SECRET_KEY` | string (≥ 32 characters) | optional | encrypts TOTP secrets; TOTP is off without it, and changing or losing it turns off everyone's TOTP ([10](10-auth.md#two-factor-authentication)) |
 | `AUTH_REQUIRE_2FA` | `none` / `admins` / `all` | `none` | who must use a second factor |
 | `AUTH_PASSKEY_RP_ID` | string | optional | the domain passkeys belong to; unset: `APP_URL`'s host. Changing it makes every passkey stop working ([10](10-auth.md#passkeys)) |
+| `AUTH_OIDC_ISSUER`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET` | string | optional | one OpenID Connect provider; `CLIENT_ID` is needed with `ISSUER` ([10](10-auth.md#sign-in-with-a-provider)) |
+| `AUTH_OIDC_ID`, `AUTH_OIDC_NAME` | string | `oidc`, `Single Sign-On` | its id, in the callback URL `<APP_URL>/oidc/callback/<id>`, and the name on its button |
+| `AUTH_OIDC_SCOPES` | string (space- or comma-separated) | `openid profile email` | `openid` is always asked for |
+| `AUTH_OIDC_CREATE_USERS`, `AUTH_OIDC_LINK_BY_EMAIL`, `AUTH_OIDC_SYNC_PROFILE` | boolean | `false` | create accounts; link an account by its verified email; keep the profile in step |
+| `AUTH_OIDC_EMAIL_DOMAINS` | string[] (comma-separated) | optional | create accounts only for verified addresses at these domains |
+| `AUTH_OIDC_ROLE_ATTRIBUTE_PATH` | string (JMESPath) | optional | the role from the claims, like Grafana's `role_attribute_path` |
+| `AUTH_OIDC_ROLE_ATTRIBUTE_STRICT`, `AUTH_OIDC_SKIP_ROLE_SYNC` | boolean | `false` | refuse a sign-in that gets no role; give only new accounts their role |
+| `AUTH_OIDC_PROVIDERS_FILE` | string (path) | optional | more providers: a JSON array with the same settings |
+| `AUTH_OIDC_REQUIRE_LOCAL_2FA` | boolean | `false` | ask every account with a second factor for it after a provider's sign-in |
 | `AUDIT_LOG_RETENTION_DAYS` | number | `365` | days to keep audit log entries; `0` keeps them forever ([10](10-auth.md#audit-log)) |
 | `AUDIT_LOG_IP_RETENTION_DAYS` | number | `30` | days to keep their IP addresses and user agents; `0` keeps them forever |
 

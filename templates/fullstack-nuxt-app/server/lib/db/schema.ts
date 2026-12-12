@@ -46,6 +46,9 @@ export const users = sqliteTable(
 		// The user's handle for passkeys (WebAuthn `user.id`, random, base64url), set with the first
 		// passkey: an authenticator keeps one passkey per handle.
 		webauthn_user_id: text(),
+		// Asks for the second factor after a sign-in with a provider too (docs/10 › Sign-in with a
+		// provider); AUTH_OIDC_REQUIRE_LOCAL_2FA does so for everyone.
+		second_factor_after_oidc: integer({ mode: "boolean" }).notNull().default(false),
 
 		created_at: SQLUtils.getCreatedAtColumn(),
 	},
@@ -215,6 +218,33 @@ export const passkeys = sqliteTable(
 		last_used_at: integer(),
 	},
 	(table) => [index("passkeys_user_id_idx").on(table.user_id)],
+);
+
+/**
+ * Accounts linked to a provider's identity (docs/10 › Sign-in with a provider): its issuer and
+ * subject (`sub`) together name one person at one provider.
+ *
+ * @deprecated Use DB.Tables.oidcLinks to access this table.
+ */
+export const oidcLinks = sqliteTable(
+	"oidc_links",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement("id"),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		issuer: text().notNull(),
+		subject: text().notNull(),
+		// The provider's address for the user at the last sign-in (lower-cased), to tell links apart.
+		email: text(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		last_used_at: integer(),
+	},
+	(table) => [
+		uniqueIndex("oidc_links_issuer_subject_unique").on(table.issuer, table.subject),
+		// One identity per provider and account.
+		uniqueIndex("oidc_links_user_issuer_unique").on(table.user_id, table.issuer),
+	],
 );
 
 /**

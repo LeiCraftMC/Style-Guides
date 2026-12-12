@@ -882,6 +882,68 @@ of a random one when it doesn't). For such an account, a sign-in or a second fac
 - Sending the user through the provider again for each action: a recent sign-in proves as much,
   with fewer detours.
 
+## 51. Sign-in with OpenID Connect providers
+
+**Context:** Organisations want their people to sign in with the accounts they already have
+(Keycloak, Authentik, Entra ID, Google); the template had passwords and passkeys only.
+
+**Decision:** OpenID Connect's authorization code flow with PKCE, `state` and `nonce`, through
+`openid-client` (panva: certified, maintained, Bun's `fetch` and WebCrypto). Providers come from
+settings: one in `AUTH_OIDC_*`, more in a JSON file. The provider sends the browser to a frontend
+page, which posts the query to the API with a binding the tab kept since the start; each provider
+has its own callback URL. Links store the provider's issuer and `sub`. No provider token is stored,
+and signing out ends only the app's session. See
+[10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider).
+
+**Rejected:**
+
+- The callback at the API, which then hands the browser a one-time code for the session (the
+  first plan): a second secret in a URL and another round trip. The API, on another origin in the
+  split shape, could only tie the answer to the browser with a cookie, which the bearer-token
+  design avoids.
+- A hand-written flow or a smaller library: ID token checks, `iss`, discovery and key rotation are
+  easy to get wrong.
+- The email or username as the identity: both can change, or pass to someone else; `sub` with the
+  issuer can't.
+- An admin UI for providers: client secrets in the database, and more to build. Deployments already
+  manage env vars and files.
+- Ending the provider's session too (RP-initiated or back-channel logout): maybe later.
+
+## 52. Accounts from a provider are set per provider
+
+**Context:** Who comes in through a provider, and how its accounts relate to the app's, differs: an
+internal app takes everyone from the company's provider; another only lets existing users link.
+
+**Decision:** Per provider, all off by default: `createUsers` (accounts on the first sign-in,
+whatever `AUTH_REGISTRATION` says, optionally only for verified addresses at some domains),
+`linkByEmail` (only an address the provider verified, and never an account with a second factor),
+`syncProfile` (username, display name and email follow the provider and are locked in the app), and
+the role from a JMESPath expression over the claims, like Grafana's `role_attribute_path`
+(`roleAttributeStrict`, `skipRoleSync`). The last active admin keeps the role.
+
+**Rejected:**
+
+- Linking by any matching address: one the provider didn't verify would hand over the account.
+- Linking an account with a second factor by address: the provider would replace the factor its
+  owner set up. They link it themselves, after the password and the second factor.
+- Fixed group names for roles: an expression covers groups, role claims and custom claims, and
+  Grafana's users know it.
+- Roles from the provider by default: an app that manages roles itself would lose its changes.
+
+## 53. A provider's sign-in counts as the second factor
+
+**Context:** Providers usually have their own MFA. Asking for the app's second factor after it
+asks twice.
+
+**Decision:** By default a provider's sign-in counts as both factors: it sets `second_factor_at`, so
+`AUTH_REQUIRE_2FA` is met. A user can have their own second factor asked for after it, and
+`AUTH_OIDC_REQUIRE_LOCAL_2FA` does so for everyone.
+
+**Rejected:**
+
+- Always asking: two prompts where the provider already checks a second factor.
+- Never asking: nothing for users or admins who don't trust the provider's MFA.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

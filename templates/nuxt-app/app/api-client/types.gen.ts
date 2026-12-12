@@ -1099,6 +1099,200 @@ export type PostAuthPasskeyResponses = {
 
 export type PostAuthPasskeyResponse = PostAuthPasskeyResponses[keyof PostAuthPasskeyResponses];
 
+export type PostAuthOidcByProviderStartData = {
+    body?: never;
+    path: {
+        /**
+         * The provider's id, as GET /auth/methods lists it
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/auth/oidc/{provider}/start';
+};
+
+export type PostAuthOidcByProviderStartErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * You are already authenticated
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated';
+    };
+    /**
+     * No such provider
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'No such provider';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+    /**
+     * The provider can't be reached
+     */
+    502: {
+        success: false;
+        code: 502;
+        message: 'The provider can\'t be reached';
+    };
+};
+
+export type PostAuthOidcByProviderStartError = PostAuthOidcByProviderStartErrors[keyof PostAuthOidcByProviderStartErrors];
+
+export type PostAuthOidcByProviderStartResponses = {
+    /**
+     * Sign-in started
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-in started';
+        data: {
+            /**
+             * Send the browser here
+             */
+            authorization_url: string;
+            /**
+             * Keep it in this browser (e.g. in sessionStorage) and send it with the callback: only this browser can finish
+             */
+            binding: string;
+        };
+    };
+};
+
+export type PostAuthOidcByProviderStartResponse = PostAuthOidcByProviderStartResponses[keyof PostAuthOidcByProviderStartResponses];
+
+export type PostAuthOidcByProviderCallbackData = {
+    body: {
+        /**
+         * The query of the URL the provider sent the browser back to (`?code=…&state=…`)
+         */
+        query: string;
+        /**
+         * What the start returned
+         */
+        binding: string;
+    };
+    path: {
+        /**
+         * The provider's id, as GET /auth/methods lists it
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/auth/oidc/{provider}/callback';
+};
+
+export type PostAuthOidcByProviderCallbackErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * You are already authenticated / No account is linked and none can be created / The account is disabled / No role
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated / No account is linked and none can be created / The account is disabled / No role';
+    };
+    /**
+     * No such provider
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'No such provider';
+    };
+    /**
+     * An account with this email address exists
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'An account with this email address exists';
+    };
+    /**
+     * The provider can't be reached
+     */
+    502: {
+        success: false;
+        code: 502;
+        message: 'The provider can\'t be reached';
+    };
+};
+
+export type PostAuthOidcByProviderCallbackError = PostAuthOidcByProviderCallbackErrors[keyof PostAuthOidcByProviderCallbackErrors];
+
+export type PostAuthOidcByProviderCallbackResponses = {
+    /**
+     * Login successful
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Login successful';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
+            token: string;
+        };
+    };
+    /**
+     * Second factor required
+     */
+    202: {
+        success: true;
+        code: 202;
+        message: 'Second factor required';
+        data: {
+            second_factor: {
+                /**
+                 * Send it with the second factor to POST /auth/login/second-factor
+                 */
+                token: string;
+                /**
+                 * The second factors the account can use
+                 */
+                methods: Array<'totp' | 'passkey' | 'recovery_code'>;
+                /**
+                 * When the sign-in has to start over
+                 */
+                expires_at: number;
+            };
+        };
+    };
+};
+
+export type PostAuthOidcByProviderCallbackResponse = PostAuthOidcByProviderCallbackResponses[keyof PostAuthOidcByProviderCallbackResponses];
+
 export type DeleteAccountData = {
     body?: never;
     path?: never;
@@ -1184,6 +1378,10 @@ export type GetAccountResponses = {
              */
             pending_email: string | null;
             /**
+             * The linked provider that sets username, display name and email at every sign-in; they can't be changed here
+             */
+            profile_managed_by: string | null;
+            /**
              * This session signed in with a temporary password, which has to be changed before anything else
              */
             password_change_required: boolean;
@@ -1232,6 +1430,14 @@ export type PutAccountErrors = {
         success: false;
         code: 401;
         message: 'Your Auth Context is not a session';
+    };
+    /**
+     * The profile comes from a linked provider
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'The profile comes from a linked provider';
     };
     /**
      * Username or email already in use
@@ -2445,12 +2651,12 @@ export type PostAccountPasskeysByPasskeyIdRemoveErrors = {
         message: 'Passkey not found';
     };
     /**
-     * Conflict: The account must keep a second factor
+     * Conflict: The account must keep a second factor / It is the account's only way to sign in
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: The account must keep a second factor';
+        message: 'Conflict: The account must keep a second factor / It is the account\'s only way to sign in';
     };
 };
 
@@ -2469,6 +2675,341 @@ export type PostAccountPasskeysByPasskeyIdRemoveResponses = {
 };
 
 export type PostAccountPasskeysByPasskeyIdRemoveResponse = PostAccountPasskeysByPasskeyIdRemoveResponses[keyof PostAccountPasskeysByPasskeyIdRemoveResponses];
+
+export type GetAccountOidcData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/oidc';
+};
+
+export type GetAccountOidcResponses = {
+    /**
+     * Linked providers retrieved
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Linked providers retrieved';
+        data: {
+            links: Array<{
+                id: number;
+                /**
+                 * The provider's id; null once the provider is no longer configured
+                 */
+                provider: string | null;
+                /**
+                 * The provider's name; its issuer once it is no longer configured
+                 */
+                name: string;
+                /**
+                 * The provider's email address for the user at the last sign-in
+                 */
+                email: string | null;
+                created_at: number;
+                last_used_at: number | null;
+            }>;
+            second_factor: {
+                /**
+                 * The user asks for their second factor after a sign-in with a provider too
+                 */
+                enabled: boolean;
+                /**
+                 * The server asks everyone for it (AUTH_OIDC_REQUIRE_LOCAL_2FA)
+                 */
+                required: boolean;
+            };
+        };
+    };
+};
+
+export type GetAccountOidcResponse = GetAccountOidcResponses[keyof GetAccountOidcResponses];
+
+export type PostAccountOidcByProviderStartData = {
+    body?: {
+        /**
+         * Current password; an account without one needs a recent sign-in instead
+         */
+        current_password?: string;
+    };
+    path: {
+        /**
+         * The provider's id, as GET /auth/methods lists it
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/account/oidc/{provider}/start';
+};
+
+export type PostAccountOidcByProviderStartErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * No such provider
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'No such provider';
+    };
+    /**
+     * Conflict: The account is already linked to this provider
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account is already linked to this provider';
+    };
+    /**
+     * The provider can't be reached
+     */
+    502: {
+        success: false;
+        code: 502;
+        message: 'The provider can\'t be reached';
+    };
+};
+
+export type PostAccountOidcByProviderStartError = PostAccountOidcByProviderStartErrors[keyof PostAccountOidcByProviderStartErrors];
+
+export type PostAccountOidcByProviderStartResponses = {
+    /**
+     * Link started
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Link started';
+        data: {
+            /**
+             * Send the browser here
+             */
+            authorization_url: string;
+            /**
+             * Keep it in this browser (e.g. in sessionStorage) and send it with the callback: only this browser can finish
+             */
+            binding: string;
+        };
+    };
+};
+
+export type PostAccountOidcByProviderStartResponse = PostAccountOidcByProviderStartResponses[keyof PostAccountOidcByProviderStartResponses];
+
+export type PostAccountOidcByProviderCallbackData = {
+    body: {
+        /**
+         * The query of the URL the provider sent the browser back to (`?code=…&state=…`)
+         */
+        query: string;
+        /**
+         * What the start returned
+         */
+        binding: string;
+    };
+    path: {
+        /**
+         * The provider's id, as GET /auth/methods lists it
+         */
+        provider: string;
+    };
+    query?: never;
+    url: '/account/oidc/{provider}/callback';
+};
+
+export type PostAccountOidcByProviderCallbackErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * No such provider
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'No such provider';
+    };
+    /**
+     * Conflict: The account is already linked to this provider / The identity is linked to another account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account is already linked to this provider / The identity is linked to another account';
+    };
+    /**
+     * The provider can't be reached
+     */
+    502: {
+        success: false;
+        code: 502;
+        message: 'The provider can\'t be reached';
+    };
+};
+
+export type PostAccountOidcByProviderCallbackError = PostAccountOidcByProviderCallbackErrors[keyof PostAccountOidcByProviderCallbackErrors];
+
+export type PostAccountOidcByProviderCallbackResponses = {
+    /**
+     * Provider linked
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Provider linked';
+        data: {
+            id: number;
+            /**
+             * The provider's id; null once the provider is no longer configured
+             */
+            provider: string | null;
+            /**
+             * The provider's name; its issuer once it is no longer configured
+             */
+            name: string;
+            /**
+             * The provider's email address for the user at the last sign-in
+             */
+            email: string | null;
+            created_at: number;
+            last_used_at: number | null;
+        };
+    };
+};
+
+export type PostAccountOidcByProviderCallbackResponse = PostAccountOidcByProviderCallbackResponses[keyof PostAccountOidcByProviderCallbackResponses];
+
+export type PostAccountOidcByLinkIdRemoveData = {
+    body?: {
+        /**
+         * Current password; an account without one needs a recent sign-in instead
+         */
+        current_password?: string;
+    };
+    path: {
+        linkId: number;
+    };
+    query?: never;
+    url: '/account/oidc/{linkId}/remove';
+};
+
+export type PostAccountOidcByLinkIdRemoveErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Link not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Link not found';
+    };
+    /**
+     * Conflict: It is the account's only way to sign in
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: It is the account\'s only way to sign in';
+    };
+};
+
+export type PostAccountOidcByLinkIdRemoveError = PostAccountOidcByLinkIdRemoveErrors[keyof PostAccountOidcByLinkIdRemoveErrors];
+
+export type PostAccountOidcByLinkIdRemoveResponses = {
+    /**
+     * Provider unlinked
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Provider unlinked';
+        data: null;
+    };
+};
+
+export type PostAccountOidcByLinkIdRemoveResponse = PostAccountOidcByLinkIdRemoveResponses[keyof PostAccountOidcByLinkIdRemoveResponses];
+
+export type PutAccountOidcSecondFactorData = {
+    body: {
+        enabled: boolean;
+        /**
+         * Needed to turn it off; an account without a password needs a recent sign-in instead
+         */
+        current_password?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/oidc/second-factor';
+};
+
+export type PutAccountOidcSecondFactorErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+};
+
+export type PutAccountOidcSecondFactorError = PutAccountOidcSecondFactorErrors[keyof PutAccountOidcSecondFactorErrors];
+
+export type PutAccountOidcSecondFactorResponses = {
+    /**
+     * Saved
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Saved';
+        data: null;
+    };
+};
+
+export type PutAccountOidcSecondFactorResponse = PutAccountOidcSecondFactorResponses[keyof PutAccountOidcSecondFactorResponses];
 
 export type GetAdminUsersData = {
     body?: never;
@@ -2517,6 +3058,7 @@ export type GetAdminUsersResponses = {
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
             webauthn_user_id: string | null;
+            second_factor_after_oidc: boolean;
             created_at: number;
         }>;
     };
@@ -2583,6 +3125,7 @@ export type PostAdminUsersResponses = {
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
             webauthn_user_id: string | null;
+            second_factor_after_oidc: boolean;
             created_at: number;
             /**
              * The link to choose a password, when no temporary password was given
@@ -2662,6 +3205,7 @@ export type GetAdminUsersListResponses = {
                 last_login_at: number | null;
                 temporary_password_expires_at: number | null;
                 webauthn_user_id: string | null;
+                second_factor_after_oidc: boolean;
                 created_at: number;
             }>;
             /**
@@ -2778,6 +3322,7 @@ export type GetAdminUsersByUserIdResponses = {
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
             webauthn_user_id: string | null;
+            second_factor_after_oidc: boolean;
             created_at: number;
             active_sessions: number;
             api_keys: number;
@@ -2787,6 +3332,17 @@ export type GetAdminUsersByUserIdResponses = {
                 passkeys: number;
                 recovery_codes_left: number;
             };
+            /**
+             * The sign-in providers linked to the account
+             */
+            providers: Array<{
+                /**
+                 * The provider's name; its issuer once it is no longer configured
+                 */
+                name: string;
+                email: string | null;
+                last_used_at: number | null;
+            }>;
         };
     };
 };
@@ -2858,6 +3414,7 @@ export type PutAdminUsersByUserIdResponses = {
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
             webauthn_user_id: string | null;
+            second_factor_after_oidc: boolean;
             created_at: number;
         };
     };
@@ -3222,7 +3779,7 @@ export type GetAdminAuditLogData = {
          */
         user_id?: number;
         actor_user_id?: number;
-        target_type?: 'user' | 'session' | 'api_key' | 'invitation' | 'signup' | 'passkey';
+        target_type?: 'user' | 'session' | 'api_key' | 'invitation' | 'signup' | 'passkey' | 'oidc_link';
         target_id?: string;
         /**
          * Earliest `created_at`, in ms

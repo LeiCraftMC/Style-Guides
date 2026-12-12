@@ -23,6 +23,13 @@ export namespace AccountModel.GetInfo {
 				.nullable()
 				.default(null)
 				.describe("A new address that waits for its confirmation link"),
+			profile_managed_by: z
+				.string()
+				.nullable()
+				.default(null)
+				.describe(
+					"The linked provider that sets username, display name and email at every sign-in; they can't be changed here",
+				),
 			password_change_required: z
 				.boolean()
 				.default(false)

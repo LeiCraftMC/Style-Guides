@@ -163,7 +163,7 @@ The template's tables:
 
 | Table | `DB.Tables.*` | Purpose |
 | --- | --- | --- |
-| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`; the account's state: `email_verified_at`, `disabled_at` / `disabled_reason` / `disabled_by`, `last_login_at`, `temporary_password_expires_at` ([10 › Account states](10-auth.md#account-states-and-user-management)); `webauthn_user_id`, the account's passkey handle; `has_password` ([10 › Accounts without a password](10-auth.md#accounts-without-a-password)). |
+| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`; the account's state: `email_verified_at`, `disabled_at` / `disabled_reason` / `disabled_by`, `last_login_at`, `temporary_password_expires_at` ([10 › Account states](10-auth.md#account-states-and-user-management)); `webauthn_user_id`, the account's passkey handle; `has_password` ([10 › Accounts without a password](10-auth.md#accounts-without-a-password)); `second_factor_after_oidc` ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)). |
 | `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`; `user_agent`, `ip` (the network only) and `last_used_at` for the user's session list; `password_change_required`; `second_factor_at` (when it last proved a second factor). |
 | `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable; `user_disabled`, a copy like `user_role`. |
 | `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
@@ -173,6 +173,7 @@ The template's tables:
 | `totp_authenticators` | `totpAuthenticators` | A user's authenticator app ([10 › Two-factor authentication](10-auth.md#two-factor-authentication)): `user_id` (primary key), `secret` (encrypted), `confirmed_at` (null while being set up), `last_used_step`. |
 | `passkeys` | `passkeys` | A user's passkeys ([10 › Passkeys](10-auth.md#passkeys)): `id` (the credential ID), `user_id`, `name`, `public_key`, `counter`, `transports`, `backed_up`, `last_used_at`. |
 | `recovery_codes` | `recoveryCodes` | One-time codes: `user_id`, `code_hash` (SHA3-256), `used_at`. |
+| `oidc_links` | `oidcLinks` | Accounts linked to a provider's identity ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)): `user_id`, `issuer` and `subject` (unique together; one per account and issuer), `email`, `last_used_at`. |
 | `audit_log` | `auditLog` | The security trail ([10 › Audit log](10-auth.md#audit-log)): actor, action, outcome, target, IP address, user agent, details; no foreign keys. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |
 | `scheduled_tasks` (+ `scheduled_tasks_paused_state`) | `scheduled_tasks`, `scheduled_tasks_paused_state` | `TaskScheduler` persistence. |

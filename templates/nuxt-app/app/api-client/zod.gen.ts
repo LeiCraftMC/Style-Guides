@@ -375,6 +375,64 @@ export const zPostAuthPasskeyResponse = z.object({
     })
 });
 
+export const zPostAuthOidcByProviderStartPath = z.object({
+    provider: z.string().min(1).max(64)
+});
+
+/**
+ * Sign-in started
+ */
+export const zPostAuthOidcByProviderStartResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-in started'),
+    data: z.object({
+        authorization_url: z.string(),
+        binding: z.string()
+    })
+});
+
+export const zPostAuthOidcByProviderCallbackBody = z.object({
+    query: z.string().max(8192),
+    binding: z.string().min(1).max(256)
+});
+
+export const zPostAuthOidcByProviderCallbackPath = z.object({
+    provider: z.string().min(1).max(64)
+});
+
+export const zPostAuthOidcByProviderCallbackResponse = z.union([
+    z.object({
+        success: z.literal(true),
+        code: z.literal(200),
+        message: z.literal('Login successful'),
+        data: z.object({
+            user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            user_role: z.enum(['admin', 'user']),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            password_change_required: z.boolean(),
+            token: z.string()
+        })
+    }),
+    z.object({
+        success: z.literal(true),
+        code: z.literal(202),
+        message: z.literal('Second factor required'),
+        data: z.object({
+            second_factor: z.object({
+                token: z.string(),
+                methods: z.array(z.enum([
+                    'totp',
+                    'passkey',
+                    'recovery_code'
+                ])),
+                expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+            })
+        })
+    })
+]);
+
 /**
  * Account deleted successfully
  */
@@ -403,6 +461,7 @@ export const zGetAccountResponse = z.object({
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         pending_email: z.string().nullable().default(null),
+        profile_managed_by: z.string().nullable().default(null),
         password_change_required: z.boolean().default(false),
         second_factor_setup_required: z.boolean().default(false),
         onboarding_completed: z.boolean().optional()
@@ -865,6 +924,109 @@ export const zPostAccountPasskeysByPasskeyIdRemoveResponse = z.object({
     data: z.null()
 });
 
+/**
+ * Linked providers retrieved
+ */
+export const zGetAccountOidcResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Linked providers retrieved'),
+    data: z.object({
+        links: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            provider: z.string().nullable(),
+            name: z.string(),
+            email: z.string().nullable(),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+        })),
+        second_factor: z.object({
+            enabled: z.boolean(),
+            required: z.boolean()
+        })
+    })
+});
+
+export const zPostAccountOidcByProviderStartBody = z.object({
+    current_password: z.string().min(1).optional()
+});
+
+export const zPostAccountOidcByProviderStartPath = z.object({
+    provider: z.string().min(1).max(64)
+});
+
+/**
+ * Link started
+ */
+export const zPostAccountOidcByProviderStartResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Link started'),
+    data: z.object({
+        authorization_url: z.string(),
+        binding: z.string()
+    })
+});
+
+export const zPostAccountOidcByProviderCallbackBody = z.object({
+    query: z.string().max(8192),
+    binding: z.string().min(1).max(256)
+});
+
+export const zPostAccountOidcByProviderCallbackPath = z.object({
+    provider: z.string().min(1).max(64)
+});
+
+/**
+ * Provider linked
+ */
+export const zPostAccountOidcByProviderCallbackResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Provider linked'),
+    data: z.object({
+        id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        provider: z.string().nullable(),
+        name: z.string(),
+        email: z.string().nullable(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+    })
+});
+
+export const zPostAccountOidcByLinkIdRemoveBody = z.object({
+    current_password: z.string().min(1).optional()
+});
+
+export const zPostAccountOidcByLinkIdRemovePath = z.object({
+    linkId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Provider unlinked
+ */
+export const zPostAccountOidcByLinkIdRemoveResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Provider unlinked'),
+    data: z.null()
+});
+
+export const zPutAccountOidcSecondFactorBody = z.object({
+    enabled: z.boolean(),
+    current_password: z.string().min(1).optional()
+});
+
+/**
+ * Saved
+ */
+export const zPutAccountOidcSecondFactorResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Saved'),
+    data: z.null()
+});
+
 export const zGetAdminUsersQuery = z.object({
     role: z.enum(['admin', 'user']).optional(),
     search: z.string().min(1).max(64).optional(),
@@ -893,6 +1055,7 @@ export const zGetAdminUsersResponse = z.object({
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         webauthn_user_id: z.string().nullable(),
+        second_factor_after_oidc: z.boolean(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     }))
 });
@@ -926,6 +1089,7 @@ export const zPostAdminUsersResponse = z.object({
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         webauthn_user_id: z.string().nullable(),
+        second_factor_after_oidc: z.boolean(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         password_link: z.object({
             email_sent: z.boolean(),
@@ -972,6 +1136,7 @@ export const zGetAdminUsersListResponse = z.object({
             last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             webauthn_user_id: z.string().nullable(),
+            second_factor_after_oidc: z.boolean(),
             created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
         })),
         total: z.int().gte(-9007199254740991).lte(9007199254740991)
@@ -1017,6 +1182,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         webauthn_user_id: z.string().nullable(),
+        second_factor_after_oidc: z.boolean(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         active_sessions: z.int().gte(-9007199254740991).lte(9007199254740991),
         api_keys: z.int().gte(-9007199254740991).lte(9007199254740991),
@@ -1025,7 +1191,12 @@ export const zGetAdminUsersByUserIdResponse = z.object({
             totp: z.boolean(),
             passkeys: z.int().gte(-9007199254740991).lte(9007199254740991),
             recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991)
-        })
+        }),
+        providers: z.array(z.object({
+            name: z.string(),
+            email: z.string().nullable(),
+            last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
+        }))
     })
 });
 
@@ -1061,6 +1232,7 @@ export const zPutAdminUsersByUserIdResponse = z.object({
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         webauthn_user_id: z.string().nullable(),
+        second_factor_after_oidc: z.boolean(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
 });
@@ -1185,7 +1357,8 @@ export const zGetAdminAuditLogQuery = z.object({
         'api_key',
         'invitation',
         'signup',
-        'passkey'
+        'passkey',
+        'oidc_link'
     ]).optional(),
     target_id: z.string().min(1).max(128).optional(),
     from: z.int().gte(0).lte(9007199254740991).optional(),

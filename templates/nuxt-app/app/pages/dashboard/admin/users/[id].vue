@@ -119,6 +119,15 @@ async function onDeleted() {
 										<template v-else>Off</template>
 									</dd>
 								</div>
+								<div v-if="user.providers.length">
+									<dt class="text-slate-400">Sign-in providers</dt>
+									<dd class="mt-1 text-white">
+										<div v-for="provider in user.providers" :key="provider.name">
+											{{ provider.name }}<template v-if="provider.email"> ({{ provider.email }})</template>,
+											{{ provider.last_used_at ? `last used ${formatRelativeTime(provider.last_used_at)}` : "never used" }}
+										</div>
+									</dd>
+								</div>
 							</dl>
 
 							<DashboardAdminUserActions

@@ -2,21 +2,17 @@
 /**
  * The two-factor section of the security settings (docs/10 › Two-factor authentication,
  * › Passkeys): passkeys, the authenticator app, and the recovery codes. Each change needs the
- * current password, and an existing second factor confirmed first (`useSecondFactorConfirmation`).
- * Emits `changed` after the account's second factors changed.
+ * current password, and an existing second factor confirmed first (`useCurrentPassword`). Emits
+ * `changed` after the account's second factors changed.
  */
 import { renderSVG } from "uqr";
-import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { AccountPasskey, TwoFactorStatus } from "~/utils/types";
 
 const emit = defineEmits<{ changed: [] }>();
 
 const toast = useToast();
-const { ensure } = useSecondFactorConfirmation();
+const { ask: askPassword } = useCurrentPassword();
 const passkeys = usePasskeys();
-// Without a password, the API takes a recent sign-in instead, so there is nothing to ask.
-const user = await useUserInfoStore().use();
-const hasPassword = computed(() => user.value?.has_password !== false);
 
 const { data: status, refresh: refreshStatus } = await useAPILazyAsyncData<TwoFactorStatus | null>(
 	"account-two-factor",
@@ -54,39 +50,6 @@ async function refresh() {
 
 function fail(title: string, message: string) {
 	toast.add({ title, description: message, icon: "i-lucide-alert-circle", color: "error" });
-}
-
-// The current password, asked before each change: `run` returns whether the prompt may close.
-const passwordPrompt = ref<{
-	title: string;
-	run: (password: string | undefined) => Promise<boolean>;
-} | null>(null);
-const passwordOpen = computed({
-	get: () => passwordPrompt.value !== null,
-	set: (open) => {
-		if (!open) passwordPrompt.value = null;
-	},
-});
-const currentPassword = ref("");
-const passwordLoading = ref(false);
-
-async function askPassword(title: string, run: (password: string | undefined) => Promise<boolean>) {
-	if (!(await ensure())) return;
-	if (!hasPassword.value) {
-		await run(undefined);
-		return;
-	}
-	currentPassword.value = "";
-	passwordPrompt.value = { title, run };
-}
-
-async function submitPassword() {
-	const prompt = passwordPrompt.value;
-	if (!prompt || !currentPassword.value || passwordLoading.value) return;
-	passwordLoading.value = true;
-	const done = await prompt.run(currentPassword.value);
-	passwordLoading.value = false;
-	if (done) passwordPrompt.value = null;
 }
 
 // --- Passkeys ---
@@ -370,24 +333,6 @@ function downloadRecoveryCodes() {
 			</div>
 		</div>
 	</DashboardSectionCard>
-
-	<DashboardModal v-model:open="passwordOpen" :title="passwordPrompt?.title ?? ''" icon="i-lucide-lock">
-		<form class="space-y-4" @submit.prevent="submitPassword">
-			<UFormField label="Current password" required>
-				<UInput
-					v-model="currentPassword"
-					type="password"
-					autocomplete="current-password"
-					autofocus
-					class="w-full"
-				/>
-			</UFormField>
-			<div class="flex justify-end gap-2 pt-2">
-				<UButton label="Cancel" color="neutral" variant="ghost" @click="passwordOpen = false" />
-				<UButton type="submit" label="Continue" color="primary" :loading="passwordLoading" />
-			</div>
-		</form>
-	</DashboardModal>
 
 	<DashboardModal v-model:open="renameOpen" title="Rename passkey" icon="i-lucide-pencil">
 		<form class="space-y-4" @submit.prevent="submitRename">

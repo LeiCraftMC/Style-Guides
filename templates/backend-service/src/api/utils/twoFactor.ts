@@ -290,7 +290,7 @@ export class TwoFactor {
 	// --- Pending sign-ins ---
 
 	/** Start a sign-in that waits for the second factor; the token goes to the client. */
-	static startSignIn(entry: Pick<TwoFactor.PendingSignIn, "userID" | "passwordHash">) {
+	static startSignIn(entry: Pick<TwoFactor.PendingSignIn, "userID" | "passwordHash" | "provider">) {
 		this.prunePendingSignIns();
 		const token = LCrypt.randomBytes(32).toString("hex");
 		const expiresAt = Date.now() + this.SIGN_IN_TTL_MS;
@@ -378,6 +378,8 @@ export namespace TwoFactor {
 		userID: number;
 		// The hash the password was checked against: a password changed meanwhile ends the sign-in.
 		passwordHash: string;
+		// The OIDC provider the user signed in with, instead of the password.
+		provider?: string;
 		expiresAt: number;
 		attempts: number;
 	}

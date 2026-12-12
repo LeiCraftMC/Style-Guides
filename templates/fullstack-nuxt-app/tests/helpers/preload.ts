@@ -40,6 +40,24 @@ function setTestEnv(rootDir: string) {
 		APPPREFIX_AUTH_SECRET_KEY: "test-secret-key-that-is-long-enough-0123456789",
 		APPPREFIX_AUTH_REQUIRE_2FA: "none",
 		APPPREFIX_AUTH_PASSKEY_RP_ID: undefined,
+
+		// No provider from these; the tests' providers are in a file, at a mock provider
+		// (tests/helpers/oidc-provider.ts) that only the tests that sign in with one start.
+		APPPREFIX_AUTH_OIDC_ISSUER: undefined,
+		APPPREFIX_AUTH_OIDC_CLIENT_ID: undefined,
+		APPPREFIX_AUTH_OIDC_CLIENT_SECRET: undefined,
+		APPPREFIX_AUTH_OIDC_ID: "oidc",
+		APPPREFIX_AUTH_OIDC_NAME: "Single Sign-On",
+		APPPREFIX_AUTH_OIDC_SCOPES: "openid profile email",
+		APPPREFIX_AUTH_OIDC_CREATE_USERS: false,
+		APPPREFIX_AUTH_OIDC_EMAIL_DOMAINS: undefined,
+		APPPREFIX_AUTH_OIDC_LINK_BY_EMAIL: false,
+		APPPREFIX_AUTH_OIDC_SYNC_PROFILE: false,
+		APPPREFIX_AUTH_OIDC_ROLE_ATTRIBUTE_PATH: undefined,
+		APPPREFIX_AUTH_OIDC_ROLE_ATTRIBUTE_STRICT: false,
+		APPPREFIX_AUTH_OIDC_SKIP_ROLE_SYNC: false,
+		APPPREFIX_AUTH_OIDC_PROVIDERS_FILE: "./tests/helpers/oidc-providers.json",
+		APPPREFIX_AUTH_OIDC_REQUIRE_LOCAL_2FA: false,
 	} as const satisfies ENVConfigLike;
 
 	for (const [key, value] of Object.entries(envVars)) {

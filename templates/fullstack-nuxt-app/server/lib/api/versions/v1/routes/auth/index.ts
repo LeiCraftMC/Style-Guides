@@ -11,6 +11,7 @@ import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
 import { EmailService } from "../../../../utils/email";
+import { OIDC } from "../../../../utils/oidc";
 import { Passkeys } from "../../../../utils/passkeys";
 import { RateLimiter } from "../../../../utils/rateLimiter";
 import { Registration } from "../../../../utils/registration";
@@ -142,7 +143,9 @@ function finishPendingSignIn(
 		if (user.disabled_at !== null) return { refused: "disabled", user } as const;
 
 		const now = Date.now();
-		const temporaryPassword = user.temporary_password_expires_at !== null;
+		// A temporary password only matters when the sign-in started with it, not with a provider.
+		const temporaryPassword =
+			pending.provider === undefined && user.temporary_password_expires_at !== null;
 		if (temporaryPassword && (user.temporary_password_expires_at ?? 0) <= now) {
 			return { refused: "temporary_password_expired", user } as const;
 		}
@@ -171,7 +174,11 @@ function finishPendingSignIn(
 					label: user.username,
 					authContextID: AuthUtils.getTokenParts(session.token)?.id,
 				},
-				details: { second_factor: method, ...(temporaryPassword ? { temporary_password: true } : {}) },
+				details: {
+					second_factor: method,
+					...(pending.provider === undefined ? {} : { method: "oidc", provider: pending.provider }),
+					...(temporaryPassword ? { temporary_password: true } : {}),
+				},
 			},
 			tx,
 		);
@@ -427,7 +434,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Second sign-in step",
 		description:
-			"Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.",
+			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -466,7 +473,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Passkey for the second sign-in step",
 		description:
-			"Options for navigator.credentials.get() that only the account's passkeys can answer, for a sign-in that POST /auth/login answered with 202.",
+			"Options for navigator.credentials.get() that only the account's passkeys can answer, for a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -505,7 +512,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Second sign-in step with a passkey",
 		description:
-			"Finish a sign-in that POST /auth/login answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.",
+			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -558,7 +565,7 @@ router.get(
 	APIRouteSpec.unauthenticated({
 		summary: "Sign-in and registration methods",
 		description:
-			"What the login and sign-up pages offer: local sign-in, the registration mode in effect, whether email works, passkeys and external providers.",
+			"What the login and sign-up pages offer: local sign-in, the registration mode in effect, whether email works, passkeys and external providers (sign in with POST /auth/oidc/{provider}/start).",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeBasic(
@@ -573,7 +580,7 @@ router.get(
 			email: EmailService.isEnabled(),
 			altcha: Registration.mode() !== "closed" && Altcha.isEnabled(),
 			passkeys: true,
-			providers: [],
+			providers: OIDC.providers().map(({ id, name }) => ({ id, name })),
 		} satisfies AuthModel.Methods.Response);
 	},
 );
@@ -646,3 +653,4 @@ router.route("/", (await import("./invitations")).router);
 router.route("/", (await import("./signup")).router);
 router.route("/", (await import("./email")).router);
 router.route("/", (await import("./passkey")).router);
+router.route("/", (await import("./oidc")).router);

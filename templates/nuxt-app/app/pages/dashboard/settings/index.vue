@@ -32,6 +32,10 @@ const profile = reactive<Partial<ProfileSchema>>({
 	current_password: "",
 });
 
+// A linked provider keeps username, display name and email (docs/10 › Sign-in with a provider):
+// they change there, and follow at the next sign-in.
+const managedBy = computed(() => userInfo.value.profile_managed_by ?? null);
+
 // Only a new username or email needs the password (docs/17 #49); an account without one confirms
 // with a recent sign-in instead, so there is nothing to ask.
 const passwordNeeded = computed(
@@ -157,12 +161,22 @@ async function cancelEmailChange() {
 				]"
 				class="mb-4"
 			/>
+			<UAlert
+				v-if="managedBy"
+				color="info"
+				variant="soft"
+				icon="i-lucide-log-in"
+				:title="`Your profile comes from ${managedBy}`"
+				:description="`Change your username, display name and email at ${managedBy}: they update here at your next sign-in.`"
+				class="mb-4"
+			/>
 
 			<UForm
 				id="settings"
 				:schema="profileSchema"
 				:state="profile"
 				:validate="validate"
+				:disabled="managedBy !== null"
 				class="divide-y divide-slate-800"
 				@submit="onSubmit"
 			>
@@ -245,7 +259,7 @@ async function cancelEmailChange() {
 					/>
 				</UFormField>
 
-				<div class="pt-4">
+				<div v-if="!managedBy" class="pt-4">
 					<UButton
 						label="Save Changes"
 						color="primary"

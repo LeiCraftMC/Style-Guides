@@ -124,6 +124,7 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/email",
 	"/v1/auth/methods",
 	"/v1/auth/passkey",
+	"/v1/auth/oidc",
 ];
 
 // What a session signed in with a temporary password may do until the password is changed,
@@ -618,7 +619,7 @@ effect is `closed`, whatever is configured, and the server warns at startup.
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /v1/auth/methods` | What the login and sign-up pages offer: `local_login`, `registration` (the mode in effect), `email`, `altcha`, `passkeys`, `providers`. |
+| `GET /v1/auth/methods` | What the login and sign-up pages offer: `local_login`, `registration` (the mode in effect), `email`, `altcha`, `passkeys`, `providers` (`{ id, name }`, [Sign-in with a provider](#sign-in-with-a-provider)). |
 | `POST /v1/auth/signup` | `{ username, display_name, email, password, altcha? }` → 200 `"Check your inbox to confirm your email address"`. |
 | `GET /v1/auth/signup/altcha` | A bot-check challenge, while the check is on (else 404); 30 per client per minute. |
 | `POST /v1/auth/signup/confirm` | `{ token }` → `{ awaiting_approval, session }`: with `open`, the new account's login response; with `approval`, `awaiting_approval: true`. |
@@ -780,6 +781,120 @@ the server requires. [`passkeys.ts`](../templates/backend-service/src/api/utils/
 - **The login page** shows "Sign in with a passkey" and offers passkeys in the username field's
   autofill (`autocomplete="username webauthn"`). WebAuthn needs HTTPS, or `localhost`.
 
+## Sign-in with a provider
+
+Users can sign in with an account they have at an OpenID Connect provider (Keycloak, Authentik,
+Entra ID, Google, …): the authorization code flow with PKCE, `state` and `nonce`, in
+[`oidc.ts`](../templates/backend-service/src/api/utils/oidc.ts) on `openid-client`
+([17 #51](17-decisions.md#51-sign-in-with-openid-connect-providers)).
+
+**Providers** come from the settings: one from the `AUTH_OIDC_*` variables
+([09](09-config-and-logging.md#environment-variables)), any number from the JSON array in
+`AUTH_OIDC_PROVIDERS_FILE`, with the same fields:
+
+```json
+[
+	{
+		"id": "corp",
+		"name": "Corp SSO",
+		"issuer": "https://sso.example.com/realms/corp",
+		"clientId": "my-app",
+		"clientSecret": "…",
+		"createUsers": true,
+		"emailDomains": ["example.com"],
+		"roleAttributePath": "contains(groups[*], 'app-admins') && 'admin' || 'user'"
+	}
+]
+```
+
+| Field (`AUTH_OIDC_…`) | Default | Meaning |
+| --- | --- | --- |
+| `id` (`ID`) | `oidc` | In the callback URL: lower-case letters, digits, `-` and `_`. |
+| `name` (`NAME`) | `Single Sign-On` | On the login page's button: `Sign in with <name>`. |
+| `issuer` (`ISSUER`) | — | The provider's issuer; its discovery document is read from there. `https://`, or `http://` for localhost only. Links store it: a new issuer unlinks every account. |
+| `clientId`, `clientSecret` (`CLIENT_ID`, `CLIENT_SECRET`) | — | The app's client at the provider. The secret goes in the Authorization header (`client_secret_basic`), or in the body for a provider that takes only that; without one, a public client (PKCE only). |
+| `scopes` (`SCOPES`) | `openid profile email` | `openid` is always asked for; add e.g. `groups` for roles. |
+| `createUsers` (`CREATE_USERS`) | `false` | Create an account for someone without one, whatever `AUTH_REGISTRATION` says. |
+| `emailDomains` (`EMAIL_DOMAINS`) | any | Create accounts only for verified addresses at these domains. |
+| `linkByEmail` (`LINK_BY_EMAIL`) | `false` | Link the account with the same address at the first sign-in, if the provider verified it. |
+| `syncProfile` (`SYNC_PROFILE`) | `false` | Username, display name and email follow the provider and can't be changed in the app. |
+| `roleAttributePath` (`ROLE_ATTRIBUTE_PATH`) | none | A JMESPath expression over the claims that gives the role, like Grafana's `role_attribute_path`. |
+| `roleAttributeStrict` (`ROLE_ATTRIBUTE_STRICT`) | `false` | Refuse the sign-in when the expression gives no role; otherwise the role is `user`. |
+| `skipRoleSync` (`SKIP_ROLE_SYNC`) | `false` | Give new accounts their role, then leave roles to the app's admins. |
+
+Register `<APP_URL>/oidc/callback/<id>` at the provider as the callback (redirect) URL; the server
+logs it at startup. A bad setting stops the server. A provider that can't be reached is logged at
+startup and tried again at each sign-in (502 meanwhile).
+
+**Signing in:**
+
+1. `POST /v1/auth/oidc/:provider/start` → `{ authorization_url, binding }`. The frontend
+   (`useOIDC()`) keeps the binding in the tab's `sessionStorage` and sends the browser to the
+   provider.
+2. The provider sends it back to the frontend's `/oidc/callback/<provider>`, which posts the query
+   and the binding to `POST /v1/auth/oidc/:provider/callback`: the login response, or 202 for the
+   account's own [second factor](#two-factor-authentication).
+
+- **Only the browser that started a sign-in finishes it**: the API checks the binding. A callback
+  URL someone got from the provider for themselves and passes on (login CSRF) signs nobody in. A
+  sign-in waits 15 minutes and works once; it lives in memory. 30 starts per client per minute.
+- The server exchanges the code with the PKCE verifier and checks the ID token (signature, issuer,
+  audience, expiry, nonce) and the `iss` that comes with the code. Each provider has its own
+  callback URL, so an answer from another provider is refused (mix-up). The userinfo's claims are
+  added to the ID token's (`groups` are often only there).
+- **No provider token is kept**: the ID token and the userinfo only say who signed in. Signing out
+  ends the app's session, not the provider's.
+
+**Which account:**
+
+- **The linked one.** A link (`oidc_links`) stores the provider's issuer and the person's `sub`,
+  which OIDC promises never changes; emails and usernames can.
+- **The first time, with `linkByEmail`:** the account with the address the provider says it
+  verified. Not an account with a second factor: the provider would replace the factor its owner
+  chose, so they link it themselves. Nor one linked to another identity at that provider.
+- **Else, with `createUsers`:** a new account with the provider's email (required; with
+  `emailDomains`, verified and at one of them), its name, and a username from `preferred_username`
+  (the part before an `@`), the email or the name, made valid and numbered when short or taken.
+  It has [no password](#accounts-without-a-password); its address counts as verified if the
+  provider says so.
+- **Otherwise 403:** the user signs in another way and links the provider (below). A disabled
+  account is refused, as with every sign-in.
+
+**Roles:** with `roleAttributePath`, the role follows the claims at every sign-in: the expression
+gives `admin` or `user` (any case), e.g. `contains(groups[*], 'app-admins') && 'admin' || 'user'`,
+or `app_role` for a claim of that name. When it gives neither, the sign-in is refused
+(`roleAttributeStrict`) or the role is `user`. The last active admin stays an admin. A change
+updates the open sessions and API keys and is recorded as `user.update` by `system`. Without
+`roleAttributePath`, roles are the app's alone; with `skipRoleSync`, only new accounts get theirs.
+
+**Profile:** with `syncProfile`, the username, display name and email follow the provider at every
+sign-in, and when linking. A username or address another account has stays as it was. `GET
+/v1/account` names the provider in `profile_managed_by`, `PUT /v1/account` refuses changes to those
+fields (403), and the profile page shows them read-only. A new address is verified only if the
+provider says so; reset links to the old one go.
+
+**The account's own second factor:** by default a provider's sign-in counts as both factors, since
+the provider decides how its users sign in
+([17 #53](17-decisions.md#53-a-providers-sign-in-counts-as-the-second-factor)): it sets
+`second_factor_at`, so `AUTH_REQUIRE_2FA` is met and sudo mode starts. A user can have their own
+second factor asked for after it (`PUT /v1/account/oidc/second-factor`), and
+`AUTH_OIDC_REQUIRE_LOCAL_2FA=true` does so for everyone: then the callback answers 202 for an
+account with a second factor, and only that step sets `second_factor_at`.
+
+**Linking** (the security page's "Sign-in Providers"):
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/account/oidc` | `links` (`id`, `provider`, `name`, `email`, `created_at`, `last_used_at`) and `second_factor` (`enabled`, `required`). |
+| `POST /v1/account/oidc/:provider/start` | `{ current_password }` → `{ authorization_url, binding }`; with a second factor, it must be confirmed in the last 10 minutes, as for adding a passkey. |
+| `POST /v1/account/oidc/:provider/callback` | `{ query, binding }` → the link; only in the session that started it. 409 when the identity is linked to another account, or the account to another identity at that provider. |
+| `POST /v1/account/oidc/:linkId/remove` | `{ current_password }`. The account must keep a way to sign in: its password, a passkey or another provider. Removing a passkey checks the same. |
+| `PUT /v1/account/oidc/second-factor` | `{ enabled, current_password? }`; turning it off needs the password and a confirmed second factor. |
+
+An account without a password confirms with a recent sign-in instead
+([above](#accounts-without-a-password)). The callback page is outside `/auth`, because a link comes
+back signed in. The admin's user page lists the account's providers.
+
 ## Audit log
 
 [`auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) keeps a security trail in the
@@ -795,11 +910,13 @@ record security-relevant actions only.
 | `password.change`, `password.reset_request`, `password.reset` | also a wrong current password and an invalid reset link |
 | `api_key.create`, `api_key.delete` | |
 | `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
-| `account.signup` | an account created by confirming a sign-up |
+| `account.signup` | an account created by confirming a sign-up, or by a provider (`details.method: "oidc"`) |
 | `two_factor.totp_enable`, `two_factor.totp_disable`, `two_factor.recovery_codes`, `two_factor.confirm` | the user's own second factors; for `two_factor.confirm`, only wrong codes |
+| `two_factor.oidc_enable`, `two_factor.oidc_disable` | the user asking for their second factor after a provider's sign-in, or not |
+| `oidc_link.create`, `oidc_link.delete` | the user's own links to providers; `details.by_email` when the first sign-in linked by address |
 | `passkey.create`, `passkey.delete` | the user's own passkeys; a sign-in with one is `auth.login` with `details.method` |
 | `account.email_change_request`, `account.email_change`, `account.email_change_cancel`, `account.email_verify` | a new address asked for, confirmed or cancelled (from → to), and the current one verified |
-| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.two_factor_reset`, `user.delete` | an admin's actions; a changed role, username or email from → to |
+| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.two_factor_reset`, `user.delete` | an admin's actions; a changed role, username or email from → to; a role from a provider as `user.update` by `system` |
 | `invitation.create`, `invitation.resend`, `invitation.revoke`, `invitation.accept` | |
 | `signup.approve`, `signup.reject` | an admin's decision on a sign-up |
 
@@ -844,6 +961,7 @@ to hand it to `updateAPIClient`.
 ```ts
 // Only follow paths on this site (`/…`, never `//evil.example` or `/\evil.example`).
 const redirectUrl = safeRedirectPath(route.query.url, "/dashboard");
+const { finish } = useSignIn();
 
 async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	const result = await useAPI(
@@ -861,30 +979,32 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 
 	remember.value = payload.data.remember === true;
 	if (result.code === 202) {
-		// A second factor: the page asks for it and sends it to POST /auth/login/second-factor,
-		// whose session goes to finishSignIn too.
+		// A second factor: `AuthSecondFactorStep` asks for it and emits the session it gives.
 		pending.value = result.data.second_factor;
 		return;
 	}
-	await finishSignIn(result.data);
+	await finish(result.data, { remember: remember.value, redirect: redirectUrl });
 }
+```
 
-async function finishSignIn(session: LoginSession) {
-	updateAPIClient(session.token);
-	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
-	// refresh below reads the cookie to decide whether to fetch.
-	await useAppCookies().sessionToken.set(session.token, {
-		// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
-		// the cookie lasts until the browser closes.
-		maxAge: remember.value ? 60 * 60 * 24 * 30 : undefined,
-	});
+[`useSignIn().finish`](../templates/nuxt-app/app/composables/useSignIn.ts) is what every sign-in
+ends with (password, passkey, the second step, a provider's callback page):
 
-	// Fresh per-user state for the new session.
-	await useUserInfoStore().refresh();
-	await useOnboardingStore().clear();
+```ts
+updateAPIClient(session.token);
+// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
+// refresh below reads the cookie to decide whether to fetch.
+await useAppCookies().sessionToken.set(session.token, {
+	// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
+	// the cookie lasts until the browser closes.
+	maxAge: options.remember ? 60 * 60 * 24 * 30 : undefined,
+});
 
-	await navigateTo(redirectUrl);
-}
+// Fresh per-user state for the new session.
+await useUserInfoStore().refresh();
+await useOnboardingStore().clear();
+
+// Then a temporary password or a second factor to set up first, else `options.redirect`.
 ```
 
 - `useAPI(..., true)` disables the auth redirect, so a wrong password shows a toast instead of
@@ -935,8 +1055,7 @@ async function endSession(redirectTo: string) {
 
 The forgot-password and reset-password pages call `postAuthResetPasswordRequest` /
 `postAuthResetPassword` with `useAPI(..., true)`; the reset page reads the token from
-`?token=…`. The signup page is **UI only** — it shows a "coming soon" toast until you add a backend
-registration route.
+`?token=…`. The sign-up page posts to `POST /v1/auth/signup` ([Registration](#registration)).
 
 ## Route guard (`auth.global.ts`)
 
@@ -1016,6 +1135,9 @@ const REQUIRE_ONBOARDING = true;
   any password change deletes open links.
 - [ ] Password policy: 15–128 characters, no character-class rules, common passwords refused in
   every handler that sets a password.
+- [ ] Provider sign-ins: only the browser that started one finishes it (binding), each provider has
+  its own callback URL, no provider tokens are stored; accounts link by issuer + `sub`, by email
+  only when the provider verified it and the account has no second factor.
 - [ ] Security-relevant changes write an audit entry with `AuditLog.record(c, event, tx)` in their
   transaction, refused attempts with `recordFailure`; no secrets or typed usernames in entries.
 - [ ] `APIRouteSpec.authenticated` / `unauthenticated` used consistently.

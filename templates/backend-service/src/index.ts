@@ -1,5 +1,6 @@
 import { API } from "./api";
 import { EmailService } from "./api/utils/email";
+import { OIDC } from "./api/utils/oidc";
 import { Registration } from "./api/utils/registration";
 import { TwoFactor } from "./api/utils/twoFactor";
 import { DB } from "./db";
@@ -36,6 +37,7 @@ export class Main {
 		await EmailService.init();
 		Registration.logStatus();
 		TwoFactor.logStatus();
+		OIDC.checkConfig();
 
 		await CronJobHandler.init();
 		await CronJobHandler.startAll();

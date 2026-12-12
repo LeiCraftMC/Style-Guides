@@ -27,6 +27,7 @@ import {
 	SessionHandler,
 } from "../../../../../utils/authHandler";
 import { EmailService } from "../../../../../utils/email";
+import { OIDC } from "../../../../../utils/oidc";
 import { Passkeys } from "../../../../../utils/passkeys";
 import { UserPreferencesHandler } from "../../../../../utils/preferences";
 import { Registration } from "../../../../../utils/registration";
@@ -411,6 +412,11 @@ router.get(
 				passkeys: Passkeys.count(user.id),
 				recovery_codes_left: TwoFactor.recoveryCodesLeft(user.id),
 			},
+			providers: OIDC.links(user.id).map((link) => ({
+				name: OIDC.byIssuer(link.issuer)?.name ?? link.issuer,
+				email: link.email,
+				last_used_at: link.last_used_at,
+			})),
 		} satisfies AdminUsersModel.Detail.Response);
 	},
 );

@@ -105,6 +105,15 @@ export namespace AdminUsersModel.Detail {
 			passkeys: z.number().int(),
 			recovery_codes_left: z.number().int(),
 		}),
+		providers: z
+			.array(
+				z.object({
+					name: z.string().describe("The provider's name; its issuer once it is no longer configured"),
+					email: z.string().nullable(),
+					last_used_at: z.number().int().nullable(),
+				}),
+			)
+			.describe("The sign-in providers linked to the account"),
 	});
 	export type Response = z.infer<typeof Response>;
 }
