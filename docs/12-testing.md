@@ -19,7 +19,7 @@ type-check pass from day one.
 | `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | the same |
 | `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | none |
 | `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
-| `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) | none |
+| `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) + `tests/docs-nav.test.ts` (`app/data/docs.ts` and the Markdown files in `content/docs/` list the same pages) | none |
 
 ## Service test harness (`bunfig.toml` preload)
 

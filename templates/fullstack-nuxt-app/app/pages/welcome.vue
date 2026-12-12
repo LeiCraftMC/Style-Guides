@@ -17,13 +17,17 @@ useSeoMeta({
 });
 
 const toast = useToast();
+const route = useRoute();
+// The page the onboarding gate held back (`?url=`): finishing or skipping continues there. Only
+// paths on this site.
+const continueTo = safeRedirectPath(route.query.url, "/dashboard");
 
 const onboardingStore = useOnboardingStore();
 const user = await useUserInfoStore().use();
 
 // Already onboarded (e.g. opened /welcome directly) → nothing to do here.
 if (user.value?.onboarding_completed) {
-	await navigateTo("/dashboard");
+	await navigateTo(continueTo);
 }
 
 const firstName = computed(() => user.value?.display_name?.trim().split(/\s+/)[0] || null);
@@ -52,7 +56,7 @@ const steps = [
 const finishing = ref(false);
 
 /** Mark onboarding done (so the first-login redirect stops firing), then continue. */
-async function complete(to = "/dashboard") {
+async function complete(to = continueTo) {
 	finishing.value = true;
 	try {
 		await onboardingStore.update({ completed: true });

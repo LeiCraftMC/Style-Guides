@@ -322,9 +322,14 @@ services:
       APPPREFIX_SMTP_HOST: "mail.example.com"
       APPPREFIX_SMTP_PORT: 465
       APPPREFIX_SMTP_USERNAME: "YourSMTPUsernameHere"
-      APPPREFIX_SMTP_PASSWORD: "YourSMTPPasswordHere"
+      # Secrets come from a .env file next to this one, never from this file; compose refuses to
+      # start while one is missing (docs/14 › Docker image).
+      APPPREFIX_SMTP_PASSWORD: "${APPPREFIX_SMTP_PASSWORD:?Set APPPREFIX_SMTP_PASSWORD in .env}"
       APPPREFIX_SMTP_FROM: '"App" <system@app.example.com>'
       APPPREFIX_SMTP_SECURE: true
+
+      # Encrypts the authenticator-app secrets: keep it with the other secrets, apart from backups.
+      APPPREFIX_AUTH_SECRET_KEY: "${APPPREFIX_AUTH_SECRET_KEY:?Set APPPREFIX_AUTH_SECRET_KEY in .env (openssl rand -hex 32)}"
 
     volumes:
       - /opt/leicraftmc/my-project/data:/opt/leicraftmc/my-project/data
@@ -333,6 +338,10 @@ services:
 
 - `APPPREFIX_APP_URL` (required) is the **frontend's** public URL — used for CORS and for the
   password-reset links in emails.
+- **Secrets** (the SMTP password, `AUTH_SECRET_KEY`, an OIDC client secret)
+  live in a `.env` file next to the compose file, which compose reads for `${…}`: `chmod 600`,
+  never committed, kept in the password manager too. `${VAR:?message}` stops `docker compose up`
+  with that message while one is missing, instead of starting with a placeholder.
 - Everything stateful lives under the two volumes: the SQLite DB and logs in `data/`,
   `CONFIG_BASE_DIR` in `config/` (the first start writes the initial admin's reset link to
   `config/initial_admin_password_reset_token.txt` and logs it).
@@ -470,7 +479,8 @@ docker run -d -p 127.0.0.1:12520:12520 \
 - The compose file
   ([`docker/docker-compose.yml`](../templates/fullstack-nuxt-app/docker/docker-compose.yml)) is
   the same shape as the backend's — it pulls the registry image with the volumes attached at
-  absolute host paths. (Relative `./data`/`./config` would resolve next to the compose file, i.e.
+  absolute host paths, and takes the secrets from a `.env` next to it (see the backend above).
+  (Relative `./data`/`./config` would resolve next to the compose file, i.e.
   inside the repo's `docker/` folder, where the initial admin's reset link could be committed.)
 - Behind a reverse proxy, `APPPREFIX_API_TRUST_PROXY` is **required** for a working login rate
   limiter: Nitro's Bun preset gives the app no socket address, so `X-Forwarded-For` is the only

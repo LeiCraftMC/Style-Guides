@@ -487,14 +487,15 @@ links in `#footer`:
 (`content: 'sm:max-w-lg'`, footer right-aligned):
 
 - `v-model:open` is **required**.
-- Props: `title` (required), `description`, `icon`, `iconColor` (`"primary" | "amber" | "emerald"
-  | "error" | "neutral"`, default `primary`), `loading` (spinner replaces the body). Other
-  `UModal` props pass through (`:dismissible="false"`, `:close="false"` for a must-acknowledge
-  dialog).
+- Props: `title` (required), `description`, `icon`, `iconColor` (`"primary" | "info" | "amber" |
+  "emerald" | "error" | "neutral"`, default `primary`), `loading` (spinner replaces the body),
+  `width` (the dialog's max-width class instead of `sm:max-w-lg`, e.g. `sm:max-w-3xl` for a form
+  with an editor). Other `UModal` props pass through (`:dismissible="false"`, `:close="false"`
+  for a must-acknowledge dialog).
 - Icon colors come from a static class map (`primary: "text-primary-400"`, `error:
   "text-red-400"`, …) — never interpolate `text-${color}-400`; Tailwind can't see dynamic class
   names.
-- Slots: default (body) and `footer`.
+- Slots: default (body) and `footer`; without a `footer` slot there is no footer bar.
 
 [`DashboardDeleteModal`](../shared/frontend/app/components/dashboard/DashboardDeleteModal.vue)
 builds on it: description "This action is permanent", `i-lucide-alert-triangle` in `error`, a red

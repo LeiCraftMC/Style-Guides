@@ -50,3 +50,11 @@ html {
 	max-width: 100%;
 	overflow-wrap: anywhere;
 }
+
+/*
+ * In table cells, `anywhere` would let the table shrink a column below its shortest word (`test|ing`).
+ * `break-word` still wraps long values but keeps short ones whole; the table scrolls instead.
+ */
+.prose :where(td) :where(code) {
+	overflow-wrap: break-word;
+}

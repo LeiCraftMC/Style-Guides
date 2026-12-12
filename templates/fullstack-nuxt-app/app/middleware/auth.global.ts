@@ -12,7 +12,7 @@
  *   (`second_factor_setup_required`, from `AUTH_REQUIRE_2FA`).
  * - `ONBOARDING_ROUTE` needs a session; with `REQUIRE_ONBOARDING`, signed-in users who haven't
  *   completed it (`onboarding_completed` from `GET /account`) are sent there before any other
- *   protected page.
+ *   protected page, with that page in `?url=` to continue to.
  * - Everything else (landing page, marketing pages) is public.
  *
  * Login-only app without a public landing page: `PROTECTED_PREFIXES = ["/"]`, `HOME_ROUTE = "/"`.
@@ -83,7 +83,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		to.path !== ONBOARDING_ROUTE &&
 		user.value.onboarding_completed === false
 	) {
-		return navigateTo(ONBOARDING_ROUTE);
+		return navigateTo({ path: ONBOARDING_ROUTE, query: { url: to.fullPath } });
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {

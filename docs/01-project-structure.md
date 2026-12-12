@@ -187,7 +187,7 @@ without `Main` or `API.start()`: Nitro owns the HTTP server and the lifecycle.
 
 ```
 my-app/
-├── app/                            # same as the Nuxt app shape, except updateAPIClient.ts (<appUrl>/api/v1)
+├── app/                            # same as the Nuxt app shape, except updateAPIClient.ts (<origin>/api/v1)
 ├── server/
 │   ├── routes/api/[...].ts         # catch-all → Hono app mounted at /api (503 while the API is starting)
 │   ├── plugins/startup.ts          # Nitro plugin: shutdown hooks, then config → DB → email → cron → tasks → API.init
@@ -270,7 +270,7 @@ routeRules: {
 
 The contract: Hono is mounted at `/api`, so endpoints are `/api/v1/<resource>`, `/api/health`,
 `/api/docs/v1` (bare `/api` is not routed — the Nitro catch-all needs `/api/...`). The frontend's
-`updateAPIClient` sets `baseURL` to `<appUrl>/api/v1` (same origin). The config has no
+`updateAPIClient` sets `baseURL` to `<origin>/api/v1`: the page's own origin in the browser (whatever name the app was reached by, so no CORS), `appUrl` on the server. The config has no
 `API_HOST`/`API_PORT` — the port is the Nitro one. See
 [04 — Backend › Mounting Hono in Nitro](04-backend-hono.md#mounting-hono-in-nitro) and
 [05 — API contract](05-api-contract.md).

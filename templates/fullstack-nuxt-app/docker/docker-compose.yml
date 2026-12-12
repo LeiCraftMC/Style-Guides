@@ -23,9 +23,14 @@ services:
       APPPREFIX_SMTP_HOST: "mail.example.com"
       APPPREFIX_SMTP_PORT: 465
       APPPREFIX_SMTP_USERNAME: "YourSMTPUsernameHere"
-      APPPREFIX_SMTP_PASSWORD: "YourSMTPPasswordHere"
+      # Secrets come from a .env file next to this one, never from this file; compose refuses to
+      # start while one is missing (docs/14 › Docker image).
+      APPPREFIX_SMTP_PASSWORD: "${APPPREFIX_SMTP_PASSWORD:?Set APPPREFIX_SMTP_PASSWORD in .env}"
       APPPREFIX_SMTP_FROM: '"App" <system@app.example.com>'
       APPPREFIX_SMTP_SECURE: true
+
+      # Encrypts the authenticator-app secrets: keep it with the other secrets, apart from backups.
+      APPPREFIX_AUTH_SECRET_KEY: "${APPPREFIX_AUTH_SECRET_KEY:?Set APPPREFIX_AUTH_SECRET_KEY in .env (openssl rand -hex 32)}"
 
     volumes:
       - /opt/leicraftmc/my-project/data:/opt/leicraftmc/my-project/data

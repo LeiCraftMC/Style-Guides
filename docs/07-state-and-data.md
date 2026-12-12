@@ -377,8 +377,8 @@ such as a store refresh right after login: a cookie with `maxAge` or `expires` g
 `useCookie` ref and is written only on Vue's next flush, so until then `get()` returns the old
 value.
 
-Defaults: `path: "/"`, `secure: true`, `sameSite: "lax"`, `httpOnly: false` (the client must read
-the token to feed `updateAPIClient`). The cookie name is `<PREFIX>_session_token` (e.g.
+Defaults: `path: "/"`, `sameSite: "lax"`, `httpOnly: false` (the client must read the token to
+feed `updateAPIClient`), `secure` on HTTPS pages (on plain HTTP, e.g. an address in the LAN, the browser would drop a secure cookie, and the token travels in clear text there anyway). The cookie name is `<PREFIX>_session_token` (e.g.
 `dla_session_token`, `mindcode_session_token`) — replace `<PREFIX>` and keep it in sync with the
 backend's token prefix. See [10](10-auth.md#frontend-session-handling).
 

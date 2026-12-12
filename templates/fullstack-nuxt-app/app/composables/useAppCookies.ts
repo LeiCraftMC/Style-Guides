@@ -4,8 +4,10 @@
  * `AppCookie` wraps `useCookie` so callers do `useAppCookies().sessionToken.get().value` /
  * `.set(value, options?)`. The cookie name uses the project's `<PREFIX>` (e.g.
  * `dla_session_token`, `mindcode_session_token`) — keep it in sync with the backend's token
- * prefix. The session cookie defaults to `secure; sameSite=lax; httpOnly=false` so the client
- * can read it to feed `updateAPIClient` (see docs/10-auth.md#frontend-session-handling).
+ * prefix. The session cookie defaults to `sameSite=lax; httpOnly=false` so the client can read it
+ * to feed `updateAPIClient` (see docs/10-auth.md#frontend-session-handling), and is `secure` on
+ * HTTPS pages: on plain HTTP (an address in the LAN) the browser would drop a secure cookie, and the
+ * token travels in clear text there anyway.
  */
 import type { CookieOptions } from "#app";
 
@@ -15,10 +17,16 @@ type CookieOptionsWithoutReadonly<T> = CookieOptions<T> & {
 
 const SESSION_COOKIE_OPTIONS: CookieOptionsWithoutReadonly<string | null> = {
 	path: "/",
-	secure: true, // allowed on localhost; required in prod
 	sameSite: "lax",
 	httpOnly: false, // the client must read the token to attach it to the SDK
 };
+
+/** Whether the page was loaded over HTTPS; on the server, behind a proxy, from `X-Forwarded-Proto`. */
+function isHttpsPage() {
+	return import.meta.client
+		? window.location.protocol === "https:"
+		: useRequestURL().protocol === "https:";
+}
 
 class AppCookie<T extends string | null | undefined> {
 	constructor(
@@ -37,7 +45,11 @@ class AppCookie<T extends string | null | undefined> {
 	 * that reads the cookie back, e.g. a store refresh right after login.
 	 */
 	async set(value: T, options?: CookieOptionsWithoutReadonly<T>) {
-		const merged = { ...this.options, ...options } as CookieOptionsWithoutReadonly<T> | undefined;
+		const merged = {
+			secure: isHttpsPage(),
+			...this.options,
+			...options,
+		} as CookieOptionsWithoutReadonly<T>;
 		useCookie(this.name, merged).value = value;
 		await nextTick();
 	}

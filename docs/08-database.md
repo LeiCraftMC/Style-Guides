@@ -303,6 +303,13 @@ transaction, and inside a transaction `PRAGMA foreign_keys` is a no-op. drizzle-
 enforcement already on, that `DROP TABLE` cascade-deletes every child row — rebuilding `users`
 would wipe all sessions, API keys and preferences.
 
+**A foreign key added to an existing table loses its `onDelete`.** drizzle-kit (0.31.11) writes
+`ALTER TABLE child ADD parent_id integer REFERENCES parent(id)` without the `ON DELETE cascade` the
+schema asks for: deleting a parent then fails while it has children, instead of deleting them. Its
+snapshot records the action anyway, so a later `db:generate` doesn't notice. Add it to the
+generated SQL before committing (`… REFERENCES parent(id) ON DELETE cascade`); SQLite takes it there,
+for a column that allows `NULL`. A new table carries it.
+
 ## SQLite settings
 
 `DB.init` sets two more pragmas on the connection, before migrating:

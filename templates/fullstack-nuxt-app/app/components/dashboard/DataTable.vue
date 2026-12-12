@@ -141,14 +141,29 @@ const allFilters = computed<FilterConfig[]>(() => props.filters ?? []);
 // Column filters state
 const columnFilters = ref<ColumnFiltersState>([]);
 
-// Drop filter state for columns that no longer have a filter. Unset filters stay out of the
-// state: TanStack applies every entry in it, even an empty one.
-watch(
-	() => allFilters.value.map((f) => f.column as string),
-	(filterColumns) => {
-		columnFilters.value = columnFilters.value.filter((f) => filterColumns.includes(f.id));
-	},
-);
+// Drop filter state for columns that no longer have a filter, and multi-select values that are no
+// longer offered (options built from the data, e.g. after the last row with that value changed):
+// the select can't show them, so the table would stay filtered behind "All". Unset filters stay out
+// of the state: TanStack applies every entry in it, even an empty one.
+watch(allFilters, (filters) => {
+	let changed = false;
+	const next = columnFilters.value.flatMap((state) => {
+		const filter = filters.find((f) => f.column === state.id);
+		if (!filter) {
+			changed = true;
+			return [];
+		}
+		if (filter.type !== "multi-select" || !filter.options || !Array.isArray(state.value)) {
+			return [state];
+		}
+		const options = filter.options;
+		const offered = state.value.filter((value) => options.some((option) => option.value === value));
+		if (offered.length === state.value.length) return [state];
+		changed = true;
+		return offered.length ? [{ ...state, value: offered }] : [];
+	});
+	if (changed) columnFilters.value = next;
+});
 
 // Helper to get/set filter value for a specific column
 function getFilterValue(column: string): any {
@@ -332,12 +347,9 @@ defineExpose({
 							value-key="value"
 							:class="filter.class || 'w-full sm:w-auto sm:min-w-40'"
 							:placeholder="filter.placeholder || 'All'"
+							:icon="filter.icon"
 							@update:model-value="(val: any) => setFilterValue(filter.column as string, val)"
-						>
-							<template #leading>
-								<UIcon v-if="filter.icon" :name="filter.icon" class="size-4 text-muted" />
-							</template>
-						</USelectMenu>
+						/>
 
 						<!-- Multi-Select Filter -->
 						<USelectMenu
@@ -348,17 +360,14 @@ defineExpose({
 							multiple
 							:class="filter.class || 'w-full sm:w-auto sm:min-w-48'"
 							:placeholder="filter.placeholder || 'Select...'"
+							:icon="filter.icon"
 							@update:model-value="(val: any) => setFilterValue(filter.column as string, val)"
-						>
-							<template #leading>
-								<UIcon v-if="filter.icon" :name="filter.icon" class="size-4 text-muted" />
-							</template>
-						</USelectMenu>
+						/>
 					</template>
 				</div>
 				
-				<!-- Actions Section -->
-				<div class="flex items-center gap-2 sm:gap-3 justify-end">
+				<!-- Actions Section (`sm:ml-auto` keeps it on the right when it wraps below the filters) -->
+				<div class="flex items-center gap-2 sm:gap-3 justify-end sm:ml-auto">
 					<UButton
 						v-if="showRefresh"
 						icon="i-lucide-refresh-cw"

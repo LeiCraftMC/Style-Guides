@@ -348,7 +348,9 @@ export class EmailService {
 				subject,
 				html: this.renderEmail(content),
 			});
-			Logger.log(`${capitalize(kind)} email sent to ${to} (message-id: ${info.messageId})`);
+			// The message id, not the address: the log keeps no one's email (the SMTP server's log can
+			// tell where a message went). A failure below names it, to look into.
+			Logger.log(`${capitalize(kind)} email sent (message-id: ${info.messageId})`);
 			return true;
 		} catch (err) {
 			Logger.error(`Failed to send ${kind} email to ${to}: ${err}`);

@@ -5,8 +5,10 @@ interface Props extends /* @vue-ignore */ ModalProps {
 	title: string;
 	description?: string;
 	icon?: string;
-	iconColor?: "primary" | "amber" | "emerald" | "error" | "neutral";
+	iconColor?: "primary" | "info" | "amber" | "emerald" | "error" | "neutral";
 	loading?: boolean;
+	/** The dialog's max-width class; wider suits a form with an editor. */
+	width?: string;
 }
 
 defineProps<Props>();
@@ -16,6 +18,7 @@ const open = defineModel<boolean>("open", { required: true });
 // Static class names so Tailwind picks them up (no `text-${color}-400` interpolation).
 const iconColorClasses: Record<NonNullable<Props["iconColor"]>, string> = {
 	primary: "text-primary-400",
+	info: "text-info",
 	amber: "text-amber-400",
 	emerald: "text-emerald-400",
 	error: "text-red-400",
@@ -29,7 +32,7 @@ const iconColorClasses: Record<NonNullable<Props["iconColor"]>, string> = {
 		:title="title"
 		:description="description"
 		:ui="{
-			content: 'sm:max-w-lg',
+			content: width ?? 'sm:max-w-lg',
 			footer: 'justify-end',
 		}"
 	>
@@ -47,7 +50,8 @@ const iconColorClasses: Record<NonNullable<Props["iconColor"]>, string> = {
 			<slot v-else />
 		</template>
 
-		<template #footer>
+		<!-- Only with a footer: an empty one would still take up space. -->
+		<template v-if="$slots.footer" #footer>
 			<slot name="footer" />
 		</template>
 	</UModal>

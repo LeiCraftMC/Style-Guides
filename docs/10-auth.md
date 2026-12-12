@@ -1024,8 +1024,8 @@ as the username), the client's IP address and user agent, and `details`.
 The session token lives in a cookie named `<prefix>_session_token` (e.g. `dla_session_token`),
 accessed only through [`useAppCookies()`](../shared/frontend/app/composables/useAppCookies.ts) —
 never raw `useCookie("<prefix>_session_token")`. Its defaults (`SESSION_COOKIE_OPTIONS`) are
-`path: "/"`, `secure: true`, `sameSite: "lax"`, `httpOnly: false` — the client must read the token
-to hand it to `updateAPIClient`.
+`path: "/"`, `sameSite: "lax"`, `httpOnly: false` — the client must read the token to hand it to
+`updateAPIClient` — and it is `secure` on HTTPS pages (on plain HTTP, e.g. an address in the LAN, the browser would drop a secure cookie, and the token travels in clear text there anyway).
 
 **Login** ([`pages/auth/login.vue`](../templates/nuxt-app/app/pages/auth/login.vue), trimmed):
 

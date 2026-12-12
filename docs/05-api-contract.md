@@ -235,7 +235,7 @@ the server.
 | Template | File | `baseURL` |
 | --- | --- | --- |
 | `nuxt-app` | [`updateAPIClient.ts`](../shared/frontend/app/composables/updateAPIClient.ts) | `apiUrl` verbatim — `runtimeConfig.public.apiUrl` (from `APPPREFIX_API_URL`; the full base URL including the version prefix, default `http://localhost:12500/v1`) |
-| `fullstack-nuxt-app` | [`updateAPIClient.fullstack.ts`](../shared/frontend/app/composables/updateAPIClient.fullstack.ts) (copy as `updateAPIClient.ts`) | `<appUrl>/api/v1` — `runtimeConfig.public.appUrl` (from `APPPREFIX_APP_URL`; the Nitro banner maps it to `NUXT_PUBLIC_APP_URL` at server start) |
+| `fullstack-nuxt-app` | [`updateAPIClient.fullstack.ts`](../shared/frontend/app/composables/updateAPIClient.fullstack.ts) (copy as `updateAPIClient.ts`) | `<origin>/api/v1` — the page's origin in the browser; on the server `runtimeConfig.public.appUrl` (from `APPPREFIX_APP_URL`; the Nitro banner maps it to `NUXT_PUBLIC_APP_URL` at server start) |
 
 [`useAPI(handler, disableAuthRedirect = false)`](../shared/frontend/app/composables/useAPI.ts) is
 the single gateway for calling the generated SDK:

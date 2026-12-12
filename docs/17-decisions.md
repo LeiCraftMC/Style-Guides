@@ -400,7 +400,9 @@ isn't: the frontend calls an independently deployed API that a proxy may serve u
 (trailing slash stripped); `APPPREFIX_API_URL` carries the full base URL including the version
 prefix — template default `http://localhost:12500/v1`, matching the `servers` entry of the spec
 the client is generated from. The full-stack variant stays `<appUrl>/api/v1` — same application,
-known path. Migration for existing standalone projects: append the version prefix to
+known path (amended in round 2: in the browser it uses the page's own origin,
+`window.location.origin`, so the app works under any name it is reached by without CORS; on the
+server it keeps `appUrl`). Migration for existing standalone projects: append the version prefix to
 `APPPREFIX_API_URL` when adopting the updated composable — a config change, not a code change,
 so no deprecation shim (#26). See
 [05 — API contract](05-api-contract.md#updateapiclient-and-useapi) and

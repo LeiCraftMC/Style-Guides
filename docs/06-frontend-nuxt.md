@@ -303,7 +303,7 @@ const { apiUrl, appUrl } = useRuntimeAppConfigs(); // "" when unset
 | Shape | Source | `baseURL` |
 | --- | --- | --- |
 | Standalone | [`updateAPIClient.ts`](../shared/frontend/app/composables/updateAPIClient.ts) | `apiUrl` verbatim — the full base URL including the version prefix (the API is deployed separately) |
-| Full-stack | [`updateAPIClient.fullstack.ts`](../shared/frontend/app/composables/updateAPIClient.fullstack.ts) | `<appUrl>/api/v1` (Hono mounted at `/api`) |
+| Full-stack | [`updateAPIClient.fullstack.ts`](../shared/frontend/app/composables/updateAPIClient.fullstack.ts) | `<origin>/api/v1` (Hono mounted at `/api`): the page's origin in the browser, `appUrl` on the server |
 
 `process.env` in `nuxt.config.ts` is read when Nuxt builds (or starts `dev`). At runtime the
 server bootstraps the public config from the **prefixed** variables: the Nitro rollup banner
@@ -554,7 +554,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		to.path !== ONBOARDING_ROUTE &&
 		user.value.onboarding_completed === false
 	) {
-		return navigateTo(ONBOARDING_ROUTE);
+		return navigateTo({ path: ONBOARDING_ROUTE, query: { url: to.fullPath } });
 	}
 
 	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
@@ -573,7 +573,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   `"/dashboard/share/[id]"`).
 - **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users whose `GET /account` says
   `onboarding_completed: false` are sent to `/welcome` first (`/welcome` itself is excluded, so it
-  never loops). A missing flag skips the gate, so deploy the backend before the frontend.
+  never loops), with the page they asked for in `?url=`: finishing or skipping the welcome page
+  continues there (`safeRedirectPath`). A missing flag skips the gate, so deploy the backend before
+  the frontend.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
 - **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
@@ -918,7 +920,8 @@ It is `static-site` plus:
 - **Register every page in `app/data/docs.ts`** (`docsSections` → `{ to, title, description, icon }`).
   The sidebar and prev/next read only this file, not the content collection — a Markdown file that
   isn't registered is unreachable from the navigation and, since prerendering crawls links, is not
-  generated unless another page links to it.
+  generated unless another page links to it. `tests/docs-nav.test.ts` fails on a page missing from
+  either side.
 - **MDC components** go in `components/content/` and are usable from Markdown. The template ships
   `IconCardGrid.vue`, used as `::icon-card-grid` with YAML props (`cards:`); it wraps itself in
   `not-prose` so typography styles don't leak in. Each card with a `to` is one link (no links
@@ -947,7 +950,7 @@ It is `static-site` plus:
 - [ ] Server apps send the security headers through `routeRules` (`SECURITY_HEADERS`).
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
-      variant for the shape (`apiUrl` verbatim with the version prefix, or `<appUrl>/api/v1`).
+      variant for the shape (`apiUrl` verbatim with the version prefix, or `<origin>/api/v1`).
 - [ ] `auth.global.ts` constants tuned; `rewrites.global.ts` in `app/middleware/`.
 - [ ] Unused template routes, layouts and components deleted; placeholders replaced.
 - [ ] Components used by auto-import names; stores imported explicitly from `composables/stores/`.

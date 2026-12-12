@@ -9,7 +9,8 @@ node_modules
 .cache
 build/
 out/
-dist/
+# No slash: `nuxt generate` makes `dist` a symlink, which `dist/` doesn't match.
+dist
 *.tgz
 
 # Drizzle artifacts
