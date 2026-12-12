@@ -659,3 +659,9 @@ probe liveness only — e.g. the login UI does.
 - [ ] Security headers from the apps (`SecurityHeaders`, `routeRules`); HSTS from the proxy.
 - [ ] The proxy limits request bodies (nginx `client_max_body_size`, Caddy `request_body`) to
       what the app accepts.
+- [ ] The API docs are off in production (`APPPREFIX_API_DISABLE_DOCS=true`) unless the API is
+      meant to be public.
+- [ ] `AUTH_SECRET_KEY` is set when authenticator apps are wanted, and kept with the other secrets,
+      not next to the backups; `AUTH_REQUIRE_2FA` is at least `admins` on the internet.
+- [ ] Nightly backups leave the server encrypted, and a restore has been tried
+      ([08 › Backups](08-database.md#backups)).

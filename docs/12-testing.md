@@ -224,6 +224,46 @@ describe("Password reset email integration", () => {
 The preload never initialises `EmailService`, so other files run with email disabled; always call
 `EmailService.reset()` in `afterAll`.
 
+## Calls to other services
+
+Code that calls another service over HTTP is tested without that service: the tests would depend
+on the network and its data, and could change it.
+
+- **A protocol client** (OpenID Connect, anything that discovers, signs or verifies): the test runs
+  a small server that plays the other side, so the client code stays as in production.
+  [`tests/helpers/oidc-provider.ts`](../templates/backend-service/tests/helpers/oidc-provider.ts) is
+  such a provider: `Bun.serve` on its own port, keys made at start, `authorize()` instead of a
+  browser at its login page.
+- **Plain requests** (a webhook out, a third-party API): the module fetches through a function the
+  tests can swap:
+
+```ts
+// src/api/utils/http.ts
+type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+let fetcher: Fetcher = fetch;
+
+/** `fetch`, or the fake a test set with `setFetcher`. */
+export function httpFetch(input: string | URL | Request, init?: RequestInit) {
+	return fetcher(input, init);
+}
+
+/** For tests: answer every request with `fake`. `setFetcher(fetch)` puts the real one back. */
+export function setFetcher(fake: Fetcher) {
+	fetcher = fake;
+}
+```
+
+```ts
+// tests/…
+setFetcher(async () => Response.json({ status: "ok" }));
+try {
+	// … the code under test calls httpFetch
+} finally {
+	setFetcher(fetch);
+}
+```
+
 ## Frontend tests
 
 The Nuxt templates' frontend tests are `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts`

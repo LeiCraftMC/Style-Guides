@@ -438,6 +438,54 @@ A gateway-style service may instead scope keys by model: an `allowedModels` or `
 (mutually exclusive) checked per-route. See the compatibility-proxy note in
 [04 — Backend architecture](04-backend-hono.md#compatibility-proxy-backend).
 
+## Webhooks from other services
+
+A service that calls the API when something happens (a payment, a finished build) isn't a user. It
+proves itself with a signature over the request, not with a session or an API key:
+
+- **The signature covers a timestamp and the raw body:** `HMAC-SHA256(secret, "<timestamp>.<body>")`,
+  sent e.g. as `X-Signature: t=<unix seconds>,v1=<hex>`. Read the body as text and verify it before
+  parsing: JSON parsed and written again doesn't match.
+- **Old ones are refused:** more than 5 minutes off. A replay within those minutes is caught by the
+  event's id: keep the ids handled, and answer a repeat with 200 without doing it again.
+- **Compare in constant time** (`timingSafeEqual`, on buffers of the same length).
+- **Rotate with two secrets:** accept either while the sender switches, then drop the old one.
+- The route is public for the auth middleware (no `Authorization` header); give it its own rate
+  limit. A sender with its own scheme (Stripe, GitHub) is verified their way, with their library.
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const TOLERANCE_S = 5 * 60;
+
+/** Whether `header` (`t=<unix seconds>,v1=<hex>`) signs `body` with one of `secrets`. */
+export function verifyWebhook(
+	header: string | undefined,
+	body: string,
+	secrets: string[],
+	now = Date.now(),
+) {
+	const parts = new Map((header ?? "").split(",").map((part) => part.split("=", 2) as [string, string]));
+	const timestamp = Number(parts.get("t"));
+	const signature = Buffer.from(parts.get("v1") ?? "", "hex");
+	if (!Number.isInteger(timestamp) || Math.abs(now / 1000 - timestamp) > TOLERANCE_S) return false;
+	return secrets.some((secret) => {
+		const expected = createHmac("sha256", secret).update(`${timestamp}.${body}`).digest();
+		return expected.length === signature.length && timingSafeEqual(expected, signature);
+	});
+}
+
+router.post("/webhooks/builds", async (c) => {
+	const body = await c.req.text();
+	if (!verifyWebhook(c.req.header("X-Signature"), body, webhookSecrets())) {
+		return APIResponse.unauthorized(c, "Invalid signature");
+	}
+	const event = JSON.parse(body);
+	// …: record event.id in the transaction that handles it; a repeat answers 200 right away.
+	return APIResponse.successNoData(c, "Received");
+});
+```
+
 ## Password reset
 
 [`routes/auth/reset-password/index.ts`](../templates/backend-service/src/api/versions/v1/routes/auth/reset-password/index.ts)
