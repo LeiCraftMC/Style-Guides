@@ -11,6 +11,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * random bytes; the row keeps its SHA3-256, like reset links.
  */
 export class Invitations {
+	/** Invitations create password accounts, so they are off with password sign-in. */
+	static readonly LOCAL_LOGIN_OFF_MESSAGE =
+		"Invitations are turned off, like password sign-in. Sign in with a provider instead.";
+
 	static readonly DEFAULT_VALID_FOR_DAYS = 7;
 	static readonly MAX_VALID_FOR_DAYS = 30;
 	/** How long housekeeping keeps expired invitations, and the address of accepted ones. */

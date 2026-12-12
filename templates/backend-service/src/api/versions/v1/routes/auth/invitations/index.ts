@@ -38,6 +38,15 @@ function tooManyFailures(c: Context, clientKey: string | null) {
 
 export const router = new Hono().basePath("/invitations");
 
+// Without password sign-in (AUTH_LOCAL_LOGIN=false) there are no passwords to choose
+// (docs/10 › Turning password sign-in off).
+router.use("*", async (c, next) => {
+	if (!AuthUtils.isLocalLoginEnabled()) {
+		return APIResponse.forbidden(c, Invitations.LOCAL_LOGIN_OFF_MESSAGE);
+	}
+	await next();
+});
+
 router.post(
 	"/inspect",
 
@@ -49,6 +58,7 @@ router.post(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Invitation found", InvitationsModel.Inspect.Response),
+			APIResponseSpec.forbidden("Invitations are turned off, like password sign-in"),
 			APIResponseSpec.tooManyRequests("Too many invalid invitations. Try again later."),
 		),
 	}),
@@ -95,7 +105,9 @@ router.post(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Invitation accepted", AuthModel.Login.Response),
-			APIResponseSpec.forbidden("You are signed in. Sign out to accept the invitation."),
+			APIResponseSpec.forbidden(
+				"You are signed in. Sign out to accept the invitation. / Invitations are turned off, like password sign-in",
+			),
 			APIResponseSpec.conflict(
 				"Conflict: Username already in use / An account with this email already exists",
 			),

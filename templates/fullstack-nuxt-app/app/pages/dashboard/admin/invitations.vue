@@ -15,6 +15,9 @@ useSeoMeta({
 });
 
 const toast = useToast();
+// Invited accounts sign in with a password, so invitations are off without password sign-in.
+const { data: authMethods } = await useAuthMethods();
+const localLogin = computed(() => authMethods.value?.local_login !== false);
 
 const columns: TableColumn<Invitation>[] = [
 	{ accessorKey: "email", header: "Email" },
@@ -153,6 +156,14 @@ async function onRevoke() {
 		<template #body>
 			<DashboardPageBody>
 				<div class="space-y-4">
+					<UAlert
+						v-if="!localLogin"
+						color="info"
+						variant="soft"
+						icon="i-lucide-info"
+						title="Invitations are off"
+						description="Password sign-in is turned off (AUTH_LOCAL_LOGIN), and invited accounts sign in with a password. People sign in with a provider instead."
+					/>
 					<div class="flex flex-wrap items-center gap-2">
 						<USelect
 							v-model="status"
@@ -177,6 +188,7 @@ async function onRevoke() {
 							icon="i-lucide-mail-plus"
 							color="primary"
 							class="ms-auto"
+							:disabled="!localLogin"
 							@click="createOpen = true"
 						/>
 					</div>

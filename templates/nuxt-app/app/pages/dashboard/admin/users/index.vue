@@ -72,6 +72,9 @@ const createOpen = ref(false);
 const createSchema = zPostAdminUsersBody;
 type CreateSchema = z.output<typeof createSchema>;
 const passwordMode = ref<"link" | "temporary">("link");
+// Without password sign-in (AUTH_LOCAL_LOGIN) users get no password: a provider links them by email.
+const { data: authMethods } = await useAuthMethods();
+const localLogin = computed(() => authMethods.value?.local_login !== false);
 const passwordModes = [
 	{ label: "Send a link to choose a password", value: "link", description: "Recommended" },
 	{
@@ -87,7 +90,7 @@ function emptyCreateForm(): CreateSchema {
 const createForm = reactive<CreateSchema>(emptyCreateForm());
 
 function validateCreate(state: Partial<CreateSchema>): FormError[] {
-	return passwordMode.value === "temporary" && !state.password
+	return localLogin.value && passwordMode.value === "temporary" && !state.password
 		? [{ name: "password", message: "Enter a temporary password" }]
 		: [];
 }
@@ -99,7 +102,8 @@ const createdUsername = ref("");
 async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 	const body = {
 		...event.data,
-		password: passwordMode.value === "temporary" ? event.data.password : undefined,
+		password:
+			localLogin.value && passwordMode.value === "temporary" ? event.data.password : undefined,
 	};
 	const res = await useAPI((api) => api.postAdminUsers({ body }));
 	if (!res.success) {
@@ -119,7 +123,11 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 	} else {
 		toast.add({
 			title: "User created",
-			description: link ? `A link to choose a password went to ${res.data.email}.` : undefined,
+			description: link
+				? `A link to choose a password went to ${res.data.email}.`
+				: localLogin.value
+					? undefined
+					: "They sign in with a provider that links their email address.",
 			color: "success",
 		});
 	}
@@ -243,11 +251,14 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 			<UFormField label="Role" name="role" required>
 				<USelect v-model="createForm.role" :items="roleOptions" class="w-full" />
 			</UFormField>
-			<UFormField label="Password">
+			<UFormField v-if="localLogin" label="Password">
 				<URadioGroup v-model="passwordMode" :items="passwordModes" />
 			</UFormField>
+			<p v-else class="text-sm text-slate-400">
+				Password sign-in is off: the user signs in with a provider that links their email address.
+			</p>
 			<UFormField
-				v-if="passwordMode === 'temporary'"
+				v-if="localLogin && passwordMode === 'temporary'"
 				label="Temporary password"
 				name="password"
 				description="15–128 characters. Common passwords are refused. Stops working after 72 hours."

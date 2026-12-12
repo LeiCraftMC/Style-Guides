@@ -727,7 +727,7 @@ export const getAdminUsers = <TComposable extends Composable = '$fetch', Default
 /**
  * Create user
  *
- * Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in.
+ * Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in. With password sign-in turned off, the account gets neither: the user signs in with a provider that links them by email.
  */
 export const postAdminUsers = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersResponse = PostAdminUsersResponse>(options: Options<TComposable, PostAdminUsersData, PostAdminUsersResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersResponse | DefaultT, PostAdminUsersError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],

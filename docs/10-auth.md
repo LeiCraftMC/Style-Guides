@@ -613,7 +613,8 @@ signs in.
 | `open` | Sign-ups: confirming the address creates the account and signs in. |
 
 Both sign-up modes confirm the address by email, so without email (no `SMTP_HOST`) the mode in
-effect is `closed`, whatever is configured, and the server warns at startup.
+effect is `closed`, whatever is configured, and the server warns at startup. The same without
+[password sign-in](#turning-password-sign-in-off).
 `AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to those domains, and
 `AUTH_REGISTRATION_ALTCHA` adds a bot check (below). Invitations work in every mode.
 
@@ -895,6 +896,28 @@ An account without a password confirms with a recent sign-in instead
 ([above](#accounts-without-a-password)). The callback page is outside `/auth`, because a link comes
 back signed in. The admin's user page lists the account's providers.
 
+## Turning password sign-in off
+
+`AUTH_LOCAL_LOGIN=false` turns off signing in with a password, for every account
+([17 #54](17-decisions.md#54-password-sign-in-can-be-turned-off)). Passkeys and
+[providers](#sign-in-with-a-provider) sign in as before. With it go:
+
+- `POST /v1/auth/login` (403), sign-ups (`registration` is `closed`, whatever `AUTH_REGISTRATION`
+  says), invitations (sending, sending again, opening and accepting one answer 403) and password
+  links (reset requests and links, an admin's link or temporary password: 403).
+- An admin creates users without a password; they sign in with a provider that links them by email
+  (`linkByEmail`).
+- A password no longer counts as a way to sign in when a provider is unlinked or a passkey removed.
+  Accounts that have one still confirm changes with it.
+- `GET /v1/auth/methods` says `local_login: false`: the login page shows only the passkey and
+  provider buttons (and "Remember me"), and the admin pages leave out what needs a password.
+
+**The setting is the way back in.** When the provider fails, or no admin can sign in with it, set
+`AUTH_LOCAL_LOGIN=true` and restart: accounts with a password sign in again, and the initial admin's
+setup link works. There is no other way around it. With password sign-in off from the first start,
+the first admin comes from a provider (a role from `roleAttributePath`), or start with it on, set the
+admin's password and link a provider, then turn it off.
+
 ## Audit log
 
 [`auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) keeps a security trail in the
@@ -1135,6 +1158,8 @@ const REQUIRE_ONBOARDING = true;
   any password change deletes open links.
 - [ ] Password policy: 15–128 characters, no character-class rules, common passwords refused in
   every handler that sets a password.
+- [ ] `AUTH_LOCAL_LOGIN=false` refuses password sign-in, sign-ups, invitations and password links;
+  turning it back on is the documented way in.
 - [ ] Provider sign-ins: only the browser that started one finishes it (binding), each provider has
   its own callback URL, no provider tokens are stored; accounts link by issuer + `sub`, by email
   only when the provider verified it and the account has no second factor.

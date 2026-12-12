@@ -24,10 +24,19 @@ const redirectUrl = safeRedirectPath(route.query.url, "/dashboard");
 // What the backend offers; `null` until loaded (the links below then keep their defaults).
 const { data: authMethods } = await useAuthMethods();
 const signupOpen = computed(() => (authMethods.value?.registration ?? "closed") !== "closed");
+// Password sign-in may be off (AUTH_LOCAL_LOGIN): then passkeys and providers only.
+const localLogin = computed(() => authMethods.value?.local_login !== false);
 // Without email a reset link can't be delivered: an administrator sets a new password instead.
 const resetByEmail = computed(() => authMethods.value?.email !== false);
 
-const fields: AuthFormField[] = [
+const rememberField: AuthFormField = {
+	name: "remember",
+	label: "Remember me",
+	type: "checkbox",
+	description: "Keeps you logged in for up to 30 days if you use the app at least once a week.",
+};
+
+const passwordFields: AuthFormField[] = [
 	{
 		name: "username",
 		type: "text",
@@ -44,13 +53,9 @@ const fields: AuthFormField[] = [
 		placeholder: "Enter your password",
 		required: true,
 	},
-	{
-		name: "remember",
-		label: "Remember me",
-		type: "checkbox",
-		description: "Keeps you logged in for up to 30 days if you use the app at least once a week.",
-	},
+	rememberField,
 ];
+const fields = computed(() => (localLogin.value ? passwordFields : [rememberField]));
 
 const schema = z.object({
 	username: z.string("Username is required").trim().min(1, "Username is required"),
@@ -185,14 +190,22 @@ async function onSecondFactor(session: LoginSession, usedRecoveryCode: boolean) 
 		ref="authForm"
 		:schema="schema"
 		title="Login"
-		description="Enter your credentials to access your account."
+		:description="
+			localLogin
+				? 'Enter your credentials to access your account.'
+				: 'Sign in with a passkey or your organisation\'s account.'
+		"
 		icon="i-lucide-user"
 		:fields="fields"
 		:providers="signInButtons"
 		:submit="{ label: 'Login', loading }"
 		@submit="onSubmit"
 	>
-		<template #footer>
+		<!-- Without password sign-in only the buttons above sign in. -->
+		<template v-if="!localLogin" #submit>
+			<span />
+		</template>
+		<template v-if="localLogin" #footer>
 			<div v-if="resetByEmail" class="text-center text-sm">
 				Forgot your password?
 				<NuxtLink to="/auth/forgot-password" class="text-primary hover:underline">

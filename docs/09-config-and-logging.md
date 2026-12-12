@@ -32,6 +32,7 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `CONFIG_BASE_DIR` | string | `./config` | writable dir for runtime artifacts (initial-admin reset URL) |
 | `APP_URL` | string | — (**required**) | frontend URL: CORS origin, reset links |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE` | string / number / boolean | optional | email is disabled while `SMTP_HOST` is unset |
+| `AUTH_LOCAL_LOGIN` | boolean | `true` | password sign-in, and with it sign-ups, invitations and password links; `false` leaves passkeys and providers, and setting it back is the way in when a provider fails ([10](10-auth.md#turning-password-sign-in-off)) |
 | `AUTH_REGISTRATION` | `closed` / `approval` / `open` | `closed` | who creates accounts; both sign-up modes need email, without it the mode is `closed` ([10](10-auth.md#registration)) |
 | `AUTH_REGISTRATION_EMAIL_DOMAINS` | string[] (comma-separated) | optional | only these domains may sign up |
 | `AUTH_REGISTRATION_ALTCHA` | boolean | `false` | a proof-of-work bot check (ALTCHA) on sign-ups ([10](10-auth.md#registration)) |

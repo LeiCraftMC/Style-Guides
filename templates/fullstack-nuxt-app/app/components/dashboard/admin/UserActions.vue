@@ -31,6 +31,8 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const { data: authMethods } = await useAuthMethods();
+const localLogin = computed(() => authMethods.value?.local_login !== false);
 
 type Role = AdminUser["role"];
 
@@ -235,8 +237,13 @@ const groups = computed<Action[][]>(() => {
 	return [
 		general,
 		[
-			{ label: "Send password link", icon: "i-lucide-link", disabled, onSelect: sendPasswordLink },
-			{ label: "Set temporary password", icon: "i-lucide-key-round", onSelect: openTemporary },
+			// Without password sign-in (AUTH_LOCAL_LOGIN) there are no passwords to set.
+			...(localLogin.value
+				? [
+						{ label: "Send password link", icon: "i-lucide-link", disabled, onSelect: sendPasswordLink },
+						{ label: "Set temporary password", icon: "i-lucide-key-round", onSelect: openTemporary },
+					]
+				: []),
 			{ label: "Sign out everywhere", icon: "i-lucide-log-out", onSelect: openSignOut },
 			...(props.twoFactorEnabled
 				? [

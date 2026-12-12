@@ -15,7 +15,7 @@ type-check pass from day one.
 
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,oidc,passkeys,registration,security-rules,two-factor}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport,passkey,oidc-provider}.ts` (`passkey.ts`: a software authenticator; `oidc-provider.ts`: an OpenID Connect provider on port 12540, with the providers in `oidc-providers.json`) | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,local-login,oidc,passkeys,registration,security-rules,two-factor}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport,passkey,oidc-provider}.ts` (`passkey.ts`: a software authenticator; `oidc-provider.ts`: an OpenID Connect provider on port 12540, with the providers in `oidc-providers.json`) | `bunfig.toml` → `tests/helpers/preload.ts` |
 | `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | the same |
 | `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | none |
 | `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |

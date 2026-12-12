@@ -164,6 +164,10 @@ export class ConfigHandler {
 		AUDIT_LOG_RETENTION_DAYS: CS.number().default(365),
 		AUDIT_LOG_IP_RETENTION_DAYS: CS.number().default(30),
 
+		// Sign-in with a password, and with it sign-ups, invitations and password links (docs/10 ›
+		// Turning password sign-in off). Off leaves passkeys and providers; turning it back on is the
+		// way in when a provider fails.
+		AUTH_LOCAL_LOGIN: CS.boolean().default(true),
 		// Who can create an account (docs/10 › Registration). "approval" and "open" confirm the
 		// address by email: without SMTP, registration stays closed. Invitations work in every mode.
 		AUTH_REGISTRATION: CS.enum(["closed", "approval", "open"]).default("closed"),

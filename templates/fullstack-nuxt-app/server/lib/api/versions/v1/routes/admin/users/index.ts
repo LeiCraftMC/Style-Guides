@@ -267,7 +267,7 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Create user",
 		description:
-			"Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in.",
+			"Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in. With password sign-in turned off, the account gets neither: the user signs in with a provider that links them by email.",
 		tags: [DOCS_TAGS.ADMIN_API.USERS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -282,6 +282,14 @@ router.post(
 		const body = c.req.valid("json") as AdminUsersModel.Create.Body;
 		const { password, ...userData } = body;
 		userData.email = userData.email.toLowerCase();
+		// Without password sign-in the user signs in with a provider that links them by email.
+		const localLogin = AuthUtils.isLocalLoginEnabled();
+		if (!localLogin && password !== undefined) {
+			return APIResponse.badRequest(
+				c,
+				"Password sign-in is turned off: create the user without a password",
+			);
+		}
 
 		if (password !== undefined && UserDataPolicies.isCommonPassword(password)) {
 			return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
@@ -306,14 +314,15 @@ router.post(
 				.returning()
 				.get();
 
-			const link = password ? null : issuePasswordLink(user.id, NEW_ACCOUNT_LINK_TTL_MS, tx);
+			const link =
+				password || !localLogin ? null : issuePasswordLink(user.id, NEW_ACCOUNT_LINK_TTL_MS, tx);
 
 			AuditLog.record(
 				c,
 				{
 					action: "user.create",
 					target: { type: "user", id: user.id, label: user.username },
-					details: { role: user.role, password: password ? "temporary" : "link" },
+					details: { role: user.role, password: password ? "temporary" : link ? "link" : "none" },
 				},
 				tx,
 			);
@@ -698,6 +707,7 @@ router.post(
 
 		responses: APIResponseSpec.describeBasic(
 			APIResponseSpec.success("Password link created", AdminUsersModel.PasswordLink),
+			APIResponseSpec.forbidden("Password sign-in is turned off"),
 			APIResponseSpec.notFound("User not found"),
 			APIResponseSpec.conflict("Conflict: The account is disabled / Your own account"),
 		),
@@ -708,6 +718,9 @@ router.post(
 
 		if (user.id === actingUserID(c)) {
 			return APIResponse.conflict(c, "Change your own password in your account settings");
+		}
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			return APIResponse.forbidden(c, "Password sign-in is turned off: there's no password to set.");
 		}
 
 		const link = DB.transaction((tx) => {
@@ -755,6 +768,7 @@ router.put(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.successNoData("Temporary password set"),
+			APIResponseSpec.forbidden("Password sign-in is turned off"),
 			APIResponseSpec.notFound("User not found"),
 			APIResponseSpec.conflict("Conflict: Your own account"),
 		),
@@ -768,6 +782,9 @@ router.put(
 
 		if (user.id === actingUserID(c)) {
 			return APIResponse.conflict(c, "Change your own password in your account settings");
+		}
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			return APIResponse.forbidden(c, "Password sign-in is turned off: there's no password to set.");
 		}
 
 		if (UserDataPolicies.isCommonPassword(password)) {

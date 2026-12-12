@@ -248,7 +248,7 @@ router.post(
 			APIResponseSpec.accepted("Second factor required", AuthModel.SecondFactor.Pending),
 			APIResponseSpec.unauthorized("Unauthorized: Invalid username or password"),
 			APIResponseSpec.forbidden(
-				"The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)",
+				"Password sign-in is turned off / The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)",
 			),
 			APIResponseSpec.tooManyRequests("Too many login attempts. Try again later."),
 		),
@@ -260,6 +260,9 @@ router.post(
 		const authContext = AuthHandler.AuthContext.get(c) as AuthHandler.UnauthenticatedAuthContext;
 		if (authContext.type !== "unauthenticated") {
 			return APIResponse.forbidden(c, "You are already authenticated");
+		}
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			return APIResponse.forbidden(c, AuthUtils.LOCAL_LOGIN_OFF_MESSAGE);
 		}
 
 		const { username, password } = c.req.valid("json");
@@ -575,7 +578,7 @@ router.get(
 
 	async (c) => {
 		return APIResponse.success(c, "Methods retrieved successfully", {
-			local_login: true,
+			local_login: AuthUtils.isLocalLoginEnabled(),
 			registration: Registration.mode(),
 			email: EmailService.isEnabled(),
 			altcha: Registration.mode() !== "closed" && Altcha.isEnabled(),

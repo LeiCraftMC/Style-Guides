@@ -4,7 +4,7 @@ import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
-import { AuthHandler } from "../../../../../utils/authHandler";
+import { AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
 import { Invitations } from "../../../../../utils/invitations";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
@@ -107,6 +107,7 @@ router.post(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.created("Invitation created", AdminInvitationsModel.Create.Response),
+			APIResponseSpec.forbidden("Invitations are turned off, like password sign-in"),
 			APIResponseSpec.conflict(
 				"Conflict: An account with this email exists / This email already has an open invitation",
 			),
@@ -116,6 +117,9 @@ router.post(
 	zValidator("json", AdminInvitationsModel.Create.Body),
 
 	async (c) => {
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			return APIResponse.forbidden(c, Invitations.LOCAL_LOGIN_OFF_MESSAGE);
+		}
 		const body = c.req.valid("json") as AdminInvitationsModel.Create.Body;
 		const email = body.email.toLowerCase();
 		const validForMs = body.valid_for_days * DAY_MS;
@@ -237,12 +241,16 @@ router.post(
 
 		responses: APIResponseSpec.describeBasic(
 			APIResponseSpec.success("Invitation sent again", AdminInvitationsModel.Delivery),
+			APIResponseSpec.forbidden("Invitations are turned off, like password sign-in"),
 			APIResponseSpec.notFound("Invitation not found"),
 			APIResponseSpec.conflict("Conflict: The invitation was already accepted"),
 		),
 	}),
 
 	async (c) => {
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			return APIResponse.forbidden(c, Invitations.LOCAL_LOGIN_OFF_MESSAGE);
+		}
 		const { id } = c.get("invitation");
 		const token = Invitations.createToken();
 		const { name: inviterName } = inviter(c);

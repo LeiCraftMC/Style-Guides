@@ -944,6 +944,25 @@ asks twice.
 - Always asking: two prompts where the provider already checks a second factor.
 - Never asking: nothing for users or admins who don't trust the provider's MFA.
 
+## 54. Password sign-in can be turned off
+
+**Context:** Organisations that sign in through their provider want no way in around it: no
+passwords to phish, reset or leak, and an account the provider disabled stays out.
+
+**Decision:** `AUTH_LOCAL_LOGIN=false` turns off password sign-in for every account, and with it
+what creates or resets passwords: sign-ups, invitations, reset links and an admin's links or
+temporary passwords. Passkeys and providers stay. The setting itself is the way back in: turned on
+again, accounts with a password sign in. See
+[10 › Turning password sign-in off](10-auth.md#turning-password-sign-in-off).
+
+**Rejected:**
+
+- Keeping password sign-in for admins, or one emergency account: a standing way around the
+  provider. Whoever runs the server already has one, the setting.
+- Turning passkeys off too: they belong to the app's own accounts, can't be phished, and work when
+  the provider doesn't.
+- A switch per user: the point is that nobody signs in around the provider.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

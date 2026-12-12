@@ -44,6 +44,14 @@ export class AuthUtils {
 		return admins.length === 1 && admins[0]?.id === userID;
 	}
 
+	static readonly LOCAL_LOGIN_OFF_MESSAGE =
+		"Password sign-in is turned off. Sign in with a passkey or a provider.";
+
+	/** Whether users can sign in with a password (`AUTH_LOCAL_LOGIN`, docs/10). */
+	static isLocalLoginEnabled(): boolean {
+		return ConfigHandler.getConfig()?.AUTH_LOCAL_LOGIN ?? true;
+	}
+
 	/** Whether users with `role` must use a second factor (`AUTH_REQUIRE_2FA`). */
 	static isSecondFactorRequired(role: UserAccountSettings.Role): boolean {
 		const requirement = ConfigHandler.getConfig()?.AUTH_REQUIRE_2FA ?? "none";

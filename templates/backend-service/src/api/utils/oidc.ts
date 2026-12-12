@@ -11,6 +11,7 @@ import { ConfigHandler } from "../../utils/config";
 import { LCrypt } from "../../utils/crypto/lcrypt";
 import { Logger } from "../../utils/logger";
 import { AuditLog } from "./auditLog";
+import { AuthUtils } from "./authHandler";
 import { Passkeys } from "./passkeys";
 import { Registration } from "./registration";
 import { UserAccountSettings, UserDataPolicies } from "./shared-models/accountData";
@@ -77,6 +78,14 @@ export class OIDC {
 				`Sign-in with ${provider.name} (${provider.issuer}); its callback URL: ${provider.redirectURI}`,
 			);
 			this.configuration(provider).catch((error) => this.failureOf(provider, error));
+		}
+		if (!AuthUtils.isLocalLoginEnabled()) {
+			Logger.info(
+				"AUTH_LOCAL_LOGIN=false: no password sign-in, sign-ups, invitations or password links.",
+			);
+			if (providers.length === 0) {
+				Logger.warn("AUTH_LOCAL_LOGIN=false without an OIDC provider: only passkeys sign in.");
+			}
 		}
 	}
 
@@ -436,14 +445,15 @@ export class OIDC {
 
 	/**
 	 * Whether the user can still sign in without the link or passkey in `without`: with their
-	 * password, another passkey, or another link to a configured provider.
+	 * password (while password sign-in is on), another passkey, or another link to a configured
+	 * provider.
 	 */
 	static canSignInWithout(
 		user: Pick<DB.Models.User, "id" | "has_password">,
 		without: { linkID?: number; passkeyID?: string },
 		tx: DrizzleDB = DB.instance(),
 	): boolean {
-		if (user.has_password) return true;
+		if (user.has_password && AuthUtils.isLocalLoginEnabled()) return true;
 		if (Passkeys.list(user.id, tx).some((passkey) => passkey.id !== without.passkeyID)) return true;
 		return this.links(user.id, tx).some(
 			(link) => link.id !== without.linkID && this.byIssuer(link.issuer) !== null,

@@ -32,12 +32,12 @@ export type PostAuthLoginErrors = {
         message: 'Unauthorized: Invalid username or password';
     };
     /**
-     * The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)
+     * Password sign-in is turned off / The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)
      */
     403: {
         success: false;
         code: 403;
-        message: 'The account is disabled / The temporary password has expired / The second factor can\'t be checked (only after the right password)';
+        message: 'Password sign-in is turned off / The account is disabled / The temporary password has expired / The second factor can\'t be checked (only after the right password)';
     };
     /**
      * Too many login attempts. Try again later.
@@ -459,6 +459,14 @@ export type PostAuthResetPasswordErrors = {
         message: 'You are already authenticated';
     };
     /**
+     * Password sign-in is turned off
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off';
+    };
+    /**
      * Too many invalid reset tokens from this client. Try again later.
      */
     429: {
@@ -502,6 +510,14 @@ export type PostAuthResetPasswordRequestErrors = {
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
     };
+    /**
+     * Password sign-in is turned off
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off';
+    };
 };
 
 export type PostAuthResetPasswordRequestError = PostAuthResetPasswordRequestErrors[keyof PostAuthResetPasswordRequestErrors];
@@ -540,6 +556,14 @@ export type PostAuthInvitationsInspectErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Invitations are turned off, like password sign-in
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Invitations are turned off, like password sign-in';
     };
     /**
      * Too many invalid invitations. Try again later.
@@ -606,12 +630,12 @@ export type PostAuthInvitationsAcceptErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * You are signed in. Sign out to accept the invitation.
+     * You are signed in. Sign out to accept the invitation. / Invitations are turned off, like password sign-in
      */
     403: {
         success: false;
         code: 403;
-        message: 'You are signed in. Sign out to accept the invitation.';
+        message: 'You are signed in. Sign out to accept the invitation. / Invitations are turned off, like password sign-in';
     };
     /**
      * Conflict: Username already in use / An account with this email already exists
@@ -3608,6 +3632,14 @@ export type PostAdminUsersByUserIdPasswordLinkErrors = {
         data: unknown;
     };
     /**
+     * Password sign-in is turned off
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off';
+    };
+    /**
      * User not found
      */
     404: {
@@ -3673,6 +3705,14 @@ export type PutAdminUsersByUserIdPasswordErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Password sign-in is turned off
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off';
     };
     /**
      * User not found
@@ -3921,6 +3961,14 @@ export type PostAdminInvitationsErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Invitations are turned off, like password sign-in
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Invitations are turned off, like password sign-in';
+    };
+    /**
      * Conflict: An account with this email exists / This email already has an open invitation
      */
     409: {
@@ -3987,6 +4035,14 @@ export type PostAdminInvitationsByInvitationIdResendErrors = {
         success: false;
         error: Array<unknown>;
         data: unknown;
+    };
+    /**
+     * Invitations are turned off, like password sign-in
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Invitations are turned off, like password sign-in';
     };
     /**
      * Invitation not found

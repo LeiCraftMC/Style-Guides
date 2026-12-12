@@ -21,18 +21,26 @@ export class Registration {
 	static readonly EMAIL_LINK_TTL_MS = 24 * HOUR_MS;
 
 	/**
-	 * The registration mode in effect. "approval" and "open" confirm addresses by email, so without
-	 * email the mode is "closed", whatever `AUTH_REGISTRATION` says.
+	 * The registration mode in effect. "approval" and "open" confirm addresses by email, and the
+	 * account signs in with its password, so without email or without password sign-in
+	 * (`AUTH_LOCAL_LOGIN`) the mode is "closed", whatever `AUTH_REGISTRATION` says.
 	 */
 	static mode(): Registration.Mode {
-		const configured = ConfigHandler.getConfig()?.AUTH_REGISTRATION ?? "closed";
-		return EmailService.isEnabled() ? configured : "closed";
+		const config = ConfigHandler.getConfig();
+		const configured = config?.AUTH_REGISTRATION ?? "closed";
+		const localLogin = config?.AUTH_LOCAL_LOGIN ?? true;
+		return EmailService.isEnabled() && localLogin ? configured : "closed";
 	}
 
 	/** Log once at startup when `AUTH_REGISTRATION` can't take effect. */
 	static logStatus() {
-		const configured = ConfigHandler.getConfig()?.AUTH_REGISTRATION ?? "closed";
-		if (configured !== "closed" && !EmailService.isEnabled()) {
+		const config = ConfigHandler.getConfig();
+		const configured = config?.AUTH_REGISTRATION ?? "closed";
+		if (configured !== "closed" && config?.AUTH_LOCAL_LOGIN === false) {
+			Logger.warn(
+				`AUTH_REGISTRATION=${configured} needs password sign-in; with AUTH_LOCAL_LOGIN=false registration stays closed.`,
+			);
+		} else if (configured !== "closed" && !EmailService.isEnabled()) {
 			Logger.warn(
 				`AUTH_REGISTRATION=${configured} needs email (SMTP_HOST); registration stays closed until it is configured.`,
 			);

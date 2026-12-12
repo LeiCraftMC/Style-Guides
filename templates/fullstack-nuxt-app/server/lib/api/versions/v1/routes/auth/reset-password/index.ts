@@ -8,7 +8,7 @@ import { LCrypt } from "../../../../../../utils/crypto/lcrypt";
 import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
-import { AuthHandler } from "../../../../../utils/authHandler";
+import { AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
@@ -37,6 +37,15 @@ export function hashResetToken(resetToken: string) {
 
 export const router = new Hono().basePath("/reset-password");
 
+// Without password sign-in (AUTH_LOCAL_LOGIN=false) there are no passwords to reset
+// (docs/10 › Turning password sign-in off).
+router.use("*", async (c, next) => {
+	if (!AuthUtils.isLocalLoginEnabled()) {
+		return APIResponse.forbidden(c, AuthUtils.LOCAL_LOGIN_OFF_MESSAGE);
+	}
+	await next();
+});
+
 router.post(
 	"/",
 
@@ -48,6 +57,7 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.badRequest("Invalid reset token"),
 			APIResponseSpec.unauthorized("You are already authenticated"),
+			APIResponseSpec.forbidden("Password sign-in is turned off"),
 			APIResponseSpec.tooManyRequests(
 				"Too many invalid reset tokens from this client. Try again later.",
 			),
@@ -180,6 +190,7 @@ router.post(
 			APIResponseSpec.successNoData(
 				"If an account uses this email address, a reset link has been sent to it",
 			),
+			APIResponseSpec.forbidden("Password sign-in is turned off"),
 		),
 	}),
 

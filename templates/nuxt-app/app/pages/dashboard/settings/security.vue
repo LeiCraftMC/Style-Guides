@@ -21,6 +21,10 @@ const restricted = computed(() => passwordChangeRequired.value || secondFactorSe
 // An account that signs in with a passkey or a provider may have no password yet: it sets one
 // without the current one, after a recent sign-in (docs/10 › Accounts without a password).
 const hasPassword = computed(() => user.value?.has_password !== false);
+// Without password sign-in (AUTH_LOCAL_LOGIN) a password only confirms changes; an account without
+// one doesn't need one.
+const { data: authMethods } = await useAuthMethods();
+const localLogin = computed(() => authMethods.value?.local_login !== false);
 
 const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
 
@@ -229,12 +233,14 @@ async function onDeleteAccount() {
 		/>
 
 		<DashboardSectionCard
-			v-if="!secondFactorSetupRequired"
+			v-if="!secondFactorSetupRequired && (localLogin || hasPassword)"
 			:title="hasPassword ? 'Change Password' : 'Set a Password'"
 			:description="
-				hasPassword
-					? 'Update your password to keep your account secure'
-					: 'Your account has no password yet. Set one to also sign in with it.'
+				!localLogin
+					? 'Your password confirms changes to your account; signing in with it is turned off.'
+					: hasPassword
+						? 'Update your password to keep your account secure'
+						: 'Your account has no password yet. Set one to also sign in with it.'
 			"
 			icon="i-lucide-key-round"
 		>
