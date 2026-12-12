@@ -30,9 +30,21 @@ function setTestEnv(rootDir: string) {
 		APPPREFIX_SMTP_PASSWORD: "",
 		APPPREFIX_SMTP_FROM: '"App Test" <test@app.local>',
 		APPPREFIX_SMTP_SECURE: false,
+
+		APPPREFIX_AUDIT_LOG_RETENTION_DAYS: 365,
+		APPPREFIX_AUDIT_LOG_IP_RETENTION_DAYS: 30,
+
+		APPPREFIX_AUTH_REGISTRATION: "closed",
+		APPPREFIX_AUTH_REGISTRATION_EMAIL_DOMAINS: undefined,
+		APPPREFIX_AUTH_REGISTRATION_ALTCHA: false,
+		APPPREFIX_AUTH_SECRET_KEY: "test-secret-key-that-is-long-enough-0123456789",
+		APPPREFIX_AUTH_REQUIRE_2FA: "none",
+		APPPREFIX_AUTH_PASSKEY_RP_ID: undefined,
 	} as const satisfies ENVConfigLike;
 
 	for (const [key, value] of Object.entries(envVars)) {
+		// An optional setting left out stays unset; `String(undefined)` would be "undefined".
+		if (value === undefined) continue;
 		process.env[key] = String(value);
 	}
 }
