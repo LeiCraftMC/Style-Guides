@@ -166,6 +166,8 @@ export class ConfigHandler {
 		AUTH_REGISTRATION: CS.enum(["closed", "approval", "open"]).default("closed"),
 		// Only addresses at these domains may sign up (comma-separated); unset: any.
 		AUTH_REGISTRATION_EMAIL_DOMAINS: CS.array().optional(),
+		// A proof-of-work bot check (ALTCHA) on the sign-up form.
+		AUTH_REGISTRATION_ALTCHA: CS.boolean().default(false),
 	});
 
 	private static config: ParsedConfig | null = null;

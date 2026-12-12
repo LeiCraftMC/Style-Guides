@@ -763,12 +763,16 @@ approved. The answer to a sign-up doesn't say whether the address has an account
 address gets a mail instead, and the password is hashed either way, so both take as long.
 Usernames are checked openly. `AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to domains, and
 `GET /auth/methods` tells the frontend what to offer. Links from emails are confirmed with a
-click, not on load. See [10 › Registration](10-auth.md#registration).
+click, not on load. An optional bot check, `AUTH_REGISTRATION_ALTCHA`, asks the browser for a proof
+of work (ALTCHA) before anything else is checked. See [10 › Registration](10-auth.md#registration).
 
 **Rejected:**
 
 - An `invite` mode: invitations work in every mode, so it would be `closed` by another name.
 - User rows for unconfirmed addresses: the problems above.
+- A hosted CAPTCHA (reCAPTCHA, hCaptcha, Turnstile): every visitor's data goes to a third party,
+  which the privacy notice has to name, and puzzles shut people out. ALTCHA runs on the app's own
+  server.
 
 ## 45. A new email address waits for its link
 

@@ -24,6 +24,13 @@ export default defineNuxtConfig({
 	ssr: true,
 	css: ["~/assets/css/main.css"],
 
+	vue: {
+		compilerOptions: {
+			// The ALTCHA bot check is a web component (components/form/Altcha.vue).
+			isCustomElement: (tag) => tag === "altcha-widget",
+		},
+	},
+
 	icon: {
 		// Load icons only from this app's own endpoint (/api/_nuxt_icon), never from api.iconify.design.
 		fallbackToApi: false,

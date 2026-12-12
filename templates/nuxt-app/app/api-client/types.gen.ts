@@ -103,6 +103,10 @@ export type GetAuthMethodsResponses = {
              * Whether the server sends email (password reset, confirmations)
              */
             email: boolean;
+            /**
+             * Whether signing up needs the ALTCHA bot check (GET /auth/signup/altcha)
+             */
+            altcha: boolean;
             passkeys: boolean;
             /**
              * External sign-in providers (OIDC)
@@ -428,6 +432,10 @@ export type PostAuthSignupData = {
          * New password for the account: 15–128 characters, not a common password
          */
         password: string;
+        /**
+         * The ALTCHA widget's answer; required while `altcha` in GET /auth/methods is true
+         */
+        altcha?: string;
     };
     path?: never;
     query?: never;
@@ -484,6 +492,65 @@ export type PostAuthSignupResponses = {
 };
 
 export type PostAuthSignupResponse = PostAuthSignupResponses[keyof PostAuthSignupResponses];
+
+export type GetAuthSignupAltchaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/signup/altcha';
+};
+
+export type GetAuthSignupAltchaErrors = {
+    /**
+     * No bot check is needed
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'No bot check is needed';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type GetAuthSignupAltchaError = GetAuthSignupAltchaErrors[keyof GetAuthSignupAltchaErrors];
+
+export type GetAuthSignupAltchaResponses = {
+    /**
+     * Challenge created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Challenge created';
+        data: {
+            parameters: {
+                algorithm: string;
+                nonce: string;
+                salt: string;
+                cost: number;
+                keyLength: number;
+                keyPrefix: string;
+                keySignature?: string;
+                memoryCost?: number;
+                parallelism?: number;
+                expiresAt?: number;
+                data?: {
+                    [key: string]: string | number | boolean | null;
+                };
+            };
+            signature?: string;
+        };
+    };
+};
+
+export type GetAuthSignupAltchaResponse = GetAuthSignupAltchaResponses[keyof GetAuthSignupAltchaResponses];
 
 export type PostAuthSignupConfirmData = {
     body: {

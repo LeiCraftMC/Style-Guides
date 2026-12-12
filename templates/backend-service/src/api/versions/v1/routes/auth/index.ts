@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../db";
 import { Logger } from "../../../../../utils/logger";
+import { Altcha } from "../../../../utils/altcha";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
@@ -262,6 +263,7 @@ router.get(
 			local_login: true,
 			registration: Registration.mode(),
 			email: EmailService.isEnabled(),
+			altcha: Registration.mode() !== "closed" && Altcha.isEnabled(),
 			passkeys: false,
 			providers: [],
 		} satisfies AuthModel.Methods.Response);

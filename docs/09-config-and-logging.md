@@ -34,6 +34,7 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE` | string / number / boolean | optional | email is disabled while `SMTP_HOST` is unset |
 | `AUTH_REGISTRATION` | `closed` / `approval` / `open` | `closed` | who creates accounts; both sign-up modes need email, without it the mode is `closed` ([10](10-auth.md#registration)) |
 | `AUTH_REGISTRATION_EMAIL_DOMAINS` | string[] (comma-separated) | optional | only these domains may sign up |
+| `AUTH_REGISTRATION_ALTCHA` | boolean | `false` | a proof-of-work bot check (ALTCHA) on sign-ups ([10](10-auth.md#registration)) |
 | `AUDIT_LOG_RETENTION_DAYS` | number | `365` | days to keep audit log entries; `0` keeps them forever ([10](10-auth.md#audit-log)) |
 | `AUDIT_LOG_IP_RETENTION_DAYS` | number | `30` | days to keep their IP addresses and user agents; `0` keeps them forever |
 

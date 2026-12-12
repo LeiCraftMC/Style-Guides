@@ -22,6 +22,11 @@ const toast = useToast();
 const { data: authMethods } = await useAuthMethods();
 // Unknown while loading: the form shows, and the API answers if registration is closed.
 const registration = computed(() => authMethods.value?.registration ?? null);
+// The bot check, when the backend asks for it (`AUTH_REGISTRATION_ALTCHA`).
+const altcha = useTemplateRef<{
+	solve: () => Promise<string | null>;
+	renew: () => Promise<void>;
+}>("altcha");
 
 const fields: AuthFormField[] = [
 	{
@@ -90,6 +95,19 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	if (loading.value) return;
 	loading.value = true;
 
+	const altchaAnswer = authMethods.value?.altcha ? await altcha.value?.solve() : undefined;
+	if (altchaAnswer === null) {
+		loading.value = false;
+		toast.add({
+			title: "Bot Check Failed",
+			description: "The bot check didn't finish. Try again.",
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+		await altcha.value?.renew();
+		return;
+	}
+
 	const result = await useAPI(
 		(api) =>
 			api.postAuthSignup({
@@ -98,6 +116,7 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 					display_name: payload.data.display_name,
 					email: payload.data.email,
 					password: payload.data.password,
+					altcha: altchaAnswer,
 				},
 			}),
 		true,
@@ -106,6 +125,8 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	loading.value = false;
 
 	if (!result.success) {
+		// An answer works once: the next try gets a new challenge.
+		await altcha.value?.renew();
 		toast.add({
 			title: "Sign-up Failed",
 			description: result.message || "An error occurred. Please try again later.",
@@ -203,6 +224,10 @@ async function resend() {
 		:submit="{ label: 'Sign Up', loading }"
 		@submit="onSubmit"
 	>
+		<template v-if="authMethods?.altcha" #validation>
+			<FormAltcha ref="altcha" />
+		</template>
+
 		<template #footer>
 			<div class="text-center text-sm">
 				Already have an account?

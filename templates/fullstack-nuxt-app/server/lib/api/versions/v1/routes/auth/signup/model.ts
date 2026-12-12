@@ -8,8 +8,34 @@ export namespace SignupModel.Signup {
 		display_name: z.string().trim().min(1).max(64),
 		email: z.email(),
 		password: UserDataPolicies.Password,
+		altcha: z
+			.string()
+			.max(4096)
+			.optional()
+			.describe("The ALTCHA widget's answer; required while `altcha` in GET /auth/methods is true"),
 	});
 	export type Body = z.infer<typeof Body>;
+}
+
+export namespace SignupModel.Altcha {
+	// An ALTCHA challenge, as the widget takes it (`configure({ challenge })`).
+	export const Response = z.object({
+		parameters: z.object({
+			algorithm: z.string(),
+			nonce: z.string(),
+			salt: z.string(),
+			cost: z.number(),
+			keyLength: z.number(),
+			keyPrefix: z.string(),
+			keySignature: z.string().optional(),
+			memoryCost: z.number().optional(),
+			parallelism: z.number().optional(),
+			expiresAt: z.number().optional(),
+			data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+		}),
+		signature: z.string().optional(),
+	});
+	export type Response = z.infer<typeof Response>;
 }
 
 export namespace SignupModel.Confirm {

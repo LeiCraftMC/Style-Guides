@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { solveChallenge } from "altcha-lib";
+import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { randomUUID } from "crypto";
 import { eq, sql } from "drizzle-orm";
 import { API } from "../server/lib/api";
+import { Altcha } from "../server/lib/api/utils/altcha";
 import { type CapturedEmail, EmailService } from "../server/lib/api/utils/email";
 import { Registration } from "../server/lib/api/utils/registration";
 import type { AdminSignupsModel } from "../server/lib/api/versions/v1/routes/admin/signups/model";
@@ -149,6 +152,40 @@ describe("Registration", () => {
 		const mail = await mailTo(existing.email.toLowerCase(), "You already have an account");
 		expect(mail.html).toContain(existing.username);
 		expect(signupRowFor(existing.email)).toBeUndefined();
+	});
+
+	test("with the bot check on, a sign-up needs a solved challenge, once", async () => {
+		const difficulty = Altcha.difficulty;
+		Altcha.difficulty = { cost: 1, minAttempts: 1, maxAttempts: 50 };
+		config().AUTH_REGISTRATION_ALTCHA = true;
+		try {
+			const methods = await makeAPIRequest<AuthModel.Methods.Response>("/v1/auth/methods", {}, 200);
+			expect(methods.altcha).toBe(true);
+
+			await signup(newSignup(), 400);
+			await signup({ ...newSignup(), altcha: "not-an-answer" }, 400);
+
+			const challenge = await makeAPIRequest<SignupModel.Altcha.Response>(
+				"/v1/auth/signup/altcha",
+				{},
+				200,
+			);
+			const solution = await solveChallenge({ challenge, deriveKey });
+			expect(solution).not.toBeNull();
+			const altcha = btoa(JSON.stringify({ challenge, solution }));
+
+			await signup({ ...newSignup(), altcha }, 200);
+			await signup({ ...newSignup(), altcha }, 400);
+		} finally {
+			config().AUTH_REGISTRATION_ALTCHA = false;
+			Altcha.difficulty = difficulty;
+		}
+	});
+
+	test("hands out no bot-check challenge while the check is off", async () => {
+		await makeAPIRequest("/v1/auth/signup/altcha", {}, 404);
+		const methods = await makeAPIRequest<AuthModel.Methods.Response>("/v1/auth/methods", {}, 200);
+		expect(methods.altcha).toBe(false);
 	});
 
 	test("checks usernames openly, and refuses a common password", async () => {

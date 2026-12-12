@@ -26,6 +26,7 @@ my-service/
 │   ├── api/
 │   │   ├── index.ts                # `API` static class: init/start/stop/getApp — CORS, onError, docs, /health
 │   │   ├── utils/
+│   │   │   ├── altcha.ts           # `Altcha` — the sign-up bot check
 │   │   │   ├── api-res.ts          # `APIResponse` — envelope helpers + Schema/Utils/Types
 │   │   │   ├── auditLog.ts         # `AuditLog` — the security trail
 │   │   │   ├── invitations.ts      # `Invitations` — admin invitations
@@ -97,7 +98,7 @@ my-app/
 │   ├── components/
 │   │   ├── Gravatar.vue
 │   │   ├── dashboard/{DashboardPageHeader,DashboardPageBody,DashboardSectionCard,DashboardStatCard,DashboardModal,DashboardDeleteModal,DataTable,UserMenu}.vue
-│   │   ├── form/DateRangePicker.vue
+│   │   ├── form/{DateRangePicker,Altcha}.vue
 │   │   ├── img/{AppLogo,AppIcon}.vue
 │   │   └── layout/{Header,Footer}.vue
 │   ├── composables/

@@ -39,6 +39,7 @@ export const zGetAuthMethodsResponse = z.object({
             'open'
         ]),
         email: z.boolean(),
+        altcha: z.boolean(),
         passkeys: z.boolean(),
         providers: z.array(z.object({
             id: z.string(),
@@ -148,7 +149,8 @@ export const zPostAuthSignupBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
     display_name: z.string().min(1).max(64),
     email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
-    password: z.string().min(15).max(128)
+    password: z.string().min(15).max(128),
+    altcha: z.string().max(4096).optional()
 });
 
 /**
@@ -159,6 +161,35 @@ export const zPostAuthSignupResponse = z.object({
     code: z.literal(200),
     message: z.literal('Check your inbox to confirm your email address'),
     data: z.null()
+});
+
+/**
+ * Challenge created
+ */
+export const zGetAuthSignupAltchaResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Challenge created'),
+    data: z.object({
+        parameters: z.object({
+            algorithm: z.string(),
+            nonce: z.string(),
+            salt: z.string(),
+            cost: z.number(),
+            keyLength: z.number(),
+            keyPrefix: z.string(),
+            keySignature: z.string().optional(),
+            memoryCost: z.number().optional(),
+            parallelism: z.number().optional(),
+            expiresAt: z.number().optional(),
+            data: z.record(z.string(), z.union([
+                z.string(),
+                z.number(),
+                z.boolean()
+            ]).nullable()).optional()
+        }),
+        signature: z.string().optional()
+    })
 });
 
 export const zPostAuthSignupConfirmBody = z.object({

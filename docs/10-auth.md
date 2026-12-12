@@ -564,13 +564,14 @@ signs in.
 
 Both sign-up modes confirm the address by email, so without email (no `SMTP_HOST`) the mode in
 effect is `closed`, whatever is configured, and the server warns at startup.
-`AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to those domains. Invitations work in every
-mode.
+`AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to those domains, and
+`AUTH_REGISTRATION_ALTCHA` adds a bot check (below). Invitations work in every mode.
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /v1/auth/methods` | What the login and sign-up pages offer: `local_login`, `registration` (the mode in effect), `email`, `passkeys`, `providers`. |
-| `POST /v1/auth/signup` | `{ username, display_name, email, password }` → 200 `"Check your inbox to confirm your email address"`. |
+| `GET /v1/auth/methods` | What the login and sign-up pages offer: `local_login`, `registration` (the mode in effect), `email`, `altcha`, `passkeys`, `providers`. |
+| `POST /v1/auth/signup` | `{ username, display_name, email, password, altcha? }` → 200 `"Check your inbox to confirm your email address"`. |
+| `GET /v1/auth/signup/altcha` | A bot-check challenge, while the check is on (else 404); 30 per client per minute. |
 | `POST /v1/auth/signup/confirm` | `{ token }` → `{ awaiting_approval, session }`: with `open`, the new account's login response; with `approval`, `awaiting_approval: true`. |
 | `POST /v1/auth/signup/resend` | `{ email }`: a new link for a sign-up that waits for its address; the old link stops working. Same answer either way. |
 | `GET /v1/admin/signups` | `{ items, total }`; `status` (`unconfirmed`, `awaiting_approval`), `limit`, `offset`. |
@@ -589,6 +590,15 @@ mode.
 - **Limits:** 10 sign-ups and resends per client (IPv6 by /64) per hour; one mail per address per
   15 minutes, whatever is asked for it; 10 unknown or expired confirmation links per client per
   15 minutes. The password follows the [password policy](#password-policy).
+- **Bot check (optional):** with `AUTH_REGISTRATION_ALTCHA=true`, a sign-up needs an answer to an
+  [ALTCHA](https://altcha.org) challenge, a proof of work: the browser spends a few seconds on it
+  while the form is filled in, and the server checks it with two HMACs. It is self-hosted, so no
+  third party sees the visitor, and it sets no cookies. Challenges expire after 10 minutes; each
+  answer works once. The secrets that sign them are random per process, so a restart only spoils
+  challenges in progress. The check runs before any other, so a script learns nothing (not even
+  whether a username is taken) without doing the work; `Altcha.difficulty` sets how much work.
+  The frontend's `FormAltcha` loads the widget in the browser only; it needs HTTPS (or
+  localhost).
 - **Signed in:** signing up answers 403, and the page `/confirm/signup?token=…` asks a signed-in
   visitor to sign out first, like the invitation page.
 - **Links take a click.** The pages behind email links (`/confirm/signup`, `/confirm/email`) send

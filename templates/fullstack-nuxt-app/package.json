@@ -27,6 +27,8 @@
 		"@nuxt/ui": "^4.13.1",
 		"@hono/standard-validator": "^0.4.1",
 		"@scalar/hono-api-reference": "^0.12.30",
+		"altcha": "^3.9.0",
+		"altcha-lib": "^2.10.0",
 		"drizzle-orm": "^0.45.4",
 		"drizzle-zod": "^0.8.3",
 		"hono": "^4.13.23",

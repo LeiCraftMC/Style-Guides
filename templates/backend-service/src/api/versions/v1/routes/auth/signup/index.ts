@@ -2,6 +2,7 @@ import { and, eq, or, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
+import { Altcha } from "../../../../../utils/altcha";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
@@ -22,6 +23,8 @@ const requestsByClient = new RateLimiter({ windowMs: 60 * MINUTE_MS, max: 10 });
 const mailsByAddress = new RateLimiter({ windowMs: 15 * MINUTE_MS, max: 1 });
 // Unknown or expired confirmation tokens per client.
 const confirmFailuresByClient = new RateLimiter({ windowMs: 15 * MINUTE_MS, max: 10 });
+// Bot-check challenges per client: each costs the server a key derivation.
+const challengesByClient = new RateLimiter({ windowMs: MINUTE_MS, max: 30 });
 
 const CHECK_INBOX_MESSAGE = "Check your inbox to confirm your email address";
 const INVALID_LINK_MESSAGE = "This confirmation link is invalid or has expired";
@@ -82,6 +85,11 @@ router.post(
 		const clientKey = clientKeyOf(c);
 		if (clientKey !== null && !requestsByClient.tryHit(clientKey)) {
 			return tooMany(c, requestsByClient, clientKey);
+		}
+
+		// Before any other check, so a script learns nothing without doing the work.
+		if (Altcha.isEnabled() && !(await Altcha.verify(body.altcha))) {
+			return APIResponse.badRequest(c, "The bot check failed. Try again.");
 		}
 
 		if (!Registration.isAllowedEmail(email)) {
@@ -153,6 +161,41 @@ router.post(
 		}
 
 		return APIResponse.successNoData(c, CHECK_INBOX_MESSAGE);
+	},
+);
+
+router.get(
+	"/altcha",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Bot-check challenge",
+		description:
+			"A challenge for the ALTCHA widget on the sign-up form, while `altcha` in GET /auth/methods is true. Valid for 10 minutes; each answer works once.",
+		tags: [DOCS_TAGS.AUTHENTICATION],
+
+		responses: APIResponseSpec.describeBasic(
+			APIResponseSpec.success("Challenge created", SignupModel.Altcha.Response),
+			APIResponseSpec.notFound("No bot check is needed"),
+			APIResponseSpec.tooManyRequests("Too many requests. Try again later."),
+		),
+	}),
+
+	async (c) => {
+		if (Registration.mode() === "closed" || !Altcha.isEnabled()) {
+			return APIResponse.notFound(c, "No bot check is needed");
+		}
+
+		const clientKey = clientKeyOf(c);
+		if (clientKey !== null && !challengesByClient.tryHit(clientKey)) {
+			return tooMany(c, challengesByClient, clientKey);
+		}
+
+		c.header("Cache-Control", "no-store");
+		return APIResponse.success(
+			c,
+			"Challenge created",
+			(await Altcha.createChallenge()) satisfies SignupModel.Altcha.Response,
+		);
 	},
 );
 

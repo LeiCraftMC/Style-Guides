@@ -36,6 +36,9 @@ export namespace AuthModel.Methods {
 			.enum(["closed", "approval", "open"])
 			.describe('Who can create an account; "closed" while email is off'),
 		email: z.boolean().describe("Whether the server sends email (password reset, confirmations)"),
+		altcha: z
+			.boolean()
+			.describe("Whether signing up needs the ALTCHA bot check (GET /auth/signup/altcha)"),
 		passkeys: z.boolean(),
 		providers: z
 			.array(z.object({ id: z.string(), name: z.string() }))
