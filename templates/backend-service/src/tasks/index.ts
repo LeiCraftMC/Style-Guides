@@ -103,11 +103,14 @@ export class TaskStorage extends TaskHandler.AbstractStorageDriver<TaskData, Add
 		const rows = DB.instance()
 			.select()
 			.from(DB.Tables.scheduled_tasks)
-			// paused or pending tasks, oldest first so earlier submissions run first
+			// Paused, pending and running tasks, oldest first so earlier submissions run first. A
+			// "running" one is a task the process stopped while it ran (`storeRunningStatus`): it runs
+			// again, a step-based one from its last saved pause.
 			.where(
 				or(
 					eq(DB.Tables.scheduled_tasks.status, "paused"),
 					eq(DB.Tables.scheduled_tasks.status, "pending"),
+					eq(DB.Tables.scheduled_tasks.status, "running"),
 				),
 			)
 			.orderBy(asc(DB.Tables.scheduled_tasks.created_at))
@@ -282,6 +285,8 @@ export const TaskScheduler = new TaskHandler<
 		storage: taskStorage,
 		defaultLogger: Logger,
 		persistentLogger: PersistentLogger,
+		// The stored status shows a running task as "running", not "pending".
+		storeRunningStatus: true,
 	},
 	Registry,
 );
