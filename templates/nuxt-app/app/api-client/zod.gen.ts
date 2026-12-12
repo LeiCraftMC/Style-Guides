@@ -7,10 +7,44 @@ export const zPostAuthLoginBody = z.object({
     password: z.string()
 });
 
+export const zPostAuthLoginResponse = z.union([
+    z.object({
+        success: z.literal(true),
+        code: z.literal(200),
+        message: z.literal('Login successful'),
+        data: z.object({
+            user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+            user_role: z.enum(['admin', 'user']),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            password_change_required: z.boolean(),
+            token: z.string()
+        })
+    }),
+    z.object({
+        success: z.literal(true),
+        code: z.literal(202),
+        message: z.literal('Second factor required'),
+        data: z.object({
+            second_factor: z.object({
+                token: z.string(),
+                methods: z.array(z.enum(['totp', 'recovery_code'])),
+                expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+            })
+        })
+    })
+]);
+
+export const zPostAuthLoginSecondFactorBody = z.object({
+    token: z.string().min(1).max(256),
+    method: z.enum(['totp', 'recovery_code']),
+    code: z.string().min(1).max(64)
+});
+
 /**
  * Login successful
  */
-export const zPostAuthLoginResponse = z.object({
+export const zPostAuthLoginSecondFactorResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Login successful'),
@@ -272,6 +306,7 @@ export const zGetAccountResponse = z.object({
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         pending_email: z.string().nullable().default(null),
         password_change_required: z.boolean().default(false),
+        second_factor_setup_required: z.boolean().default(false),
         onboarding_completed: z.boolean().optional()
     })
 });
@@ -485,6 +520,105 @@ export const zPutAccountPreferencesOnboardingResponse = z.object({
     data: z.null()
 });
 
+/**
+ * Two-factor status retrieved successfully
+ */
+export const zGetAccount2FaResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Two-factor status retrieved successfully'),
+    data: z.object({
+        enabled: z.boolean(),
+        required: z.boolean(),
+        totp: z.object({
+            available: z.boolean(),
+            enabled: z.boolean()
+        }),
+        recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991),
+        confirmed_until: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAccount2FaTotpBody = z.object({
+    current_password: z.string().min(1)
+});
+
+/**
+ * Authenticator app setup started
+ */
+export const zPostAccount2FaTotpResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Authenticator app setup started'),
+    data: z.object({
+        secret: z.string(),
+        uri: z.string()
+    })
+});
+
+export const zPostAccount2FaTotpConfirmBody = z.object({
+    code: z.string().min(1).max(64)
+});
+
+/**
+ * Authenticator app set up
+ */
+export const zPostAccount2FaTotpConfirmResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Authenticator app set up'),
+    data: z.object({
+        recovery_codes: z.array(z.string()).nullable()
+    })
+});
+
+export const zPostAccount2FaTotpDisableBody = z.object({
+    current_password: z.string().min(1)
+});
+
+/**
+ * Authenticator app removed
+ */
+export const zPostAccount2FaTotpDisableResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Authenticator app removed'),
+    data: z.null()
+});
+
+export const zPostAccount2FaRecoveryCodesBody = z.object({
+    current_password: z.string().min(1)
+});
+
+/**
+ * New recovery codes created
+ */
+export const zPostAccount2FaRecoveryCodesResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('New recovery codes created'),
+    data: z.object({
+        recovery_codes: z.array(z.string())
+    })
+});
+
+export const zPostAccount2FaConfirmBody = z.object({
+    method: z.enum(['totp', 'recovery_code']),
+    code: z.string().min(1).max(64)
+});
+
+/**
+ * Second factor confirmed
+ */
+export const zPostAccount2FaConfirmResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Second factor confirmed'),
+    data: z.object({
+        confirmed_until: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
 export const zGetAdminUsersQuery = z.object({
     role: z.enum(['admin', 'user']).optional(),
     search: z.string().min(1).max(64).optional(),
@@ -631,7 +765,12 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         active_sessions: z.int().gte(-9007199254740991).lte(9007199254740991),
-        api_keys: z.int().gte(-9007199254740991).lte(9007199254740991)
+        api_keys: z.int().gte(-9007199254740991).lte(9007199254740991),
+        two_factor: z.object({
+            enabled: z.boolean(),
+            totp: z.boolean(),
+            recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991)
+        })
     })
 });
 
@@ -755,6 +894,20 @@ export const zPutAdminUsersByUserIdPasswordResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Temporary password set'),
+    data: z.null()
+});
+
+export const zPostAdminUsersByUserId2FaResetPath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Two-factor authentication reset
+ */
+export const zPostAdminUsersByUserId2FaResetResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Two-factor authentication reset'),
     data: z.null()
 });
 

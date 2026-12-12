@@ -26,10 +26,13 @@ const expiryOptions = [
 ];
 
 const creating = ref(false);
+// With a second factor, creating a key needs it confirmed: the key signs in without one.
+const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
 const createdKey = ref<PostAccountApikeysResponses["200"]["data"] | null>(null);
 const revealToken = ref(false);
 
 async function onCreate() {
+	if (!(await ensureSecondFactor())) return;
 	creating.value = true;
 
 	const result = await useAPI((api) =>

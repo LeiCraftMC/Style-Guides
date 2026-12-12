@@ -87,6 +87,9 @@ export const sessions = sqliteTable("sessions", {
 
 	// Signed in with a temporary password: until it is changed, only a few routes answer.
 	password_change_required: integer({ mode: "boolean" }).notNull().default(false),
+	// When this session last proved a second factor: at sign-in, or confirmed since for a
+	// sensitive action (docs/10 › Two-factor authentication). Null: never.
+	second_factor_at: integer(),
 });
 
 /**
@@ -156,6 +159,44 @@ export const emailVerifications = sqliteTable("email_verifications", {
 	created_at: SQLUtils.getCreatedAtColumn(),
 	expires_at: integer().notNull(),
 });
+
+/**
+ * A user's authenticator app (TOTP; docs/10 › Two-factor authentication).
+ *
+ * @deprecated Use DB.Tables.totpAuthenticators to access this table.
+ */
+export const totpAuthenticators = sqliteTable("totp_authenticators", {
+	user_id: integer()
+		.primaryKey()
+		.references(() => users.id, { onDelete: "cascade" }),
+	// The shared secret, encrypted with a key derived from AUTH_SECRET_KEY (TwoFactor.encryptSecret).
+	secret: text().notNull(),
+	// Null while being set up: the first right code confirms it.
+	confirmed_at: integer(),
+	// The time step of the last code accepted, so each code works once.
+	last_used_step: integer(),
+	created_at: SQLUtils.getCreatedAtColumn(),
+});
+
+/**
+ * One-time codes for signing in without the second factor (docs/10 › Two-factor authentication).
+ *
+ * @deprecated Use DB.Tables.recoveryCodes to access this table.
+ */
+export const recoveryCodes = sqliteTable(
+	"recovery_codes",
+	{
+		id: SQLUtils.primaryKeyIntAutoIncrement(),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// SHA3-256 of the code, lower-cased and without dashes.
+		code_hash: text().notNull(),
+		used_at: integer(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+	},
+	(table) => [uniqueIndex("recovery_codes_user_code_unique").on(table.user_id, table.code_hash)],
+);
 
 /**
  * An admin's invitation to create an account (docs/10 › Invitations). The link carries the token;

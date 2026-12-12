@@ -3,6 +3,7 @@ export const DOCS_TAGS = {
 	ACCOUNT_API_KEYS: "Account / API Keys",
 	ACCOUNT_PREFERENCES: "Account / Preferences",
 	ACCOUNT_SESSIONS: "Account / Sessions",
+	ACCOUNT_TWO_FACTOR: "Account / Two-Factor Authentication",
 
 	AUTHENTICATION: "Authentication",
 

@@ -8,6 +8,8 @@
  * - `PUBLIC_ROUTES` are exceptions inside a protected prefix (`[param]` segments supported).
  * - `PASSWORD_CHANGE_ROUTE`: a session signed in with a temporary password (`password_change_required`
  *   from `GET /account`) is kept there until it is replaced; the API answers little else meanwhile.
+ * - `SECOND_FACTOR_SETUP_ROUTE`: likewise a session that must set up a second factor first
+ *   (`second_factor_setup_required`, from `AUTH_REQUIRE_2FA`).
  * - `ONBOARDING_ROUTE` needs a session; with `REQUIRE_ONBOARDING`, signed-in users who haven't
  *   completed it (`onboarding_completed` from `GET /account`) are sent there before any other
  *   protected page.
@@ -24,6 +26,7 @@ const ADMIN_PREFIXES = ["/dashboard/admin"];
 const PUBLIC_ROUTES: string[] = [];
 const ONBOARDING_ROUTE = "/welcome";
 const PASSWORD_CHANGE_ROUTE = "/dashboard/settings/security";
+const SECOND_FACTOR_SETUP_ROUTE = "/dashboard/settings/security";
 const REQUIRE_ONBOARDING = true;
 
 function hasPrefix(path: string, prefixes: string[]) {
@@ -65,8 +68,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 		return navigateTo(loginRoute);
 	}
 
-	if (user.value.password_change_required && to.path !== PASSWORD_CHANGE_ROUTE) {
-		return navigateTo(PASSWORD_CHANGE_ROUTE);
+	if (user.value.password_change_required) {
+		if (to.path !== PASSWORD_CHANGE_ROUTE) return navigateTo(PASSWORD_CHANGE_ROUTE);
+	} else if (user.value.second_factor_setup_required && to.path !== SECOND_FACTOR_SETUP_ROUTE) {
+		return navigateTo(SECOND_FACTOR_SETUP_ROUTE);
 	}
 
 	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome

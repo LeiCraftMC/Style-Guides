@@ -8,6 +8,7 @@ import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { APIKeyHandler, AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
+import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
 import { AccountAPIKeysModel } from "./model";
 
@@ -54,11 +55,13 @@ router.post(
 
 	APIRouteSpec.authenticated({
 		summary: "Create a new API key",
-		description: "Create a new API key for the authenticated user's account.",
+		description:
+			"Create a new API key for the authenticated user's account. With a second factor, it has to be confirmed in the last 10 minutes: an API key signs in without one.",
 		tags: [DOCS_TAGS.ACCOUNT_API_KEYS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("API key created successfully", AccountAPIKeysModel.Create.Response),
+			APIResponseSpec.forbidden("Confirm it's you with your second factor first"),
 		),
 	}),
 
@@ -66,6 +69,9 @@ router.post(
 
 	async (c) => {
 		const authContext = AuthHandler.AuthContext.getAsSession(c);
+		if (!TwoFactor.isConfirmed(authContext)) {
+			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
+		}
 
 		const apiKeyData = c.req.valid("json");
 

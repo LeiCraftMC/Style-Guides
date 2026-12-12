@@ -31,6 +31,7 @@ import { UserPreferencesHandler } from "../../../../../utils/preferences";
 import { Registration } from "../../../../../utils/registration";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
+import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
 import { hashResetToken } from "../../auth/reset-password";
 import { AdminUsersModel } from "./model";
@@ -402,6 +403,11 @@ router.get(
 			...sanitizeUser(user),
 			active_sessions: activeSessions,
 			api_keys: apiKeys,
+			two_factor: {
+				enabled: TwoFactor.isEnabled(user.id),
+				totp: TwoFactor.hasTotp(user.id),
+				recovery_codes_left: TwoFactor.recoveryCodesLeft(user.id),
+			},
 		} satisfies AdminUsersModel.Detail.Response);
 	},
 );
@@ -794,6 +800,54 @@ router.put(
 			c,
 			"Temporary password set. It has to be changed at the next sign-in and expires in 72 hours.",
 		);
+	},
+);
+
+router.post(
+	"/:userId/2fa/reset",
+
+	APIRouteSpec.authenticated({
+		summary: "Reset two-factor authentication",
+		description:
+			"Remove all of a user's second factors and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.",
+		tags: [DOCS_TAGS.ADMIN_API.USERS],
+
+		responses: APIResponseSpec.describeBasic(
+			APIResponseSpec.successNoData("Two-factor authentication reset"),
+			APIResponseSpec.notFound("User not found"),
+			APIResponseSpec.conflict("Conflict: The user has no second factor / It's your own account"),
+		),
+	}),
+
+	async (c) => {
+		const user = c.get("targetUser");
+		if (user.id === actingUserID(c)) {
+			return APIResponse.conflict(c, "Use your own security settings to change your second factor");
+		}
+
+		const reset = DB.transaction((tx) => {
+			if (!TwoFactor.isEnabled(user.id, tx) && TwoFactor.recoveryCodesLeft(user.id, tx) === 0) {
+				return null;
+			}
+			TwoFactor.removeAll(user.id, tx);
+			// Whoever has the lost second factor is signed out.
+			const sessions = SessionHandler.inValidateAllSessionsForUser(user.id, tx);
+			AuditLog.record(
+				c,
+				{
+					action: "user.two_factor_reset",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { sessions_ended: sessions },
+				},
+				tx,
+			);
+			return sessions;
+		});
+		if (reset === null) {
+			return APIResponse.conflict(c, "The user has no second factor");
+		}
+
+		return APIResponse.successNoData(c, "Two-factor authentication reset");
 	},
 );
 

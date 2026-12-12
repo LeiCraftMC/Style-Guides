@@ -32,12 +32,12 @@ export type PostAuthLoginErrors = {
         message: 'Unauthorized: Invalid username or password';
     };
     /**
-     * The account is disabled / The temporary password has expired (only after the right password)
+     * The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)
      */
     403: {
         success: false;
         code: 403;
-        message: 'The account is disabled / The temporary password has expired (only after the right password)';
+        message: 'The account is disabled / The temporary password has expired / The second factor can\'t be checked (only after the right password)';
     };
     /**
      * Too many login attempts. Try again later.
@@ -71,9 +71,108 @@ export type PostAuthLoginResponses = {
             token: string;
         };
     };
+    /**
+     * Second factor required
+     */
+    202: {
+        success: true;
+        code: 202;
+        message: 'Second factor required';
+        data: {
+            second_factor: {
+                /**
+                 * Send it with the second factor to POST /auth/login/second-factor
+                 */
+                token: string;
+                /**
+                 * The second factors the account can use
+                 */
+                methods: Array<'totp' | 'recovery_code'>;
+                /**
+                 * When the sign-in has to start over
+                 */
+                expires_at: number;
+            };
+        };
+    };
 };
 
 export type PostAuthLoginResponse = PostAuthLoginResponses[keyof PostAuthLoginResponses];
+
+export type PostAuthLoginSecondFactorData = {
+    body: {
+        token: string;
+        method: 'totp' | 'recovery_code';
+        /**
+         * A code from the authenticator app, or a recovery code
+         */
+        code: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/login/second-factor';
+};
+
+export type PostAuthLoginSecondFactorErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Invalid code
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Invalid code';
+    };
+    /**
+     * The account is disabled / The temporary password has expired
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'The account is disabled / The temporary password has expired';
+    };
+    /**
+     * Too many wrong codes. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong codes. Try again later.';
+    };
+};
+
+export type PostAuthLoginSecondFactorError = PostAuthLoginSecondFactorErrors[keyof PostAuthLoginSecondFactorErrors];
+
+export type PostAuthLoginSecondFactorResponses = {
+    /**
+     * Login successful
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Login successful';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
+            token: string;
+        };
+    };
+};
+
+export type PostAuthLoginSecondFactorResponse = PostAuthLoginSecondFactorResponses[keyof PostAuthLoginSecondFactorResponses];
 
 export type GetAuthMethodsData = {
     body?: never;
@@ -821,6 +920,10 @@ export type GetAccountResponses = {
              */
             password_change_required: boolean;
             /**
+             * The account must use a second factor (AUTH_REQUIRE_2FA) and this session hasn't proved one: it has to set one up before anything else
+             */
+            second_factor_setup_required: boolean;
+            /**
              * Whether the user finished or skipped the one-time welcome onboarding (same as GET /account/preferences/onboarding). Left out when the stored preference can't be read.
              */
             onboarding_completed?: boolean;
@@ -984,6 +1087,14 @@ export type PostAccountApikeysErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
     };
 };
 
@@ -1354,6 +1465,348 @@ export type PutAccountPreferencesOnboardingResponses = {
 
 export type PutAccountPreferencesOnboardingResponse = PutAccountPreferencesOnboardingResponses[keyof PutAccountPreferencesOnboardingResponses];
 
+export type GetAccount2FaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/2fa';
+};
+
+export type GetAccount2FaResponses = {
+    /**
+     * Two-factor status retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Two-factor status retrieved successfully';
+        data: {
+            /**
+             * Whether the account has a second factor
+             */
+            enabled: boolean;
+            /**
+             * Whether AUTH_REQUIRE_2FA applies to the account
+             */
+            required: boolean;
+            totp: {
+                /**
+                 * Whether the server offers TOTP (AUTH_SECRET_KEY is set)
+                 */
+                available: boolean;
+                enabled: boolean;
+            };
+            recovery_codes_left: number;
+            /**
+             * Until when this session may do sensitive actions without confirming its second factor again; 0: it has to confirm first (only matters while `enabled`)
+             */
+            confirmed_until: number;
+        };
+    };
+};
+
+export type GetAccount2FaResponse = GetAccount2FaResponses[keyof GetAccount2FaResponses];
+
+export type PostAccount2FaTotpData = {
+    body: {
+        /**
+         * Current password of the account
+         */
+        current_password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/totp';
+};
+
+export type PostAccount2FaTotpErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Conflict: An authenticator app is already set up / The server doesn't offer authenticator apps
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: An authenticator app is already set up / The server doesn\'t offer authenticator apps';
+    };
+};
+
+export type PostAccount2FaTotpError = PostAccount2FaTotpErrors[keyof PostAccount2FaTotpErrors];
+
+export type PostAccount2FaTotpResponses = {
+    /**
+     * Authenticator app setup started
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Authenticator app setup started';
+        data: {
+            /**
+             * The secret in base32, for typing into an authenticator app
+             */
+            secret: string;
+            /**
+             * The otpauth:// URI, for a QR code
+             */
+            uri: string;
+        };
+    };
+};
+
+export type PostAccount2FaTotpResponse = PostAccount2FaTotpResponses[keyof PostAccount2FaTotpResponses];
+
+export type PostAccount2FaTotpConfirmData = {
+    body: {
+        /**
+         * A code from the authenticator app, or a recovery code
+         */
+        code: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/totp/confirm';
+};
+
+export type PostAccount2FaTotpConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: No setup started / The server doesn't offer authenticator apps
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: No setup started / The server doesn\'t offer authenticator apps';
+    };
+    /**
+     * Too many wrong codes. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong codes. Try again later.';
+    };
+};
+
+export type PostAccount2FaTotpConfirmError = PostAccount2FaTotpConfirmErrors[keyof PostAccount2FaTotpConfirmErrors];
+
+export type PostAccount2FaTotpConfirmResponses = {
+    /**
+     * Authenticator app set up
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Authenticator app set up';
+        data: {
+            /**
+             * New recovery codes when this is the account's first second factor; shown only now
+             */
+            recovery_codes: Array<string> | null;
+        };
+    };
+};
+
+export type PostAccount2FaTotpConfirmResponse = PostAccount2FaTotpConfirmResponses[keyof PostAccount2FaTotpConfirmResponses];
+
+export type PostAccount2FaTotpDisableData = {
+    body: {
+        /**
+         * Current password of the account
+         */
+        current_password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/totp/disable';
+};
+
+export type PostAccount2FaTotpDisableErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Conflict: No authenticator app is set up / The account must keep a second factor
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: No authenticator app is set up / The account must keep a second factor';
+    };
+};
+
+export type PostAccount2FaTotpDisableError = PostAccount2FaTotpDisableErrors[keyof PostAccount2FaTotpDisableErrors];
+
+export type PostAccount2FaTotpDisableResponses = {
+    /**
+     * Authenticator app removed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Authenticator app removed';
+        data: null;
+    };
+};
+
+export type PostAccount2FaTotpDisableResponse = PostAccount2FaTotpDisableResponses[keyof PostAccount2FaTotpDisableResponses];
+
+export type PostAccount2FaRecoveryCodesData = {
+    body: {
+        /**
+         * Current password of the account
+         */
+        current_password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/recovery-codes';
+};
+
+export type PostAccount2FaRecoveryCodesErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Conflict: The account has no second factor
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has no second factor';
+    };
+};
+
+export type PostAccount2FaRecoveryCodesError = PostAccount2FaRecoveryCodesErrors[keyof PostAccount2FaRecoveryCodesErrors];
+
+export type PostAccount2FaRecoveryCodesResponses = {
+    /**
+     * New recovery codes created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'New recovery codes created';
+        data: {
+            /**
+             * Shown only now; the old codes stop working
+             */
+            recovery_codes: Array<string>;
+        };
+    };
+};
+
+export type PostAccount2FaRecoveryCodesResponse = PostAccount2FaRecoveryCodesResponses[keyof PostAccount2FaRecoveryCodesResponses];
+
+export type PostAccount2FaConfirmData = {
+    body: {
+        method: 'totp' | 'recovery_code';
+        /**
+         * A code from the authenticator app, or a recovery code
+         */
+        code: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/confirm';
+};
+
+export type PostAccount2FaConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: The account has no second factor
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has no second factor';
+    };
+    /**
+     * Too many wrong codes. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong codes. Try again later.';
+    };
+};
+
+export type PostAccount2FaConfirmError = PostAccount2FaConfirmErrors[keyof PostAccount2FaConfirmErrors];
+
+export type PostAccount2FaConfirmResponses = {
+    /**
+     * Second factor confirmed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Second factor confirmed';
+        data: {
+            /**
+             * Until when sensitive actions need no new confirmation
+             */
+            confirmed_until: number;
+        };
+    };
+};
+
+export type PostAccount2FaConfirmResponse = PostAccount2FaConfirmResponses[keyof PostAccount2FaConfirmResponses];
+
 export type GetAdminUsersData = {
     body?: never;
     path?: never;
@@ -1657,6 +2110,11 @@ export type GetAdminUsersByUserIdResponses = {
             created_at: number;
             active_sessions: number;
             api_keys: number;
+            two_factor: {
+                enabled: boolean;
+                totp: boolean;
+                recovery_codes_left: number;
+            };
         };
     };
 };
@@ -2018,6 +2476,58 @@ export type PutAdminUsersByUserIdPasswordResponses = {
 };
 
 export type PutAdminUsersByUserIdPasswordResponse = PutAdminUsersByUserIdPasswordResponses[keyof PutAdminUsersByUserIdPasswordResponses];
+
+export type PostAdminUsersByUserId2FaResetData = {
+    body?: never;
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/2fa/reset';
+};
+
+export type PostAdminUsersByUserId2FaResetErrors = {
+    /**
+     * Validation Error
+     */
+    400: {
+        success: false;
+        error: Array<unknown>;
+        data: unknown;
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+    /**
+     * Conflict: The user has no second factor / It's your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The user has no second factor / It\'s your own account';
+    };
+};
+
+export type PostAdminUsersByUserId2FaResetError = PostAdminUsersByUserId2FaResetErrors[keyof PostAdminUsersByUserId2FaResetErrors];
+
+export type PostAdminUsersByUserId2FaResetResponses = {
+    /**
+     * Two-factor authentication reset
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Two-factor authentication reset';
+        data: null;
+    };
+};
+
+export type PostAdminUsersByUserId2FaResetResponse = PostAdminUsersByUserId2FaResetResponses[keyof PostAdminUsersByUserId2FaResetResponses];
 
 export type GetAdminAuditLogData = {
     body?: never;

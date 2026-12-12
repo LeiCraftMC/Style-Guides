@@ -103,11 +103,21 @@ async function onDeleted() {
 									<dt class="text-slate-400">API keys</dt>
 									<dd class="mt-1 text-white">{{ user.api_keys }}</dd>
 								</div>
+								<div>
+									<dt class="text-slate-400">Two-factor</dt>
+									<dd class="mt-1 text-white">
+										<template v-if="user.two_factor.enabled">
+											On ({{ user.two_factor.recovery_codes_left }} recovery codes left)
+										</template>
+										<template v-else>Off</template>
+									</dd>
+								</div>
 							</dl>
 
 							<DashboardAdminUserActions
 								:user="user"
 								:is-self="user.id === currentUser?.id"
+								:two-factor-enabled="user.two_factor.enabled || user.two_factor.recovery_codes_left > 0"
 								layout="buttons"
 								@changed="refresh()"
 								@deleted="onDeleted"

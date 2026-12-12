@@ -29,6 +29,34 @@ export namespace AuthModel.Login {
 	export type Response = z.infer<typeof Response>;
 }
 
+export namespace AuthModel.SecondFactor {
+	export const Method = z.enum(["totp", "recovery_code"]);
+
+	/** POST /auth/login answers 202 with this when the account has a second factor. */
+	export const Pending = z.object({
+		second_factor: z.object({
+			token: z.string().describe("Send it with the second factor to POST /auth/login/second-factor"),
+			methods: z
+				.array(AuthModel.SecondFactor.Method)
+				.describe("The second factors the account can use"),
+			expires_at: z.number().int().describe("When the sign-in has to start over"),
+		}),
+	});
+	export type Pending = z.infer<typeof Pending>;
+
+	export const Body = z.object({
+		token: z.string().min(1).max(256),
+		method: AuthModel.SecondFactor.Method,
+		code: z
+			.string()
+			.trim()
+			.min(1)
+			.max(64)
+			.describe("A code from the authenticator app, or a recovery code"),
+	});
+	export type Body = z.infer<typeof Body>;
+}
+
 export namespace AuthModel.Methods {
 	export const Response = z.object({
 		local_login: z.boolean().describe("Sign-in with username and password"),

@@ -58,6 +58,8 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
 - Emails are stored lower-cased and looked up by `lower(email)`. Every route that sets a password
   also checks `UserDataPolicies.isCommonPassword`
   ([`docs/10`](docs/10-auth.md#password-policy)).
+- Routes that change second factors, give lasting access (API keys) or delete an account check
+  `TwoFactor.isConfirmed(session)` ("sudo mode"; [`docs/10`](docs/10-auth.md#two-factor-authentication)).
 - Public flows never tell whether an email address has an account. Tokens from email links go to
   the API in POST bodies, and the pages behind those links act on a click, not on load
   ([`docs/10`](docs/10-auth.md#registration)).

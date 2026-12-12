@@ -190,6 +190,29 @@ export class EmailService {
 		});
 	}
 
+	/**
+	 * Someone gave the account's password but failed its second factor several times: the password
+	 * is known to someone else.
+	 */
+	static async sendSecondFactorFailureEmail(to: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return this.send(
+			to,
+			`${AppConstants.APP_NAME} — Someone knows your password`,
+			"second-factor failure",
+			{
+				title: "Someone knows your password",
+				paragraphs: [
+					`Someone signed in to your ${AppConstants.APP_NAME} account with the right password, but not with your second factor, which kept them out.`,
+					"If that wasn't you, change your password now.",
+				],
+				button: { label: "Change password", url: `${appUrl}/dashboard/settings/security` },
+				footer:
+					"If it was you and you lost your second factor, sign in with a recovery code or ask an administrator.",
+			},
+		);
+	}
+
 	/** The link that confirms a new address for an account. */
 	static async sendEmailChangeConfirmationEmail(to: string, rawToken: string, validForMs: number) {
 		return this.send(

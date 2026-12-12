@@ -35,6 +35,8 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `AUTH_REGISTRATION` | `closed` / `approval` / `open` | `closed` | who creates accounts; both sign-up modes need email, without it the mode is `closed` ([10](10-auth.md#registration)) |
 | `AUTH_REGISTRATION_EMAIL_DOMAINS` | string[] (comma-separated) | optional | only these domains may sign up |
 | `AUTH_REGISTRATION_ALTCHA` | boolean | `false` | a proof-of-work bot check (ALTCHA) on sign-ups ([10](10-auth.md#registration)) |
+| `AUTH_SECRET_KEY` | string (≥ 32 characters) | optional | encrypts TOTP secrets; TOTP is off without it, and changing or losing it turns off everyone's TOTP ([10](10-auth.md#two-factor-authentication)) |
+| `AUTH_REQUIRE_2FA` | `none` / `admins` / `all` | `none` | who must use a second factor |
 | `AUDIT_LOG_RETENTION_DAYS` | number | `365` | days to keep audit log entries; `0` keeps them forever ([10](10-auth.md#audit-log)) |
 | `AUDIT_LOG_IP_RETENTION_DAYS` | number | `30` | days to keep their IP addresses and user agents; `0` keeps them forever |
 

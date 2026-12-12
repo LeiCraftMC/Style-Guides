@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * An admin's actions on one user: edit, password link, temporary password, sign out everywhere,
- * disable or enable, delete. `layout="menu"` is a dropdown for table rows, `"buttons"` a row of
+ * reset two-factor (with `twoFactorEnabled`), disable or enable, delete. `layout="menu"` is a dropdown for table rows, `"buttons"` a row of
  * buttons for the user's page. On the admin's own account only editing is offered (the API
  * refuses the rest there). Emits `changed` after a change and `deleted` after a deletion.
  */
@@ -15,10 +15,13 @@ const props = withDefaults(
 		user: AdminUser;
 		isSelf?: boolean;
 		layout?: "menu" | "buttons";
+		/** Whether the user has a second factor; offers to reset it (the list doesn't know). */
+		twoFactorEnabled?: boolean;
 	}>(),
 	{
 		isSelf: false,
 		layout: "menu",
+		twoFactorEnabled: false,
 	},
 );
 
@@ -173,6 +176,24 @@ async function enable() {
 	emit("changed");
 }
 
+// Reset two-factor
+const resetTwoFactorOpen = ref(false);
+
+async function submitResetTwoFactor() {
+	const res = await useAPI((api) =>
+		api.postAdminUsersByUserId2FaReset({ path: { userId: props.user.id } }),
+	);
+	if (!res.success) return fail("Could not reset two-factor", res.message);
+
+	toast.add({
+		title: "Two-factor reset",
+		description: "The user signs in with the password alone and can set up a new second factor.",
+		color: "success",
+	});
+	resetTwoFactorOpen.value = false;
+	emit("changed");
+}
+
 // Delete
 const deleteOpen = ref(false);
 
@@ -217,6 +238,17 @@ const groups = computed<Action[][]>(() => {
 			{ label: "Send password link", icon: "i-lucide-link", disabled, onSelect: sendPasswordLink },
 			{ label: "Set temporary password", icon: "i-lucide-key-round", onSelect: openTemporary },
 			{ label: "Sign out everywhere", icon: "i-lucide-log-out", onSelect: openSignOut },
+			...(props.twoFactorEnabled
+				? [
+						{
+							label: "Reset two-factor",
+							icon: "i-lucide-shield-off",
+							onSelect: () => {
+								resetTwoFactorOpen.value = true;
+							},
+						},
+					]
+				: []),
 		],
 		[
 			disabled
@@ -329,6 +361,26 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="disableOpen = false" />
 				<UButton label="Disable" color="error" @click="submitDisable" />
+			</div>
+		</div>
+	</DashboardModal>
+
+	<!-- Reset two-factor -->
+	<DashboardModal
+		v-model:open="resetTwoFactorOpen"
+		:title="`Reset two-factor for ${user.username}`"
+		icon="i-lucide-shield-off"
+		icon-color="amber"
+	>
+		<div class="space-y-4">
+			<p class="text-sm text-slate-300">
+				Removes the user's authenticator app and recovery codes, for when they lost them, and ends
+				their sessions. Make sure it's really them asking: after this, their password alone signs in.
+			</p>
+
+			<div class="flex justify-end gap-2 pt-4">
+				<UButton label="Cancel" color="neutral" variant="ghost" @click="resetTwoFactorOpen = false" />
+				<UButton label="Reset" color="warning" @click="submitResetTwoFactor" />
 			</div>
 		</div>
 	</DashboardModal>

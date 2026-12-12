@@ -3,6 +3,7 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import type { Context } from "hono";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
+import { ConfigHandler } from "../../utils/config";
 import { AppConstants } from "../../utils/constants";
 import { LCrypt } from "../../utils/crypto/lcrypt";
 import { getCoarseAddress } from "./clientIP";
@@ -41,6 +42,22 @@ export class AuthUtils {
 			.limit(2)
 			.all();
 		return admins.length === 1 && admins[0]?.id === userID;
+	}
+
+	/** Whether users with `role` must use a second factor (`AUTH_REQUIRE_2FA`). */
+	static isSecondFactorRequired(role: UserAccountSettings.Role): boolean {
+		const requirement = ConfigHandler.getConfig()?.AUTH_REQUIRE_2FA ?? "none";
+		return requirement === "all" || (requirement === "admins" && role === "admin");
+	}
+
+	/**
+	 * Whether the session's user must use a second factor and the session hasn't proved one, so it
+	 * may only set one up (docs/10 › Two-factor authentication).
+	 */
+	static mustSetUpSecondFactor(
+		session: Pick<DB.Models.Session, "user_role" | "second_factor_at">,
+	): boolean {
+		return session.second_factor_at === null && this.isSecondFactorRequired(session.user_role);
 	}
 
 	/** 32 random bytes as a 64-char hex string — used as the token id (DB row key). */
@@ -159,6 +176,7 @@ export class SessionHandler {
 				user_agent: details.userAgent?.slice(0, this.USER_AGENT_MAX_LENGTH) || null,
 				ip: details.ip ? getCoarseAddress(details.ip) : null,
 				password_change_required: details.passwordChangeRequired ?? false,
+				second_factor_at: details.secondFactorAt ?? null,
 			})
 			.returning()
 			.get();
@@ -526,6 +544,8 @@ export namespace SessionHandler {
 		/** The client's address; the session stores only its network (`getCoarseAddress`). */
 		ip?: string | null;
 		passwordChangeRequired?: boolean;
+		/** When the sign-in proved a second factor (docs/10 › Two-factor authentication). */
+		secondFactorAt?: number | null;
 	}
 }
 

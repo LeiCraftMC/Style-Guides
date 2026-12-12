@@ -44,12 +44,12 @@ The template ships a complete app shell. Delete whatever your project doesn't ne
 | `/confirm/signup`, `/confirm/email` | `auth` | Confirm a sign-up or an email address (`?token=…`) |
 | `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
-| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile and email, password, sessions and account deletion, API keys |
+| `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile and email, password, two-factor, sessions and account deletion, API keys |
 | `/dashboard/admin/users`, `/dashboard/admin/invitations`, `/dashboard/admin/signups`, `/dashboard/admin/audit-log` | `dashboard` | Admin-only: users, invitations, sign-ups, audit log |
 
 Who may open what is set by the constants at the top of `app/middleware/auth.global.ts`:
 `HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `ONBOARDING_ROUTE`,
-`PASSWORD_CHANGE_ROUTE` and `REQUIRE_ONBOARDING`.
+`PASSWORD_CHANGE_ROUTE`, `SECOND_FACTOR_SETUP_ROUTE` and `REQUIRE_ONBOARDING`.
 
 Trimming it down:
 

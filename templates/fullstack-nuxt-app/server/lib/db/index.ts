@@ -244,6 +244,8 @@ export namespace DB.Tables {
 	export const signups = TableSchema.signups;
 	export const emailVerifications = TableSchema.emailVerifications;
 	export const invitations = TableSchema.invitations;
+	export const totpAuthenticators = TableSchema.totpAuthenticators;
+	export const recoveryCodes = TableSchema.recoveryCodes;
 	export const auditLog = TableSchema.auditLog;
 
 	export const userPreferences = TableSchema.userPreferences;
@@ -263,6 +265,8 @@ export namespace DB.Models {
 	export type Signup = typeof DB.Tables.signups.$inferSelect;
 	export type EmailVerification = typeof DB.Tables.emailVerifications.$inferSelect;
 	export type Invitation = typeof DB.Tables.invitations.$inferSelect;
+	export type TotpAuthenticator = typeof DB.Tables.totpAuthenticators.$inferSelect;
+	export type RecoveryCode = typeof DB.Tables.recoveryCodes.$inferSelect;
 	export type AuditLogEntry = typeof DB.Tables.auditLog.$inferSelect;
 
 	export type UserPreference = typeof DB.Tables.userPreferences.$inferSelect;

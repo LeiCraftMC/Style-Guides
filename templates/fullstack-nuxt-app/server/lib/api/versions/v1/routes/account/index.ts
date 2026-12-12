@@ -11,6 +11,7 @@ import { UserPreferencesHandler } from "../../../../utils/preferences";
 import { Registration } from "../../../../utils/registration";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
+import { TwoFactor } from "../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../docs";
 import { AccountModel } from "./model";
 
@@ -101,6 +102,7 @@ router.get(
 			...user,
 			onboarding_completed: onboarding?.completed,
 			password_change_required: authContext.password_change_required,
+			second_factor_setup_required: AuthUtils.mustSetUpSecondFactor(authContext),
 			pending_email: pendingEmail,
 		});
 
@@ -377,6 +379,10 @@ router.delete(
 	async (c) => {
 		const authContext = AuthHandler.AuthContext.getAsSession(c);
 
+		if (!TwoFactor.isConfirmed(authContext)) {
+			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
+		}
+
 		if (AuthUtils.isLastAdmin(authContext.user_id)) {
 			return APIResponse.conflict(
 				c,
@@ -421,3 +427,4 @@ router.route("/", (await import("./apikeys")).router);
 router.route("/", (await import("./sessions")).router);
 router.route("/", (await import("./email")).router);
 router.route("/", (await import("./preferences")).router);
+router.route("/", (await import("./two-factor")).router);

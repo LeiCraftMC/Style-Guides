@@ -2,6 +2,7 @@ import { defineNitroPlugin } from "nitropack/runtime";
 import { API } from "../lib/api";
 import { EmailService } from "../lib/api/utils/email";
 import { Registration } from "../lib/api/utils/registration";
+import { TwoFactor } from "../lib/api/utils/twoFactor";
 import { DB } from "../lib/db";
 import { TaskScheduler } from "../lib/tasks";
 import { Utils } from "../lib/utils";
@@ -85,6 +86,7 @@ export default defineNitroPlugin(async (nitroApp) => {
 
 	await EmailService.init();
 	Registration.logStatus();
+	TwoFactor.logStatus();
 
 	await CronJobHandler.init();
 	await CronJobHandler.startAll();

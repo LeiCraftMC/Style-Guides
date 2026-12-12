@@ -330,6 +330,8 @@ app/
                                   # <DashboardDeleteModal> <DashboardDataTable> <DashboardUserMenu>
                                   # <DashboardAuditLogTable>
     dashboard/admin/              # <DashboardAdminUserActions> <DashboardAdminLinkModal>
+    dashboard/settings/           # <DashboardSettingsTwoFactorCard>
+    dashboard/SecondFactorModal.vue  # <DashboardSecondFactorModal>, see useSecondFactorConfirmation
     form/DateRangePicker.vue      # <FormDateRangePicker>
     form/Altcha.vue               # <FormAltcha>: the sign-up bot check (a web component)
     img/{AppLogo,AppIcon}.vue     # <ImgAppLogo> <ImgAppIcon>
@@ -339,6 +341,7 @@ app/
     useAPI.ts  updateAPIClient.ts  useAppCookies.ts  useRuntimeAppConfigs.ts
     useAwaitedComputed.ts  usePageSeo.ts  useSubrouterInjectedData.ts
     useSubrouterPathDynamics.ts  useDefaultOnFormError.ts  useGravatarURL.ts  useAuthMethods.ts
+    useSecondFactorConfirmation.ts   # "sudo mode": asks for the second factor before sensitive actions
   layouts/{default,auth,onboarding,dashboard}.vue
   middleware/{auth.global,rewrites.global}.ts
   pages/
@@ -422,7 +425,7 @@ Delete whatever your project doesn't need.
 | `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
-| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile, email verification and a pending address; password, sessions + account deletion |
+| `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile, email verification and a pending address; password, two-factor, sessions + account deletion |
 | `/dashboard/apikeys`, `/dashboard/apikeys/new`, `/dashboard/apikeys/<id>` | `dashboard` | API key list, create, detail/delete |
 | `/dashboard/admin/users`, `/dashboard/admin/users/<id>` | `dashboard` | Admin-only user management: a paged, filtered list; a user's page with actions and activity |
 | `/dashboard/admin/invitations` | `dashboard` | Admin-only invitations: send, send again, revoke |

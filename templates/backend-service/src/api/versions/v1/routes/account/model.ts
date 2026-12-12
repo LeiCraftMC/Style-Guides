@@ -28,6 +28,12 @@ export namespace AccountModel.GetInfo {
 				.describe(
 					"This session signed in with a temporary password, which has to be changed before anything else",
 				),
+			second_factor_setup_required: z
+				.boolean()
+				.default(false)
+				.describe(
+					"The account must use a second factor (AUTH_REQUIRE_2FA) and this session hasn't proved one: it has to set one up before anything else",
+				),
 			// Optional, so parsing a plain user row with this schema keeps working.
 			onboarding_completed: z
 				.boolean()

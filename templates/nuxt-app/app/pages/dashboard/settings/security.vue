@@ -12,6 +12,14 @@ const user = await userStore.use();
 // Signed in with a temporary password an admin set: the route guard keeps the user on this page,
 // and the API answers little else, until it is replaced.
 const passwordChangeRequired = computed(() => user.value?.password_change_required === true);
+// The account must use a second factor (AUTH_REQUIRE_2FA) and this session has none yet: the same,
+// until one is set up.
+const secondFactorSetupRequired = computed(
+	() => !passwordChangeRequired.value && user.value?.second_factor_setup_required === true,
+);
+const restricted = computed(() => passwordChangeRequired.value || secondFactorSetupRequired.value);
+
+const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
 
 const passwordSchema = z.object({
 	current_password: z.string("Current Password is required").min(1, "Current Password is required"),
@@ -107,7 +115,7 @@ const {
 	loading: sessionsLoading,
 	refresh: refreshSessions,
 } = await useAPILazyAsyncData<AccountSession[]>("account-sessions", async () => {
-	if (passwordChangeRequired.value) return [];
+	if (restricted.value) return [];
 	const res = await useAPI((api) => api.getAccountSessions({}));
 	if (!res.success) {
 		toast.add({ title: "Failed to load sessions", description: res.message, color: "error" });
@@ -149,7 +157,22 @@ async function signOutOtherSessions() {
 	await refreshSessions();
 }
 
+async function onTwoFactorChanged() {
+	const wasRequired = secondFactorSetupRequired.value;
+	await userStore.refresh();
+	if (wasRequired && !secondFactorSetupRequired.value) {
+		await navigateTo("/dashboard");
+		return;
+	}
+	// Turning two-factor on signs out the other sessions.
+	await refreshSessions();
+}
+
 const deleteConfirmOpen = ref(false);
+
+async function openDeleteAccount() {
+	if (await ensureSecondFactor()) deleteConfirmOpen.value = true;
+}
 
 async function onDeleteAccount() {
 	const result = await useAPI((api) => api.deleteAccount({}));
@@ -190,8 +213,17 @@ async function onDeleteAccount() {
 			title="Choose your own password"
 			description="An administrator set a temporary password for your account. Replace it to continue."
 		/>
+		<UAlert
+			v-if="secondFactorSetupRequired"
+			color="warning"
+			variant="soft"
+			icon="i-lucide-shield-check"
+			title="Set up two-factor authentication"
+			description="Your account must use a second factor. Set one up below to continue."
+		/>
 
 		<DashboardSectionCard
+			v-if="!secondFactorSetupRequired"
 			title="Change Password"
 			description="Update your password to keep your account secure"
 			icon="i-lucide-key-round"
@@ -263,8 +295,10 @@ async function onDeleteAccount() {
 			</UForm>
 		</DashboardSectionCard>
 
+		<DashboardSettingsTwoFactorCard v-if="!passwordChangeRequired" @changed="onTwoFactorChanged" />
+
 		<DashboardSectionCard
-			v-if="!passwordChangeRequired"
+			v-if="!restricted"
 			title="Active Sessions"
 			description="Where your account is signed in. Sign out what you don't recognise."
 			icon="i-lucide-monitor-smartphone"
@@ -310,7 +344,7 @@ async function onDeleteAccount() {
 		</DashboardSectionCard>
 
 		<DashboardSectionCard
-			v-if="!passwordChangeRequired"
+			v-if="!restricted"
 			title="Danger Zone"
 			description="Irreversible and destructive actions"
 			icon="i-lucide-alert-triangle"
@@ -328,7 +362,7 @@ async function onDeleteAccount() {
 					color="error"
 					variant="soft"
 					icon="i-lucide-trash-2"
-					@click="deleteConfirmOpen = true"
+					@click="openDeleteAccount"
 				/>
 			</div>
 		</DashboardSectionCard>

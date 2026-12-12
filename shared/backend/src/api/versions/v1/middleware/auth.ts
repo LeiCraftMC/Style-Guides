@@ -1,6 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import { APIResponse } from "../../../utils/api-res";
-import { AuthHandler } from "../../../utils/authHandler";
+import { AuthHandler, AuthUtils } from "../../../utils/authHandler";
 
 // Endpoints that stay reachable with a malformed, invalid or expired token (login, signup,
 // password reset), so a stale session cookie can never lock a user out of signing in again.
@@ -13,12 +13,24 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/methods",
 ];
 
-// What a session signed in with a temporary password may do until the password is changed.
+// What a session signed in with a temporary password may do until the password is changed,
+// besides the public auth paths.
 const PASSWORD_CHANGE_ROUTES = [
 	"GET /v1/account",
 	"PUT /v1/account/password",
 	"GET /v1/auth/session",
 	"POST /v1/auth/logout",
+];
+
+// What a session may do while its user must use a second factor (`AUTH_REQUIRE_2FA`) and it hasn't
+// proved one: set one up (docs/10 › Two-factor authentication).
+const SECOND_FACTOR_SETUP_ROUTES = [
+	"GET /v1/account",
+	"GET /v1/auth/session",
+	"POST /v1/auth/logout",
+	"GET /v1/account/2fa",
+	"POST /v1/account/2fa/totp",
+	"POST /v1/account/2fa/totp/confirm",
 ];
 
 // `c.req.path` is the full request path. Compare from `/v1/` on, so this also works when the
@@ -71,12 +83,19 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 		return APIResponse.unauthorized(c, "Invalid or expired token");
 	}
 
-	if (
-		authContext.type === "session" &&
-		authContext.password_change_required &&
-		!PASSWORD_CHANGE_ROUTES.includes(`${c.req.method} ${versionedPath(c.req.path)}`)
-	) {
-		return APIResponse.forbidden(c, "Change your temporary password first");
+	// A restricted session may still do what anyone may (the public auth paths).
+	if (authContext.type === "session" && !isPublicAuthPath(c.req.path)) {
+		const route = `${c.req.method} ${versionedPath(c.req.path)}`;
+		if (authContext.password_change_required) {
+			if (!PASSWORD_CHANGE_ROUTES.includes(route)) {
+				return APIResponse.forbidden(c, "Change your temporary password first");
+			}
+		} else if (
+			AuthUtils.mustSetUpSecondFactor(authContext) &&
+			!SECOND_FACTOR_SETUP_ROUTES.includes(route)
+		) {
+			return APIResponse.forbidden(c, "Set up a second factor first");
+		}
 	}
 
 	AuthHandler.AuthContext.set(c, authContext);

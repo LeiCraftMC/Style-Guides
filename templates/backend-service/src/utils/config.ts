@@ -21,6 +21,11 @@ class CS {
 		return new CS.ConfigItem(z.coerce.number());
 	}
 
+	/** A key or password: a string of at least `minLength` characters. */
+	static secret(minLength = 32) {
+		return new CS.ConfigItem(z.string().min(minLength, `Must be at least ${minLength} characters`));
+	}
+
 	static boolean() {
 		return new CS.ConfigItem(
 			z.union(
@@ -168,6 +173,12 @@ export class ConfigHandler {
 		AUTH_REGISTRATION_EMAIL_DOMAINS: CS.array().optional(),
 		// A proof-of-work bot check (ALTCHA) on the sign-up form.
 		AUTH_REGISTRATION_ALTCHA: CS.boolean().default(false),
+
+		// Encrypts the TOTP secrets in the database (docs/10 › Two-factor authentication). TOTP is
+		// off until it is set; changing or losing it turns off every account's TOTP.
+		AUTH_SECRET_KEY: CS.secret().optional(),
+		// Who must use a second factor: nobody ("none"), admins, or everyone ("all").
+		AUTH_REQUIRE_2FA: CS.enum(["none", "admins", "all"]).default("none"),
 	});
 
 	private static config: ParsedConfig | null = null;

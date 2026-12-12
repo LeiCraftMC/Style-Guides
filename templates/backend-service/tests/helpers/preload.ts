@@ -37,6 +37,8 @@ function setTestEnv(rootDir: string) {
 		APPPREFIX_AUTH_REGISTRATION: "closed",
 		APPPREFIX_AUTH_REGISTRATION_EMAIL_DOMAINS: undefined,
 		APPPREFIX_AUTH_REGISTRATION_ALTCHA: false,
+		APPPREFIX_AUTH_SECRET_KEY: "test-secret-key-that-is-long-enough-0123456789",
+		APPPREFIX_AUTH_REQUIRE_2FA: "none",
 	} as const satisfies ENVConfigLike;
 
 	for (const [key, value] of Object.entries(envVars)) {

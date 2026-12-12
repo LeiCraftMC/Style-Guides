@@ -1,0 +1,84 @@
+<script setup lang="ts">
+/**
+ * DashboardSecondFactorModal — asks for the second factor again before a sensitive action. Opened
+ * by `useSecondFactorConfirmation()` through `useOverlay`; closes with `true` once the API took the
+ * code, and with nothing when dismissed.
+ */
+import type { SecondFactorMethod } from "~/utils/types";
+
+const props = defineProps<{
+	totp: boolean;
+	recoveryCode: boolean;
+}>();
+
+const emit = defineEmits<{ close: [confirmed?: boolean] }>();
+// Opened and closed by `useOverlay`.
+const open = defineModel<boolean>("open", { default: false });
+
+const method = ref<SecondFactorMethod>(props.totp ? "totp" : "recovery_code");
+const code = ref("");
+const error = ref<string | null>(null);
+const loading = ref(false);
+
+function switchMethod() {
+	method.value = method.value === "totp" ? "recovery_code" : "totp";
+	code.value = "";
+	error.value = null;
+}
+
+async function submit() {
+	if (!code.value.trim() || loading.value) return;
+	loading.value = true;
+	error.value = null;
+	const res = await useAPI((api) =>
+		api.postAccount2FaConfirm({ body: { method: method.value, code: code.value } }),
+	);
+	loading.value = false;
+
+	if (!res.success) {
+		error.value = res.message;
+		code.value = "";
+		return;
+	}
+	emit("close", true);
+}
+</script>
+
+<template>
+	<DashboardModal
+		v-model:open="open"
+		title="Confirm it's you"
+		description="This needs your second factor."
+		icon="i-lucide-shield-check"
+	>
+		<form class="space-y-4" @submit.prevent="submit">
+			<UFormField
+				:label="method === 'totp' ? 'Code from your authenticator app' : 'Recovery code'"
+				:error="error ?? false"
+			>
+				<UInput
+					v-model="code"
+					autofocus
+					:autocomplete="method === 'totp' ? 'one-time-code' : 'off'"
+					:inputmode="method === 'totp' ? 'numeric' : 'text'"
+					:placeholder="method === 'totp' ? '123456' : 'xxxx-xxxx-xxxx-xxxx'"
+					class="w-full"
+				/>
+			</UFormField>
+
+			<button
+				v-if="props.totp && props.recoveryCode"
+				type="button"
+				class="text-sm text-primary hover:underline"
+				@click="switchMethod"
+			>
+				{{ method === "totp" ? "Use a recovery code instead" : "Use your authenticator app" }}
+			</button>
+
+			<div class="flex justify-end gap-2 pt-2">
+				<UButton label="Cancel" color="neutral" variant="ghost" @click="emit('close')" />
+				<UButton type="submit" label="Confirm" color="primary" :loading="loading" />
+			</div>
+		</form>
+	</DashboardModal>
+</template>

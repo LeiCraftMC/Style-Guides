@@ -1,4 +1,5 @@
 import type {
+	GetAccount2FaResponses,
 	GetAccountApikeysResponses,
 	GetAccountResponses,
 	GetAccountSessionsResponses,
@@ -16,6 +17,8 @@ import type {
 	PostAdminInvitationsByInvitationIdResendResponses,
 	PostAdminUsersByUserIdPasswordLinkResponses,
 	PostAuthInvitationsInspectResponses,
+	PostAuthLoginResponses,
+	PostAuthLoginSecondFactorData,
 } from "~/api-client";
 
 export namespace UtilityTypes {
@@ -45,3 +48,8 @@ export type InvitationInfo = PostAuthInvitationsInspectResponses["200"]["data"];
 export type AuthMethods = GetAuthMethodsResponses["200"]["data"];
 export type Signup = GetAdminSignupsResponses["200"]["data"]["items"][number];
 export type SignupListQuery = NonNullable<GetAdminSignupsData["query"]>;
+
+export type LoginSession = PostAuthLoginResponses["200"]["data"];
+export type PendingSignIn = PostAuthLoginResponses["202"]["data"]["second_factor"];
+export type SecondFactorMethod = PostAuthLoginSecondFactorData["body"]["method"];
+export type TwoFactorStatus = GetAccount2FaResponses["200"]["data"];

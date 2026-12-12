@@ -121,14 +121,28 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/signup",
 	"/v1/auth/reset-password",
 	"/v1/auth/invitations",
+	"/v1/auth/email",
+	"/v1/auth/methods",
 ];
 
-// What a session signed in with a temporary password may do until the password is changed.
+// What a session signed in with a temporary password may do until the password is changed,
+// besides the public auth paths.
 const PASSWORD_CHANGE_ROUTES = [
 	"GET /v1/account",
 	"PUT /v1/account/password",
 	"GET /v1/auth/session",
 	"POST /v1/auth/logout",
+];
+
+// What a session may do while its user must use a second factor (`AUTH_REQUIRE_2FA`) and it hasn't
+// proved one: set one up (docs/10 › Two-factor authentication).
+const SECOND_FACTOR_SETUP_ROUTES = [
+	"GET /v1/account",
+	"GET /v1/auth/session",
+	"POST /v1/auth/logout",
+	"GET /v1/account/2fa",
+	"POST /v1/account/2fa/totp",
+	"POST /v1/account/2fa/totp/confirm",
 ];
 
 // `c.req.path` is the full request path. Compare from `/v1/` on, so this also works when the
@@ -155,7 +169,10 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 
 	if (!authHeader.startsWith("Bearer ")) {
 		if (isPublicAuthPath(c.req.path)) {
-			AuthHandler.AuthContext.set(c, { type: "unauthenticated" });
+			AuthHandler.AuthContext.set(c, {
+				type: "unauthenticated",
+			} satisfies AuthHandler.UnauthenticatedAuthContext);
+
 			return await next();
 		}
 
@@ -168,19 +185,29 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 
 	if (!authContext || !(await AuthHandler.isValidAuthContext(authContext))) {
 		if (isPublicAuthPath(c.req.path)) {
-			AuthHandler.AuthContext.set(c, { type: "unauthenticated" });
+			AuthHandler.AuthContext.set(c, {
+				type: "unauthenticated",
+			} satisfies AuthHandler.UnauthenticatedAuthContext);
+
 			return await next();
 		}
 
 		return APIResponse.unauthorized(c, "Invalid or expired token");
 	}
 
-	if (
-		authContext.type === "session" &&
-		authContext.password_change_required &&
-		!PASSWORD_CHANGE_ROUTES.includes(`${c.req.method} ${versionedPath(c.req.path)}`)
-	) {
-		return APIResponse.forbidden(c, "Change your temporary password first");
+	// A restricted session may still do what anyone may (the public auth paths).
+	if (authContext.type === "session" && !isPublicAuthPath(c.req.path)) {
+		const route = `${c.req.method} ${versionedPath(c.req.path)}`;
+		if (authContext.password_change_required) {
+			if (!PASSWORD_CHANGE_ROUTES.includes(route)) {
+				return APIResponse.forbidden(c, "Change your temporary password first");
+			}
+		} else if (
+			AuthUtils.mustSetUpSecondFactor(authContext) &&
+			!SECOND_FACTOR_SETUP_ROUTES.includes(route)
+		) {
+			return APIResponse.forbidden(c, "Set up a second factor first");
+		}
 	}
 
 	AuthHandler.AuthContext.set(c, authContext);
@@ -191,10 +218,11 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 
 - No header → `unauthenticated`, continue. A bad header or token → 401, except on the public auth
   paths (prefix match, so `/v1/auth/reset-password/request` is included).
-- `/v1/auth/signup` is pre-listed for when a project adds registration; the template has no signup
-  route.
-- A session signed in with a temporary password reaches only `PASSWORD_CHANGE_ROUTES`; everything
-  else answers 403 ([Account states](#account-states-and-user-management)).
+- A session signed in with a temporary password reaches only `PASSWORD_CHANGE_ROUTES`, and one that
+  must set up a second factor only `SECOND_FACTOR_SETUP_ROUTES`; everything else answers 403
+  ([Account states](#account-states-and-user-management),
+  [Two-factor authentication](#two-factor-authentication)). The public auth paths stay open to
+  both.
 
 **Access is enforced by router guards and handlers:**
 
@@ -203,7 +231,7 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 | `account` router (`router.use("*", …)`) — includes `apikeys/` and `preferences/` | `type === "session"` | 401 `"Your Auth Context is not a session"` |
 | `admin` router guard | authenticated **and** `user_role === "admin"` (sessions or API keys) | 401 `"Authentication required"` / 403 `"This endpoint is restricted to administrators"` |
 | `GET /auth/session`, `POST /auth/logout` | `type === "session"` (in the handler) | 401 |
-| `POST /auth/login` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
+| `POST /auth/login`, `POST /auth/login/second-factor` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
 | `POST /auth/reset-password`, `POST /auth/reset-password/request` | `type === "unauthenticated"` | 401 `"You are already authenticated"` |
 | `POST /auth/invitations/accept` | `type === "unauthenticated"` | 403 `"You are signed in. Sign out to accept the invitation."` |
 
@@ -488,13 +516,14 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
 | `GET /v1/admin/users/list` | A page of users, `{ items, total }`: `limit` (≤ 100), `offset`, `search`, `role`, `status` (`active` / `disabled`), `verified` (`true` / `false`), `sort` (`created_at`, `username`, `last_login_at`), `order`. |
 | `GET /v1/admin/users` | **Deprecated:** the same users as a plain array, without the total ([05 › List responses](05-api-contract.md#list-responses)). |
 | `POST /v1/admin/users` | Creates a user. Without `password`, the user gets a link to choose one (7 days); with one, it is a temporary password. |
-| `GET /v1/admin/users/:userId` | The user, with `active_sessions` and `api_keys` counts. |
+| `GET /v1/admin/users/:userId` | The user, with `active_sessions` and `api_keys` counts and `two_factor`. |
 | `PUT /v1/admin/users/:userId` | `username`, `display_name`, `email`, `role` (not your own role). |
 | `POST /v1/admin/users/:userId/disable` | `{ reason? }`: see below. |
 | `POST /v1/admin/users/:userId/enable` | Undoes it; the API keys work again. |
 | `POST /v1/admin/users/:userId/sign-out` | `{ include_api_keys? }`: ends all sessions and cancels a pending change of email address; deletes the API keys too if asked. |
 | `POST /v1/admin/users/:userId/password-link` | A link to choose a new password (72 hours), replacing the user's open links. |
 | `PUT /v1/admin/users/:userId/password` | `{ password }`: a temporary password. |
+| `POST /v1/admin/users/:userId/2fa/reset` | Removes the user's second factors and recovery codes, and ends their sessions ([Two-factor authentication](#two-factor-authentication)). |
 | `DELETE /v1/admin/users/:userId` | Deletes the user and their data. |
 
 None of them works on the acting admin's own account, except editing the profile; admins use their
@@ -631,6 +660,69 @@ confirming a sign-up, accepting an invitation or opening a verification link
 - Confirming answers 409 when another account took the address meanwhile, and 429 after 10 unknown
   or expired links from one client within 15 minutes.
 
+## Two-factor authentication
+
+A second factor makes the password alone not enough to sign in
+([17 #46](17-decisions.md#46-two-factor-authentication-is-optional-and-can-be-required)). The
+template has an authenticator app (TOTP, [`twoFactor.ts`](../templates/backend-service/src/api/utils/twoFactor.ts))
+and one-time recovery codes.
+
+**Signing in** takes two steps for an account with a second factor:
+
+1. `POST /v1/auth/login` with the right password answers **202** instead of a session:
+   `{ second_factor: { token, methods, expires_at } }`. The 200 response stays as it was, so a
+   client that doesn't know 2FA keeps working for accounts without it.
+2. `POST /v1/auth/login/second-factor` with `{ token, method, code }` (`totp` or `recovery_code`)
+   answers like a login: the session, with `second_factor_at` set.
+
+- The sign-in waits 5 minutes and takes 5 wrong codes, then starts over. It lives in memory, so a
+  restart asks for the password again. A password changed in between ends it too.
+- Wrong codes are also limited per client (10 per 15 minutes) and **per account** (5 per 15
+  minutes), since whoever tries knows the password. When an account reaches its limit, its owner
+  gets an email: someone knows your password.
+- The second step checks the account again (disabled, temporary password expired) and is audited
+  as `auth.login` with `details.second_factor`.
+
+**The authenticator app:**
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/account/2fa` | `enabled`, `required` (`AUTH_REQUIRE_2FA`), `totp: { available, enabled }`, `recovery_codes_left`, `confirmed_until`. |
+| `POST /v1/account/2fa/totp` | `{ current_password }` → `{ secret, uri }`: a new secret, to type in or scan as a QR code. |
+| `POST /v1/account/2fa/totp/confirm` | `{ code }` → `{ recovery_codes }`. Turns TOTP on with a code from the app. As the account's first second factor it creates the recovery codes and signs out the other sessions. |
+| `POST /v1/account/2fa/totp/disable` | `{ current_password }`: turns it off, or cancels a setup. Without a second factor left, the recovery codes go too. |
+| `POST /v1/account/2fa/recovery-codes` | `{ current_password }` → `{ recovery_codes }`: new ones replace the old. |
+| `POST /v1/account/2fa/confirm` | `{ method, code }` → `{ confirmed_until }`: proves the second factor again ("sudo mode", below). |
+
+- Codes are what authenticator apps expect: SHA-1, 6 digits, 30 seconds (`otpauth`). The one
+  before and after counts too (clock drift), and each code works once: the last one used is
+  stored.
+- **The secret is encrypted** with AES-256-GCM under a key derived (HKDF) from `AUTH_SECRET_KEY`,
+  and bound to the user's id ([17 #47](17-decisions.md#47-totp-secrets-are-encrypted-with-a-key-outside-the-database)).
+  A stolen database file or backup alone reveals no secret. Without the key, TOTP is off: setup
+  answers 409 and accounts with TOTP sign in with a recovery code. Changing or losing the key has
+  the same effect for existing secrets; then an admin resets those accounts.
+- **Recovery codes:** 10 per account, `xxxx-xxxx-xxxx-xxxx` (80 random bits), shown once and
+  stored as SHA3-256. Each signs in once; case and dashes don't matter.
+
+**Sensitive actions** need the second factor proven in the last 10 minutes ("sudo mode"), for
+accounts that have one: changing second factors (with the current password as well), creating an
+API key (it signs in without a second factor) and deleting the account. Otherwise they answer 403
+`"Confirm it's you with your second factor first"`. A sign-in with a second factor counts; later,
+`POST /v1/account/2fa/confirm`. The frontend's `useSecondFactorConfirmation().ensure()` asks for the
+code in a modal when needed. Check `TwoFactor.isConfirmed(session)` in every new route of that
+kind.
+
+**`AUTH_REQUIRE_2FA`** (`none`, `admins` or `all`) makes a second factor mandatory. A session of
+such an account that hasn't proved one (`second_factor_at` null, e.g. signed in before the account
+had one) reaches only `SECOND_FACTOR_SETUP_ROUTES` until one is set up; `GET /v1/account` says so
+(`second_factor_setup_required`), and the frontend's route guard keeps the user on the security
+page. Such an account can't remove its last second factor.
+
+**Lost second factor:** a recovery code signs in, or an admin removes the account's second factors
+with `POST /v1/admin/users/:userId/2fa/reset`, which also ends its sessions. Make sure it is really
+the account's owner who asks.
+
 ## Audit log
 
 [`auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) keeps a security trail in the
@@ -640,15 +732,16 @@ record security-relevant actions only.
 
 | Action | Recorded |
 | --- | --- |
-| `auth.login` | success; failure (wrong password, unknown username); denied (rate limited) |
+| `auth.login` | success (with `second_factor` when one was used); failure (wrong password, unknown username, wrong second factor); denied (rate limited, second factor can't be checked) |
 | `auth.logout` | |
 | `session.revoke` | a user signing out one of their sessions, or all others |
 | `password.change`, `password.reset_request`, `password.reset` | also a wrong current password and an invalid reset link |
 | `api_key.create`, `api_key.delete` | |
 | `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
 | `account.signup` | an account created by confirming a sign-up |
+| `two_factor.totp_enable`, `two_factor.totp_disable`, `two_factor.recovery_codes`, `two_factor.confirm` | the user's own second factors; for `two_factor.confirm`, only wrong codes |
 | `account.email_change_request`, `account.email_change`, `account.email_change_cancel`, `account.email_verify` | a new address asked for, confirmed or cancelled (from → to), and the current one verified |
-| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.delete` | an admin's actions; a changed role, username or email from → to |
+| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.two_factor_reset`, `user.delete` | an admin's actions; a changed role, username or email from → to |
 | `invitation.create`, `invitation.resend`, `invitation.revoke`, `invitation.accept` | |
 | `signup.approve`, `signup.reject` | an admin's decision on a sign-up |
 
@@ -708,13 +801,24 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		return;
 	}
 
-	updateAPIClient(result.data.token);
+	remember.value = payload.data.remember === true;
+	if (result.code === 202) {
+		// A second factor: the page asks for it and sends it to POST /auth/login/second-factor,
+		// whose session goes to finishSignIn too.
+		pending.value = result.data.second_factor;
+		return;
+	}
+	await finishSignIn(result.data);
+}
+
+async function finishSignIn(session: LoginSession) {
+	updateAPIClient(session.token);
 	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
 	// refresh below reads the cookie to decide whether to fetch.
-	await useAppCookies().sessionToken.set(result.data.token, {
+	await useAppCookies().sessionToken.set(session.token, {
 		// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
 		// the cookie lasts until the browser closes.
-		maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined,
+		maxAge: remember.value ? 60 * 60 * 24 * 30 : undefined,
 	});
 
 	// Fresh per-user state for the new session.
@@ -787,6 +891,8 @@ const PROTECTED_PREFIXES = ["/dashboard"];
 const ADMIN_PREFIXES = ["/dashboard/admin"];
 const PUBLIC_ROUTES: string[] = [];
 const ONBOARDING_ROUTE = "/welcome";
+const PASSWORD_CHANGE_ROUTE = "/dashboard/settings/security";
+const SECOND_FACTOR_SETUP_ROUTE = "/dashboard/settings/security";
 const REQUIRE_ONBOARDING = true;
 ```
 
@@ -804,6 +910,11 @@ const REQUIRE_ONBOARDING = true;
   explicit `false` gates: when the flag is missing (a backend from before it, or a preference row
   that can't be read) the gate is skipped rather than sending every user to `/welcome`. Deploy the
   backend before the frontend when both change.
+- **Restricted sessions:** a user whose `GET /v1/account` says `password_change_required` is kept
+  on `PASSWORD_CHANGE_ROUTE`, and then one with `second_factor_setup_required` on
+  `SECOND_FACTOR_SETUP_ROUTE`, matching what the API still answers
+  ([Account states](#account-states-and-user-management),
+  [Two-factor authentication](#two-factor-authentication)).
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, otherwise → `HOME_ROUTE`.
   The UI hides admin navigation for non-admins too, but the backend admin guard is the real check.
 - Everything else (landing page, marketing pages) is public. With a session cookie the guard still

@@ -99,6 +99,11 @@ export namespace AdminUsersModel.Detail {
 	export const Response = AdminUsersModel.SafeUser.extend({
 		active_sessions: z.number().int(),
 		api_keys: z.number().int(),
+		two_factor: z.object({
+			enabled: z.boolean(),
+			totp: z.boolean(),
+			recovery_codes_left: z.number().int(),
+		}),
 	});
 	export type Response = z.infer<typeof Response>;
 }

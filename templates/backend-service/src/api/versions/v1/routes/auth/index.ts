@@ -12,6 +12,7 @@ import { EmailService } from "../../../../utils/email";
 import { RateLimiter } from "../../../../utils/rateLimiter";
 import { Registration } from "../../../../utils/registration";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
+import { TwoFactor } from "../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../docs";
 import { AuthModel } from "./model";
 
@@ -43,6 +44,14 @@ const attemptsByUsername = new RateLimiter({
 	windowMs: LOGIN_WINDOW_MS,
 	max: LOGIN_USERNAME_ALERT_ATTEMPTS,
 });
+
+// Wrong second factors: per client, and per account (whoever tries has its password).
+const SECOND_FACTOR_WINDOW_MS = 15 * 60 * 1000;
+const secondFactorFailuresByClient = new RateLimiter({
+	windowMs: SECOND_FACTOR_WINDOW_MS,
+	max: 10,
+});
+const secondFactorFailuresByUser = new RateLimiter({ windowMs: SECOND_FACTOR_WINDOW_MS, max: 5 });
 
 let warnedAboutMissingClientIP = false;
 
@@ -89,14 +98,16 @@ router.post(
 
 	APIRouteSpec.unauthenticated({
 		summary: "User Login",
-		description: "Authenticate a user with their username and password",
+		description:
+			"Authenticate a user with their username and password. An account with a second factor answers 202 instead: finish with POST /auth/login/second-factor.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Login successful", AuthModel.Login.Response),
+			APIResponseSpec.accepted("Second factor required", AuthModel.SecondFactor.Pending),
 			APIResponseSpec.unauthorized("Unauthorized: Invalid username or password"),
 			APIResponseSpec.forbidden(
-				"The account is disabled / The temporary password has expired (only after the right password)",
+				"The account is disabled / The temporary password has expired / The second factor can't be checked (only after the right password)",
 			),
 			APIResponseSpec.tooManyRequests("Too many login attempts. Try again later."),
 		),
@@ -171,6 +182,13 @@ router.post(
 					return { refused: "temporary_password_expired" } as const;
 				}
 
+				// With a second factor, the password only starts the sign-in.
+				if (TwoFactor.isEnabled(user.id, tx)) {
+					const methods = TwoFactor.methods(user.id, tx);
+					if (methods.length === 0) return { refused: "second_factor_unavailable" } as const;
+					return { secondFactor: methods } as const;
+				}
+
 				const session = SessionHandler.createSession(user.id, tx, {
 					userAgent: c.req.header("User-Agent"),
 					ip: clientIP,
@@ -230,10 +248,34 @@ router.post(
 							c,
 							"This temporary password has expired. Ask an administrator for a new one.",
 						);
+					case "second_factor_unavailable":
+						// TOTP without AUTH_SECRET_KEY (or a changed one), and no recovery codes left.
+						AuditLog.recordFailure(c, {
+							action: "auth.login",
+							outcome: "denied",
+							target,
+							details: { reason: "second_factor_unavailable" },
+						});
+						return APIResponse.forbidden(
+							c,
+							"Your second factor can't be checked right now. Ask an administrator to reset it.",
+						);
 				}
 			}
 
 			releaseLoginAttempt();
+
+			if (outcome.secondFactor) {
+				const pending = TwoFactor.startSignIn({ userID: user.id, passwordHash: user.password_hash });
+				return APIResponse.accepted(c, "Second factor required", {
+					second_factor: {
+						token: pending.token,
+						methods: outcome.secondFactor,
+						expires_at: pending.expiresAt,
+					},
+				} satisfies AuthModel.SecondFactor.Pending);
+			}
+
 			const { session } = outcome;
 
 			return APIResponse.success(c, "Login successful", session satisfies AuthModel.Login.Response);
@@ -241,6 +283,147 @@ router.post(
 			Logger.error("Failed to create session", error.stack || error.message || error);
 			return APIResponse.serverError(c, "Failed to create session");
 		}
+	},
+);
+
+router.post(
+	"/login/second-factor",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Second sign-in step",
+		description:
+			"Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong codes, an account 5 within 15 minutes; then its owner gets an email.",
+		tags: [DOCS_TAGS.AUTHENTICATION],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.success("Login successful", AuthModel.Login.Response),
+			APIResponseSpec.unauthorized("Invalid code"),
+			APIResponseSpec.forbidden("The account is disabled / The temporary password has expired"),
+			APIResponseSpec.tooManyRequests("Too many wrong codes. Try again later."),
+		),
+	}),
+
+	zValidator("json", AuthModel.SecondFactor.Body),
+
+	async (c) => {
+		if (AuthHandler.AuthContext.get(c).type !== "unauthenticated") {
+			return APIResponse.forbidden(c, "You are already authenticated");
+		}
+
+		const { token, method, code } = c.req.valid("json");
+		const clientIP = getClientIP(c);
+		const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
+
+		const pending = TwoFactor.findSignIn(token);
+		if (!pending) {
+			return APIResponse.badRequest(c, "This sign-in has expired. Sign in again.");
+		}
+
+		const userKey = String(pending.userID);
+		const limits = [
+			[secondFactorFailuresByClient, clientKey],
+			[secondFactorFailuresByUser, userKey],
+		] as const;
+		for (const [limiter, key] of limits) {
+			if (key !== null && limiter.isLimited(key)) {
+				const retrySeconds = limiter.retryAfterSeconds(key);
+				c.header("Retry-After", retrySeconds.toString());
+				return APIResponse.tooManyRequests(c, `Too many wrong codes. Try again in ${retrySeconds}s`);
+			}
+		}
+
+		const outcome = DB.transaction((tx) => {
+			const user = tx
+				.select()
+				.from(DB.Tables.users)
+				.where(eq(DB.Tables.users.id, pending.userID))
+				.get();
+			// The password changed since: start over.
+			if (!user || user.password_hash !== pending.passwordHash) return { refused: "restart" } as const;
+			if (user.disabled_at !== null) return { refused: "disabled", user } as const;
+
+			const now = Date.now();
+			const temporaryPassword = user.temporary_password_expires_at !== null;
+			if (temporaryPassword && (user.temporary_password_expires_at ?? 0) <= now) {
+				return { refused: "temporary_password_expired", user } as const;
+			}
+
+			if (!TwoFactor.check(user.id, method, code, tx))
+				return { refused: "invalid_code", user } as const;
+
+			const session = SessionHandler.createSession(user.id, tx, {
+				userAgent: c.req.header("User-Agent"),
+				ip: clientIP,
+				passwordChangeRequired: temporaryPassword,
+				secondFactorAt: now,
+			});
+			tx
+				.update(DB.Tables.users)
+				.set({ last_login_at: now })
+				.where(eq(DB.Tables.users.id, user.id))
+				.run();
+
+			AuditLog.record(
+				c,
+				{
+					action: "auth.login",
+					actor: {
+						type: "user",
+						userID: user.id,
+						label: user.username,
+						authContextID: AuthUtils.getTokenParts(session.token)?.id,
+					},
+					details: { second_factor: method, ...(temporaryPassword ? { temporary_password: true } : {}) },
+				},
+				tx,
+			);
+			return { session } as const;
+		});
+
+		if (outcome.refused) {
+			if (outcome.refused === "restart") {
+				TwoFactor.finishSignIn(token);
+				return APIResponse.badRequest(c, "This sign-in has expired. Sign in again.");
+			}
+
+			const target = { type: "user", id: outcome.user.id, label: outcome.user.username } as const;
+			if (outcome.refused === "invalid_code") {
+				TwoFactor.failSignIn(token);
+				if (clientKey !== null) secondFactorFailuresByClient.hit(clientKey);
+				secondFactorFailuresByUser.hit(userKey);
+				AuditLog.recordFailure(c, {
+					action: "auth.login",
+					target,
+					details: { reason: "invalid_second_factor", second_factor: method },
+				});
+				// Once per window, when the account's limit is reached: someone knows the password.
+				if (secondFactorFailuresByUser.count(userKey) === secondFactorFailuresByUser.max) {
+					void EmailService.sendSecondFactorFailureEmail(outcome.user.email);
+				}
+				return APIResponse.unauthorized(c, "Invalid code");
+			}
+
+			TwoFactor.finishSignIn(token);
+			AuditLog.recordFailure(c, {
+				action: "auth.login",
+				outcome: "denied",
+				target,
+				details: { reason: outcome.refused },
+			});
+			return outcome.refused === "disabled"
+				? APIResponse.forbidden(c, "This account is disabled. Contact an administrator.")
+				: APIResponse.forbidden(
+						c,
+						"This temporary password has expired. Ask an administrator for a new one.",
+					);
+		}
+
+		TwoFactor.finishSignIn(token);
+		return APIResponse.success(
+			c,
+			"Login successful",
+			outcome.session satisfies AuthModel.Login.Response,
+		);
 	},
 );
 

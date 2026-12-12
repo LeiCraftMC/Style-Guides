@@ -791,6 +791,43 @@ See [10 › Email addresses](10-auth.md#email-addresses).
 **Rejected:** binding the link to the session that asked for it: signing out in between, or
 opening the mail on another device, would break it.
 
+## 46. Two-factor authentication is optional and can be required
+
+**Context:** Accounts were protected by their password alone. Delivr had begun TOTP and passkeys
+in a branch; the guide was to settle the design first.
+
+**Decision:** Each user may set up a second factor: an authenticator app (TOTP) and, with it,
+10 one-time recovery codes. `AUTH_REQUIRE_2FA` (`none`, `admins`, `all`; default `none`) makes it
+mandatory: such a session can only set one up until it has. A sign-in with a second factor answers
+202 after the password and gives the session after the code; the 200 response is unchanged.
+Sensitive actions need the second factor proven in the last 10 minutes ("sudo mode"): changing
+second factors, creating API keys, deleting the account. API keys don't need a second factor to
+be used. An admin can reset a user's second factors. Wrong codes are limited per sign-in, client
+and account; the account's limit emails its owner. See
+[10 › Two-factor authentication](10-auth.md#two-factor-authentication).
+
+**Rejected:**
+
+- A union in the 200 login response: every client would have to handle a shape it never asked for.
+- "Remember this device": sessions already last up to 30 days.
+- Codes by email or SMS: they prove less than an app, and need email or a provider.
+
+## 47. TOTP secrets are encrypted with a key outside the database
+
+**Context:** Unlike passwords, a TOTP secret can't be hashed: the server recomputes the codes from
+it. Whoever reads the database could generate any user's codes.
+
+**Decision:** Secrets are stored encrypted (AES-256-GCM, key derived with HKDF from
+`AUTH_SECRET_KEY`, bound to the user's id). TOTP is off until the key is set. Losing or changing it
+turns off every account's TOTP: recovery codes still sign in, and admins reset the accounts. See
+[10 › Two-factor authentication](10-auth.md#two-factor-authentication).
+
+**Rejected:**
+
+- Plaintext: a stolen database file or backup would reveal every secret.
+- A key file the app generates in its config directory: it would sit next to the data and go into
+  the same backups.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
