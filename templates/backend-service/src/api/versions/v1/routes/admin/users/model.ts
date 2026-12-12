@@ -102,6 +102,7 @@ export namespace AdminUsersModel.Detail {
 		two_factor: z.object({
 			enabled: z.boolean(),
 			totp: z.boolean(),
+			passkeys: z.number().int(),
 			recovery_codes_left: z.number().int(),
 		}),
 	});

@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccount2FaData, GetAccount2FaResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminSignupsData, GetAdminSignupsError, GetAdminSignupsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthMethodsData, GetAuthMethodsResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, GetAuthSignupAltchaData, GetAuthSignupAltchaError, GetAuthSignupAltchaResponse, PostAccount2FaConfirmData, PostAccount2FaConfirmError, PostAccount2FaConfirmResponse, PostAccount2FaRecoveryCodesData, PostAccount2FaRecoveryCodesError, PostAccount2FaRecoveryCodesResponse, PostAccount2FaTotpConfirmData, PostAccount2FaTotpConfirmError, PostAccount2FaTotpConfirmResponse, PostAccount2FaTotpData, PostAccount2FaTotpDisableData, PostAccount2FaTotpDisableError, PostAccount2FaTotpDisableResponse, PostAccount2FaTotpError, PostAccount2FaTotpResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountEmailVerifyData, PostAccountEmailVerifyError, PostAccountEmailVerifyResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveError, PostAdminSignupsBySignupIdApproveResponse, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectError, PostAdminSignupsBySignupIdRejectResponse, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetError, PostAdminUsersByUserId2FaResetResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthEmailConfirmData, PostAuthEmailConfirmError, PostAuthEmailConfirmResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorError, PostAuthLoginSecondFactorResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PostAuthSignupConfirmData, PostAuthSignupConfirmError, PostAuthSignupConfirmResponse, PostAuthSignupData, PostAuthSignupError, PostAuthSignupResendData, PostAuthSignupResendError, PostAuthSignupResendResponse, PostAuthSignupResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccount2FaData, GetAccount2FaResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountPasskeysData, GetAccountPasskeysResponse, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminSignupsData, GetAdminSignupsError, GetAdminSignupsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthMethodsData, GetAuthMethodsResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, GetAuthSignupAltchaData, GetAuthSignupAltchaError, GetAuthSignupAltchaResponse, PatchAccountPasskeysByPasskeyIdData, PatchAccountPasskeysByPasskeyIdError, PatchAccountPasskeysByPasskeyIdResponse, PostAccount2FaConfirmData, PostAccount2FaConfirmError, PostAccount2FaConfirmPasskeyData, PostAccount2FaConfirmPasskeyError, PostAccount2FaConfirmPasskeyOptionsData, PostAccount2FaConfirmPasskeyOptionsError, PostAccount2FaConfirmPasskeyOptionsResponse, PostAccount2FaConfirmPasskeyResponse, PostAccount2FaConfirmResponse, PostAccount2FaRecoveryCodesData, PostAccount2FaRecoveryCodesError, PostAccount2FaRecoveryCodesResponse, PostAccount2FaTotpConfirmData, PostAccount2FaTotpConfirmError, PostAccount2FaTotpConfirmResponse, PostAccount2FaTotpData, PostAccount2FaTotpDisableData, PostAccount2FaTotpDisableError, PostAccount2FaTotpDisableResponse, PostAccount2FaTotpError, PostAccount2FaTotpResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountEmailVerifyData, PostAccountEmailVerifyError, PostAccountEmailVerifyResponse, PostAccountPasskeysByPasskeyIdRemoveData, PostAccountPasskeysByPasskeyIdRemoveError, PostAccountPasskeysByPasskeyIdRemoveResponse, PostAccountPasskeysData, PostAccountPasskeysError, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsError, PostAccountPasskeysOptionsResponse, PostAccountPasskeysResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveError, PostAdminSignupsBySignupIdApproveResponse, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectError, PostAdminSignupsBySignupIdRejectResponse, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetError, PostAdminUsersByUserId2FaResetResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthEmailConfirmData, PostAuthEmailConfirmError, PostAuthEmailConfirmResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorError, PostAuthLoginSecondFactorPasskeyData, PostAuthLoginSecondFactorPasskeyError, PostAuthLoginSecondFactorPasskeyOptionsData, PostAuthLoginSecondFactorPasskeyOptionsError, PostAuthLoginSecondFactorPasskeyOptionsResponse, PostAuthLoginSecondFactorPasskeyResponse, PostAuthLoginSecondFactorResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthPasskeyData, PostAuthPasskeyError, PostAuthPasskeyOptionsData, PostAuthPasskeyOptionsError, PostAuthPasskeyOptionsResponse, PostAuthPasskeyResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PostAuthSignupConfirmData, PostAuthSignupConfirmError, PostAuthSignupConfirmResponse, PostAuthSignupData, PostAuthSignupError, PostAuthSignupResendData, PostAuthSignupResendError, PostAuthSignupResendResponse, PostAuthSignupResponse, PutAccountData, PutAccountError, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -36,10 +36,38 @@ export const postAuthLogin = <TComposable extends Composable = '$fetch', Default
 /**
  * Second sign-in step
  *
- * Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong codes, an account 5 within 15 minutes; then its owner gets an email.
+ * Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.
  */
 export const postAuthLoginSecondFactor = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginSecondFactorResponse = PostAuthLoginSecondFactorResponse>(options: Options<TComposable, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginSecondFactorResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginSecondFactorResponse | DefaultT, PostAuthLoginSecondFactorError, DefaultT>({
     url: '/auth/login/second-factor',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Passkey for the second sign-in step
+ *
+ * Options for navigator.credentials.get() that only the account's passkeys can answer, for a sign-in that POST /auth/login answered with 202.
+ */
+export const postAuthLoginSecondFactorPasskeyOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginSecondFactorPasskeyOptionsResponse = PostAuthLoginSecondFactorPasskeyOptionsResponse>(options: Options<TComposable, PostAuthLoginSecondFactorPasskeyOptionsData, PostAuthLoginSecondFactorPasskeyOptionsResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginSecondFactorPasskeyOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginSecondFactorPasskeyOptionsResponse | DefaultT, PostAuthLoginSecondFactorPasskeyOptionsError, DefaultT>({
+    url: '/auth/login/second-factor/passkey/options',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Second sign-in step with a passkey
+ *
+ * Finish a sign-in that POST /auth/login answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.
+ */
+export const postAuthLoginSecondFactorPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginSecondFactorPasskeyResponse = PostAuthLoginSecondFactorPasskeyResponse>(options: Options<TComposable, PostAuthLoginSecondFactorPasskeyData, PostAuthLoginSecondFactorPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginSecondFactorPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginSecondFactorPasskeyResponse | DefaultT, PostAuthLoginSecondFactorPasskeyError, DefaultT>({
+    url: '/auth/login/second-factor/passkey',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -188,6 +216,27 @@ export const postAuthSignupResend = <TComposable extends Composable = '$fetch', 
  */
 export const postAuthEmailConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthEmailConfirmResponse = PostAuthEmailConfirmResponse>(options: Options<TComposable, PostAuthEmailConfirmData, PostAuthEmailConfirmResponse, DefaultT>): RequestResult<TComposable, PostAuthEmailConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthEmailConfirmResponse | DefaultT, PostAuthEmailConfirmError, DefaultT>({
     url: '/auth/email/confirm',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sign in with a passkey: options
+ *
+ * Options for navigator.credentials.get() that any passkey of this app can answer, without a username; also for the browser's passkey autofill. Answer with POST /auth/passkey within 5 minutes.
+ */
+export const postAuthPasskeyOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthPasskeyOptionsResponse = PostAuthPasskeyOptionsResponse>(options: Options<TComposable, PostAuthPasskeyOptionsData, PostAuthPasskeyOptionsResponse, DefaultT>): RequestResult<TComposable, PostAuthPasskeyOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthPasskeyOptionsResponse | DefaultT, PostAuthPasskeyOptionsError, DefaultT>({ url: '/auth/passkey/options', ...options });
+
+/**
+ * Sign in with a passkey
+ *
+ * Sign in with what startAuthentication() returned for the options of POST /auth/passkey/options. The passkey checked the device's PIN or biometrics, so it counts as the second factor too.
+ */
+export const postAuthPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthPasskeyResponse = PostAuthPasskeyResponse>(options: Options<TComposable, PostAuthPasskeyData, PostAuthPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAuthPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthPasskeyResponse | DefaultT, PostAuthPasskeyError, DefaultT>({
+    url: '/auth/passkey',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -474,6 +523,103 @@ export const postAccount2FaConfirm = <TComposable extends Composable = '$fetch',
 });
 
 /**
+ * Confirm with a passkey: options
+ *
+ * Options for navigator.credentials.get() that only the account's passkeys can answer; answer with POST /account/2fa/confirm/passkey.
+ */
+export const postAccount2FaConfirmPasskeyOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaConfirmPasskeyOptionsResponse = PostAccount2FaConfirmPasskeyOptionsResponse>(options: Options<TComposable, PostAccount2FaConfirmPasskeyOptionsData, PostAccount2FaConfirmPasskeyOptionsResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaConfirmPasskeyOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaConfirmPasskeyOptionsResponse | DefaultT, PostAccount2FaConfirmPasskeyOptionsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/2fa/confirm/passkey/options',
+    ...options
+});
+
+/**
+ * Confirm with a passkey
+ *
+ * Prove the second factor again with a passkey, with what startAuthentication() returned for the options of POST /account/2fa/confirm/passkey/options.
+ */
+export const postAccount2FaConfirmPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaConfirmPasskeyResponse = PostAccount2FaConfirmPasskeyResponse>(options: Options<TComposable, PostAccount2FaConfirmPasskeyData, PostAccount2FaConfirmPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaConfirmPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaConfirmPasskeyResponse | DefaultT, PostAccount2FaConfirmPasskeyError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/2fa/confirm/passkey',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List passkeys
+ *
+ * The account's passkeys, oldest first.
+ */
+export const getAccountPasskeys = <TComposable extends Composable = '$fetch', DefaultT extends GetAccountPasskeysResponse = GetAccountPasskeysResponse>(options: Options<TComposable, GetAccountPasskeysData, GetAccountPasskeysResponse, DefaultT>): RequestResult<TComposable, GetAccountPasskeysResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAccountPasskeysResponse | DefaultT, unknown, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys',
+    ...options
+});
+
+/**
+ * Add a passkey
+ *
+ * Store the passkey startRegistration() made for the options of POST /account/passkeys/options. As the account's first second factor, it also creates recovery codes (shown only in this answer) and signs out the other sessions.
+ */
+export const postAccountPasskeys = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysResponse = PostAccountPasskeysResponse>(options: Options<TComposable, PostAccountPasskeysData, PostAccountPasskeysResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysResponse | DefaultT, PostAccountPasskeysError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Add a passkey: options
+ *
+ * Options for navigator.credentials.create(); answer with POST /account/passkeys within 5 minutes. Needs the current password, and an existing second factor confirmed in the last 10 minutes.
+ */
+export const postAccountPasskeysOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysOptionsResponse = PostAccountPasskeysOptionsResponse>(options: Options<TComposable, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, PostAccountPasskeysOptionsError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/options',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Rename a passkey
+ *
+ * Change the name the account's passkey list shows.
+ */
+export const patchAccountPasskeysByPasskeyId = <TComposable extends Composable = '$fetch', DefaultT extends PatchAccountPasskeysByPasskeyIdResponse = PatchAccountPasskeysByPasskeyIdResponse>(options: Options<TComposable, PatchAccountPasskeysByPasskeyIdData, PatchAccountPasskeysByPasskeyIdResponse, DefaultT>): RequestResult<TComposable, PatchAccountPasskeysByPasskeyIdResponse | DefaultT, DefaultT> => (options.client ?? client).patch<TComposable, PatchAccountPasskeysByPasskeyIdResponse | DefaultT, PatchAccountPasskeysByPasskeyIdError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/{passkeyId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a passkey
+ *
+ * Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one. Without a second factor left, the recovery codes go too.
+ */
+export const postAccountPasskeysByPasskeyIdRemove = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysByPasskeyIdRemoveResponse = PostAccountPasskeysByPasskeyIdRemoveResponse>(options: Options<TComposable, PostAccountPasskeysByPasskeyIdRemoveData, PostAccountPasskeysByPasskeyIdRemoveResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysByPasskeyIdRemoveResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysByPasskeyIdRemoveResponse | DefaultT, PostAccountPasskeysByPasskeyIdRemoveError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/passkeys/{passkeyId}/remove',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * List users (deprecated)
  *
  * Retrieve user accounts with optional role and search filters, as a plain array. Deprecated: use GET /admin/users/list, which also returns the total for paging.
@@ -619,7 +765,7 @@ export const putAdminUsersByUserIdPassword = <TComposable extends Composable = '
 /**
  * Reset two-factor authentication
  *
- * Remove all of a user's second factors and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.
+ * Remove all of a user's second factors (authenticator app, passkeys) and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.
  */
 export const postAdminUsersByUserId2FaReset = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserId2FaResetResponse = PostAdminUsersByUserId2FaResetResponse>(options: Options<TComposable, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserId2FaResetResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserId2FaResetResponse | DefaultT, PostAdminUsersByUserId2FaResetError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],

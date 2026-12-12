@@ -1,3 +1,4 @@
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
@@ -5,10 +6,13 @@ import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
+import { Passkeys } from "../../../../../utils/passkeys";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
+import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
+import { currentUser, refuseWrongPassword } from "../currentPassword";
 import { TwoFactorModel } from "./model";
 
 // Wrong codes when confirming, per account: whoever tries already has its session.
@@ -16,34 +20,6 @@ const codeFailuresByUser = new RateLimiter({ windowMs: 15 * 60 * 1000, max: 5 })
 
 const TOTP_UNAVAILABLE_MESSAGE = "This server doesn't offer authenticator apps";
 const INVALID_CODE_MESSAGE = "Invalid code";
-
-function currentUser(userID: number) {
-	const user = DB.instance()
-		.select()
-		.from(DB.Tables.users)
-		.where(eq(DB.Tables.users.id, userID))
-		.get();
-	if (!user) {
-		throw new Error("User not found but session exists");
-	}
-	return user;
-}
-
-/** A response when `password` is wrong (400, not 401: the frontend signs out on 401), else null. */
-async function refuseWrongPassword(
-	c: Context,
-	user: DB.Models.User,
-	password: string,
-	action: AuditLog.Action,
-) {
-	if (await Bun.password.verify(password, user.password_hash)) return null;
-	AuditLog.recordFailure(c, {
-		action,
-		target: { type: "user", id: user.id, label: user.username },
-		details: { reason: "wrong_current_password" },
-	});
-	return APIResponse.badRequest(c, "Current password is incorrect");
-}
 
 function tooManyCodes(c: Context, userKey: string) {
 	const retrySeconds = codeFailuresByUser.retryAfterSeconds(userKey);
@@ -78,6 +54,7 @@ router.get(
 			enabled: TwoFactor.isEnabled(session.user_id),
 			required: AuthUtils.isSecondFactorRequired(session.user_role),
 			totp: { available: TwoFactor.isTotpAvailable(), enabled: TwoFactor.hasTotp(session.user_id) },
+			passkeys: Passkeys.count(session.user_id),
 			recovery_codes_left: TwoFactor.recoveryCodesLeft(session.user_id),
 			confirmed_until: TwoFactor.confirmedUntil(session),
 		} satisfies TwoFactorModel.Status.Response);
@@ -416,6 +393,88 @@ router.post(
 
 		return APIResponse.success(c, "Second factor confirmed", {
 			confirmed_until: outcome.confirmedUntil ?? 0,
+		} satisfies TwoFactorModel.Confirm.Response);
+	},
+);
+
+router.post(
+	"/confirm/passkey/options",
+
+	APIRouteSpec.authenticated({
+		summary: "Confirm with a passkey: options",
+		description:
+			"Options for navigator.credentials.get() that only the account's passkeys can answer; answer with POST /account/2fa/confirm/passkey.",
+		tags: [DOCS_TAGS.ACCOUNT_TWO_FACTOR],
+
+		responses: APIResponseSpec.describeBasic(
+			APIResponseSpec.success("Passkey options created", WebAuthnModels.RequestOptions),
+			APIResponseSpec.conflict("Conflict: The account has no passkey"),
+		),
+	}),
+
+	async (c) => {
+		const session = AuthHandler.AuthContext.getAsSession(c);
+		if (Passkeys.count(session.user_id) === 0) {
+			return APIResponse.conflict(c, "Your account has no passkey");
+		}
+
+		const options = await Passkeys.authenticationOptions(
+			{ purpose: "confirm", sessionID: session.id },
+			session.user_id,
+		);
+		return APIResponse.success(c, "Passkey options created", options);
+	},
+);
+
+router.post(
+	"/confirm/passkey",
+
+	APIRouteSpec.authenticated({
+		summary: "Confirm with a passkey",
+		description:
+			"Prove the second factor again with a passkey, with what startAuthentication() returned for the options of POST /account/2fa/confirm/passkey/options.",
+		tags: [DOCS_TAGS.ACCOUNT_TWO_FACTOR],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.success("Second factor confirmed", TwoFactorModel.Confirm.Response),
+			APIResponseSpec.tooManyRequests("Too many wrong codes. Try again later."),
+		),
+	}),
+
+	zValidator("json", TwoFactorModel.ConfirmPasskey.Body),
+
+	async (c) => {
+		const session = AuthHandler.AuthContext.getAsSession(c);
+		const { response } = c.req.valid("json");
+
+		const userKey = String(session.user_id);
+		if (codeFailuresByUser.isLimited(userKey)) {
+			return tooManyCodes(c, userKey);
+		}
+
+		const verified = await Passkeys.verifyAuthentication(
+			response as AuthenticationResponseJSON,
+			{ purpose: "confirm", sessionID: session.id },
+			session.user_id,
+		);
+		const confirmedUntil = DB.transaction((tx) => {
+			// The passkey may have been removed while it was checked.
+			if (!verified || !Passkeys.recordUse(verified, tx)) return null;
+			return TwoFactor.confirmedUntil({ second_factor_at: TwoFactor.markConfirmed(session.id, tx) });
+		});
+
+		if (confirmedUntil === null) {
+			codeFailuresByUser.hit(userKey);
+			AuditLog.recordFailure(c, {
+				action: "two_factor.confirm",
+				target: { type: "user", id: session.user_id },
+				details: { reason: "invalid_passkey" },
+			});
+			return APIResponse.badRequest(c, "The passkey couldn't be verified");
+		}
+
+		return APIResponse.success(c, "Second factor confirmed", {
+			confirmed_until: confirmedUntil,
 		} satisfies TwoFactorModel.Confirm.Response);
 	},
 );

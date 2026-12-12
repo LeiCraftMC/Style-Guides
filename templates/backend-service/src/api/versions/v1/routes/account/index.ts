@@ -428,3 +428,4 @@ router.route("/", (await import("./sessions")).router);
 router.route("/", (await import("./email")).router);
 router.route("/", (await import("./preferences")).router);
 router.route("/", (await import("./two-factor")).router);
+router.route("/", (await import("./passkeys")).router);

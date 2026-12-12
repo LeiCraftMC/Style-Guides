@@ -1,4 +1,5 @@
 import z from "zod";
+import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 
 export namespace TwoFactorModel {
 	export const Method = z.enum(["totp", "recovery_code"]);
@@ -24,6 +25,7 @@ export namespace TwoFactorModel.Status {
 			available: z.boolean().describe("Whether the server offers TOTP (AUTH_SECRET_KEY is set)"),
 			enabled: z.boolean(),
 		}),
+		passkeys: z.number().int().describe("How many passkeys the account has"),
 		recovery_codes_left: z.number().int(),
 		confirmed_until: z
 			.number()
@@ -61,6 +63,11 @@ export namespace TwoFactorModel.RecoveryCodes {
 		recovery_codes: z.array(z.string()).describe("Shown only now; the old codes stop working"),
 	});
 	export type Response = z.infer<typeof Response>;
+}
+
+export namespace TwoFactorModel.ConfirmPasskey {
+	export const Body = z.object({ response: WebAuthnModels.AuthenticationResponse });
+	export type Body = z.infer<typeof Body>;
 }
 
 export namespace TwoFactorModel.Confirm {

@@ -828,6 +828,27 @@ turns off every account's TOTP: recovery codes still sign in, and admins reset t
 - A key file the app generates in its config directory: it would sit next to the data and go into
   the same backups.
 
+## 48. Passkeys sign in on their own and are a second factor
+
+**Context:** Passkeys are phishing-resistant: they work only on the site they were made for. Each
+use proves the device (something you have) and its PIN or biometrics (something you are or know).
+
+**Decision:** A passkey signs in on its own, without a username, and is a second factor after a
+password. The server requires user verification, so either use counts as both factors. The login
+page offers a button and the browser's autofill. Passkeys follow the second-factor rules: adding or
+removing one needs the current password and a recent second factor; the first one creates the
+recovery codes. Accounts keep their password. The relying party is `APP_URL`'s host unless
+`AUTH_PASSKEY_RP_ID` says otherwise. Challenges live in memory, work once and are bound to their
+purpose. See [10 › Passkeys](10-auth.md#passkeys).
+
+**Rejected:**
+
+- Accounts without a password: recovery and admin resets still assume one; maybe later.
+- Attestation (checking who made the authenticator): it says nothing about the user, and most
+  synced passkeys don't provide it.
+- Passkey names from the FIDO metadata service: the server would have to download it. The
+  frontend suggests the browser and system instead ("Firefox on Windows").
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

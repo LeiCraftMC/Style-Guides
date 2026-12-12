@@ -43,6 +43,8 @@ export namespace AuditLog {
 		"two_factor.totp_disable",
 		"two_factor.recovery_codes",
 		"two_factor.confirm",
+		"passkey.create",
+		"passkey.delete",
 		"user.create",
 		"user.update",
 		"user.disable",
@@ -64,7 +66,14 @@ export namespace AuditLog {
 	export const OUTCOMES = ["success", "failure", "denied"] as const;
 	export type Outcome = (typeof OUTCOMES)[number];
 
-	export const TARGET_TYPES = ["user", "session", "api_key", "invitation", "signup"] as const;
+	export const TARGET_TYPES = [
+		"user",
+		"session",
+		"api_key",
+		"invitation",
+		"signup",
+		"passkey",
+	] as const;
 	export type TargetType = (typeof TARGET_TYPES)[number];
 
 	export interface Target {

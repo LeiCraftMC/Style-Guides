@@ -8,7 +8,7 @@ type HeadersInit = RequestInit["headers"];
 export async function makeAPIRequest<ReturnBody = any>(
 	path: string,
 	opts: {
-		method?: "GET" | "POST" | "PUT" | "DELETE";
+		method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 		authToken?: string;
 		body?: Record<string, any>;
 		expectedBodySchema?: ZodType<ReturnBody>;

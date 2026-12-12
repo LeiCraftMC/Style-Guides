@@ -30,6 +30,7 @@ my-service/
 │   │   │   ├── api-res.ts          # `APIResponse` — envelope helpers + Schema/Utils/Types
 │   │   │   ├── auditLog.ts         # `AuditLog` — the security trail
 │   │   │   ├── invitations.ts      # `Invitations` — admin invitations
+│   │   │   ├── passkeys.ts         # `Passkeys` — WebAuthn
 │   │   │   ├── registration.ts     # `Registration` — sign-up mode, email links
 │   │   │   ├── twoFactor.ts        # `TwoFactor` — TOTP, recovery codes, sudo mode
 │   │   │   ├── apiVersionRouter.ts # `APIVersionRouter` base class
@@ -40,14 +41,14 @@ my-service/
 │   │   │   ├── email.ts            # `EmailService` (nodemailer)
 │   │   │   ├── metadata.ts         # runtime metadata (key/value table)
 │   │   │   ├── preferences.ts      # user preferences
-│   │   │   └── shared-models/{accountData,api-helper-models,commonPasswords}.ts
+│   │   │   └── shared-models/{accountData,api-helper-models,commonPasswords,webauthn}.ts
 │   │   └── versions/v1/
 │   │       ├── index.ts            # `APIv1Router` — openAPIConfig + one router (auth middleware, mounts routes)
 │   │       ├── docs/index.ts       # `DOCS_TAGS`
 │   │       ├── middleware/auth.ts  # `authMiddlewareV1`
 │   │       └── routes/
-│   │           ├── auth/{index,model}.ts        + reset-password/, invitations/, signup/{index,model}.ts, email/
-│   │           ├── account/{index,model}.ts     + apikeys/, preferences/, sessions/, email/, two-factor/{index,model}.ts
+│   │           ├── auth/{index,model}.ts        + reset-password/, invitations/, signup/, email/, passkey/
+│   │           ├── account/{index,model,currentPassword}.ts + apikeys/, preferences/, sessions/, email/, two-factor/, passkeys/
 │   │           └── admin/index.ts               + users/, invitations/, signups/, audit-log/{index,model}.ts
 │   ├── db/{index,schema,utils}.ts  # `DB` (DB.Tables / DB.Models) + Drizzle schema + SQLUtils
 │   ├── tasks/{index,sampleTask,utils}.ts        # `TaskScheduler` — persisted background tasks
@@ -69,8 +70,8 @@ my-service/
 ├── tests/
 │   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
 │   ├── foundations.test.ts  invitations.test.ts  registration.test.ts  security-rules.test.ts
-│   ├── two-factor.test.ts
-│   └── helpers/{api,preload,seed,memory-transport}.ts
+│   ├── two-factor.test.ts  passkeys.test.ts
+│   └── helpers/{api,preload,seed,memory-transport,passkey}.ts
 ├── docker/{Dockerfile, docker-compose.yml}      # binary + drizzle/migrations on debian:stable-slim
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
 ├── package.json  bun.lock  bunfig.toml  biome.json  example.env  .gitignore
@@ -109,7 +110,7 @@ my-app/
 │   │   ├── useAPI.ts  updateAPIClient.ts  useAppCookies.ts  useRuntimeAppConfigs.ts
 │   │   ├── useAwaitedComputed.ts  usePageSeo.ts  useDefaultOnFormError.ts  useGravatarURL.ts
 │   │   ├── useSubrouterInjectedData.ts  useSubrouterPathDynamics.ts
-│   │   └── useAuthMethods.ts  useSecondFactorConfirmation.ts
+│   │   └── useAuthMethods.ts  useSecondFactorConfirmation.ts  usePasskeys.ts
 │   ├── layouts/{default,auth,dashboard,onboarding}.vue
 │   ├── middleware/{auth.global,rewrites.global}.ts
 │   ├── pages/
@@ -204,7 +205,7 @@ my-app/
 ├── tests/
 │   ├── accounts.test.ts  api-routes-v1.test.ts  audit-log.test.ts  email.test.ts
 │   ├── foundations.test.ts  invitations.test.ts  registration.test.ts  security-rules.test.ts
-│   ├── two-factor.test.ts  safe-redirect-path.test.ts
+│   ├── two-factor.test.ts  passkeys.test.ts  safe-redirect-path.test.ts
 │   ├── audit-log-display.test.ts  format.test.ts  account-rules.test.ts
 │   └── helpers/{api,preload,seed,memory-transport}.ts
 ├── public/{favicon.ico, robots.txt, static/logo/icon.{png,svg}, static/utils/sitemap.xml}

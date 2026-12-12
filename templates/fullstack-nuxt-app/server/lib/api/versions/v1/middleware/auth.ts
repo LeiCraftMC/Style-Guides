@@ -11,6 +11,7 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/invitations",
 	"/v1/auth/email",
 	"/v1/auth/methods",
+	"/v1/auth/passkey",
 ];
 
 // What a session signed in with a temporary password may do until the password is changed,
@@ -31,6 +32,9 @@ const SECOND_FACTOR_SETUP_ROUTES = [
 	"GET /v1/account/2fa",
 	"POST /v1/account/2fa/totp",
 	"POST /v1/account/2fa/totp/confirm",
+	"GET /v1/account/passkeys",
+	"POST /v1/account/passkeys/options",
+	"POST /v1/account/passkeys",
 ];
 
 // `c.req.path` is the full request path. Compare from `/v1/` on, so this also works when the

@@ -57,6 +57,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 					DOCS_TAGS.ACCOUNT_PREFERENCES,
 					DOCS_TAGS.ACCOUNT_SESSIONS,
 					DOCS_TAGS.ACCOUNT_TWO_FACTOR,
+					DOCS_TAGS.ACCOUNT_PASSKEYS,
 					DOCS_TAGS.AUTHENTICATION,
 				],
 			},
@@ -106,7 +107,15 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				"x-displayName": "Two-Factor Authentication",
 				summary: "Two-Factor Authentication",
 				parent: DOCS_TAGS.ACCOUNT,
-				description: "Second factors: an authenticator app (TOTP) and recovery codes",
+				description: "Second factors: an authenticator app (TOTP), passkeys and recovery codes",
+			},
+			{
+				name: DOCS_TAGS.ACCOUNT_PASSKEYS,
+				// @ts-ignore
+				"x-displayName": "Passkeys",
+				summary: "Passkeys",
+				parent: DOCS_TAGS.ACCOUNT,
+				description: "The account's passkeys: add, rename, remove",
 			},
 
 			{

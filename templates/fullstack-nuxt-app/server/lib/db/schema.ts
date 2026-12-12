@@ -40,10 +40,17 @@ export const users = sqliteTable(
 		// sign-in and stops working at this time.
 		temporary_password_expires_at: integer(),
 
+		// The user's handle for passkeys (WebAuthn `user.id`, random, base64url), set with the first
+		// passkey: an authenticator keeps one passkey per handle.
+		webauthn_user_id: text(),
+
 		created_at: SQLUtils.getCreatedAtColumn(),
 	},
-	// Also keeps out emails that differ only in case, whatever code wrote them.
-	(table) => [uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`)],
+	(table) => [
+		// Also keeps out emails that differ only in case, whatever code wrote them.
+		uniqueIndex("users_email_lower_unique").on(sql`lower(${table.email})`),
+		uniqueIndex("users_webauthn_user_id_unique").on(table.webauthn_user_id),
+	],
 );
 
 /**
@@ -177,6 +184,35 @@ export const totpAuthenticators = sqliteTable("totp_authenticators", {
 	last_used_step: integer(),
 	created_at: SQLUtils.getCreatedAtColumn(),
 });
+
+/**
+ * A user's passkeys (docs/10 › Passkeys).
+ *
+ * @deprecated Use DB.Tables.passkeys to access this table.
+ */
+export const passkeys = sqliteTable(
+	"passkeys",
+	{
+		// The credential ID, base64url.
+		id: text().primaryKey(),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// The user's name for it, e.g. the browser and system it was made on.
+		name: text().notNull(),
+		// The COSE public key, base64url.
+		public_key: text().notNull(),
+		// The authenticator's signature counter; 0 for most passkeys, which don't count.
+		counter: integer().notNull().default(0),
+		// JSON array of how the browser reaches it ("internal", "hybrid", …).
+		transports: text(),
+		// Synced between devices (a password manager or cloud keychain) rather than bound to one.
+		backed_up: integer({ mode: "boolean" }).notNull().default(false),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		last_used_at: integer(),
+	},
+	(table) => [index("passkeys_user_id_idx").on(table.user_id)],
+);
 
 /**
  * One-time codes for signing in without the second factor (docs/10 › Two-factor authentication).

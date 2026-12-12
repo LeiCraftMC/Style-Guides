@@ -342,6 +342,7 @@ app/
     useAwaitedComputed.ts  usePageSeo.ts  useSubrouterInjectedData.ts
     useSubrouterPathDynamics.ts  useDefaultOnFormError.ts  useGravatarURL.ts  useAuthMethods.ts
     useSecondFactorConfirmation.ts   # "sudo mode": asks for the second factor before sensitive actions
+    usePasskeys.ts                   # passkeys in the browser (@simplewebauthn/browser)
   layouts/{default,auth,onboarding,dashboard}.vue
   middleware/{auth.global,rewrites.global}.ts
   pages/

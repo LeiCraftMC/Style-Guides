@@ -1,7 +1,9 @@
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../db";
+import type { DrizzleDB } from "../../../../../db/utils";
 import { Logger } from "../../../../../utils/logger";
 import { Altcha } from "../../../../utils/altcha";
 import { APIResponse } from "../../../../utils/api-res";
@@ -9,8 +11,10 @@ import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
 import { EmailService } from "../../../../utils/email";
+import { Passkeys } from "../../../../utils/passkeys";
 import { RateLimiter } from "../../../../utils/rateLimiter";
 import { Registration } from "../../../../utils/registration";
+import { WebAuthnModels } from "../../../../utils/shared-models/webauthn";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../docs";
@@ -92,6 +96,136 @@ function tryRegisterLoginAttempt(clientIP: string | null, username: string): (()
 }
 
 export const router = new Hono().basePath("/auth");
+
+const SIGN_IN_EXPIRED_MESSAGE = "This sign-in has expired. Sign in again.";
+
+/** A 429 when the client or the account has used up its wrong second factors, else `null`. */
+function refuseLimitedSecondFactor(c: Context, pending: TwoFactor.PendingSignIn) {
+	const clientIP = getClientIP(c);
+	const limits = [
+		[secondFactorFailuresByClient, clientIP === null ? null : getClientRateLimitKey(clientIP)],
+		[secondFactorFailuresByUser, String(pending.userID)],
+	] as const;
+	for (const [limiter, key] of limits) {
+		if (key !== null && limiter.isLimited(key)) {
+			const retrySeconds = limiter.retryAfterSeconds(key);
+			c.header("Retry-After", retrySeconds.toString());
+			return APIResponse.tooManyRequests(c, `Too many wrong codes. Try again in ${retrySeconds}s`);
+		}
+	}
+	return null;
+}
+
+/**
+ * Finish a sign-in that waits for its second factor: `prove` checks it in the transaction that
+ * creates the session. A wrong one counts against the sign-in, the client and the account.
+ */
+function finishPendingSignIn(
+	c: Context,
+	token: string,
+	pending: TwoFactor.PendingSignIn,
+	method: TwoFactor.Method,
+	prove: (tx: DrizzleDB, user: DB.Models.User) => boolean,
+) {
+	const clientIP = getClientIP(c);
+	const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
+	const userKey = String(pending.userID);
+
+	const outcome = DB.transaction((tx) => {
+		const user = tx
+			.select()
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.id, pending.userID))
+			.get();
+		// The password changed since: start over.
+		if (!user || user.password_hash !== pending.passwordHash) return { refused: "restart" } as const;
+		if (user.disabled_at !== null) return { refused: "disabled", user } as const;
+
+		const now = Date.now();
+		const temporaryPassword = user.temporary_password_expires_at !== null;
+		if (temporaryPassword && (user.temporary_password_expires_at ?? 0) <= now) {
+			return { refused: "temporary_password_expired", user } as const;
+		}
+
+		if (!prove(tx, user)) return { refused: "invalid_code", user } as const;
+
+		const session = SessionHandler.createSession(user.id, tx, {
+			userAgent: c.req.header("User-Agent"),
+			ip: clientIP,
+			passwordChangeRequired: temporaryPassword,
+			secondFactorAt: now,
+		});
+		tx
+			.update(DB.Tables.users)
+			.set({ last_login_at: now })
+			.where(eq(DB.Tables.users.id, user.id))
+			.run();
+
+		AuditLog.record(
+			c,
+			{
+				action: "auth.login",
+				actor: {
+					type: "user",
+					userID: user.id,
+					label: user.username,
+					authContextID: AuthUtils.getTokenParts(session.token)?.id,
+				},
+				details: { second_factor: method, ...(temporaryPassword ? { temporary_password: true } : {}) },
+			},
+			tx,
+		);
+		return { session } as const;
+	});
+
+	if (outcome.refused) {
+		if (outcome.refused === "restart") {
+			TwoFactor.finishSignIn(token);
+			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
+		}
+
+		const target = { type: "user", id: outcome.user.id, label: outcome.user.username } as const;
+		if (outcome.refused === "invalid_code") {
+			TwoFactor.failSignIn(token);
+			if (clientKey !== null) secondFactorFailuresByClient.hit(clientKey);
+			secondFactorFailuresByUser.hit(userKey);
+			AuditLog.recordFailure(c, {
+				action: "auth.login",
+				target,
+				details: { reason: "invalid_second_factor", second_factor: method },
+			});
+			// Once per window, when the account's limit is reached: someone knows the password.
+			if (secondFactorFailuresByUser.count(userKey) === secondFactorFailuresByUser.max) {
+				void EmailService.sendSecondFactorFailureEmail(outcome.user.email);
+			}
+			return APIResponse.unauthorized(
+				c,
+				method === "passkey" ? "The passkey couldn't be verified" : "Invalid code",
+			);
+		}
+
+		TwoFactor.finishSignIn(token);
+		AuditLog.recordFailure(c, {
+			action: "auth.login",
+			outcome: "denied",
+			target,
+			details: { reason: outcome.refused },
+		});
+		return outcome.refused === "disabled"
+			? APIResponse.forbidden(c, "This account is disabled. Contact an administrator.")
+			: APIResponse.forbidden(
+					c,
+					"This temporary password has expired. Ask an administrator for a new one.",
+				);
+	}
+
+	TwoFactor.finishSignIn(token);
+	return APIResponse.success(
+		c,
+		"Login successful",
+		outcome.session satisfies AuthModel.Login.Response,
+	);
+}
 
 router.post(
 	"/login",
@@ -292,7 +426,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Second sign-in step",
 		description:
-			"Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong codes, an account 5 within 15 minutes; then its owner gets an email.",
+			"Finish a sign-in that POST /auth/login answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -311,118 +445,108 @@ router.post(
 		}
 
 		const { token, method, code } = c.req.valid("json");
-		const clientIP = getClientIP(c);
-		const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
-
 		const pending = TwoFactor.findSignIn(token);
 		if (!pending) {
-			return APIResponse.badRequest(c, "This sign-in has expired. Sign in again.");
+			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
 		}
 
-		const userKey = String(pending.userID);
-		const limits = [
-			[secondFactorFailuresByClient, clientKey],
-			[secondFactorFailuresByUser, userKey],
-		] as const;
-		for (const [limiter, key] of limits) {
-			if (key !== null && limiter.isLimited(key)) {
-				const retrySeconds = limiter.retryAfterSeconds(key);
-				c.header("Retry-After", retrySeconds.toString());
-				return APIResponse.tooManyRequests(c, `Too many wrong codes. Try again in ${retrySeconds}s`);
-			}
+		return (
+			refuseLimitedSecondFactor(c, pending) ??
+			finishPendingSignIn(c, token, pending, method, (tx, user) =>
+				TwoFactor.check(user.id, method, code, tx),
+			)
+		);
+	},
+);
+
+router.post(
+	"/login/second-factor/passkey/options",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Passkey for the second sign-in step",
+		description:
+			"Options for navigator.credentials.get() that only the account's passkeys can answer, for a sign-in that POST /auth/login answered with 202.",
+		tags: [DOCS_TAGS.AUTHENTICATION],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.success("Passkey options created", WebAuthnModels.RequestOptions),
+			APIResponseSpec.conflict("Conflict: The account has no passkey"),
+		),
+	}),
+
+	zValidator("json", AuthModel.SecondFactor.Passkey.OptionsBody),
+
+	async (c) => {
+		if (AuthHandler.AuthContext.get(c).type !== "unauthenticated") {
+			return APIResponse.forbidden(c, "You are already authenticated");
 		}
 
-		const outcome = DB.transaction((tx) => {
-			const user = tx
-				.select()
-				.from(DB.Tables.users)
-				.where(eq(DB.Tables.users.id, pending.userID))
-				.get();
-			// The password changed since: start over.
-			if (!user || user.password_hash !== pending.passwordHash) return { refused: "restart" } as const;
-			if (user.disabled_at !== null) return { refused: "disabled", user } as const;
-
-			const now = Date.now();
-			const temporaryPassword = user.temporary_password_expires_at !== null;
-			if (temporaryPassword && (user.temporary_password_expires_at ?? 0) <= now) {
-				return { refused: "temporary_password_expired", user } as const;
-			}
-
-			if (!TwoFactor.check(user.id, method, code, tx))
-				return { refused: "invalid_code", user } as const;
-
-			const session = SessionHandler.createSession(user.id, tx, {
-				userAgent: c.req.header("User-Agent"),
-				ip: clientIP,
-				passwordChangeRequired: temporaryPassword,
-				secondFactorAt: now,
-			});
-			tx
-				.update(DB.Tables.users)
-				.set({ last_login_at: now })
-				.where(eq(DB.Tables.users.id, user.id))
-				.run();
-
-			AuditLog.record(
-				c,
-				{
-					action: "auth.login",
-					actor: {
-						type: "user",
-						userID: user.id,
-						label: user.username,
-						authContextID: AuthUtils.getTokenParts(session.token)?.id,
-					},
-					details: { second_factor: method, ...(temporaryPassword ? { temporary_password: true } : {}) },
-				},
-				tx,
-			);
-			return { session } as const;
-		});
-
-		if (outcome.refused) {
-			if (outcome.refused === "restart") {
-				TwoFactor.finishSignIn(token);
-				return APIResponse.badRequest(c, "This sign-in has expired. Sign in again.");
-			}
-
-			const target = { type: "user", id: outcome.user.id, label: outcome.user.username } as const;
-			if (outcome.refused === "invalid_code") {
-				TwoFactor.failSignIn(token);
-				if (clientKey !== null) secondFactorFailuresByClient.hit(clientKey);
-				secondFactorFailuresByUser.hit(userKey);
-				AuditLog.recordFailure(c, {
-					action: "auth.login",
-					target,
-					details: { reason: "invalid_second_factor", second_factor: method },
-				});
-				// Once per window, when the account's limit is reached: someone knows the password.
-				if (secondFactorFailuresByUser.count(userKey) === secondFactorFailuresByUser.max) {
-					void EmailService.sendSecondFactorFailureEmail(outcome.user.email);
-				}
-				return APIResponse.unauthorized(c, "Invalid code");
-			}
-
-			TwoFactor.finishSignIn(token);
-			AuditLog.recordFailure(c, {
-				action: "auth.login",
-				outcome: "denied",
-				target,
-				details: { reason: outcome.refused },
-			});
-			return outcome.refused === "disabled"
-				? APIResponse.forbidden(c, "This account is disabled. Contact an administrator.")
-				: APIResponse.forbidden(
-						c,
-						"This temporary password has expired. Ask an administrator for a new one.",
-					);
+		const { token } = c.req.valid("json");
+		const pending = TwoFactor.findSignIn(token);
+		if (!pending) {
+			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
+		}
+		if (Passkeys.count(pending.userID) === 0) {
+			return APIResponse.conflict(c, "The account has no passkey");
 		}
 
-		TwoFactor.finishSignIn(token);
-		return APIResponse.success(
+		const options = await Passkeys.authenticationOptions(
+			{ purpose: "second-factor", signInToken: token },
+			pending.userID,
+		);
+		return APIResponse.success(c, "Passkey options created", options);
+	},
+);
+
+router.post(
+	"/login/second-factor/passkey",
+
+	APIRouteSpec.unauthenticated({
+		summary: "Second sign-in step with a passkey",
+		description:
+			"Finish a sign-in that POST /auth/login answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.",
+		tags: [DOCS_TAGS.AUTHENTICATION],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.success("Login successful", AuthModel.Login.Response),
+			APIResponseSpec.unauthorized("The passkey couldn't be verified"),
+			APIResponseSpec.forbidden("The account is disabled / The temporary password has expired"),
+			APIResponseSpec.tooManyRequests("Too many wrong codes. Try again later."),
+		),
+	}),
+
+	zValidator("json", AuthModel.SecondFactor.Passkey.Body),
+
+	async (c) => {
+		if (AuthHandler.AuthContext.get(c).type !== "unauthenticated") {
+			return APIResponse.forbidden(c, "You are already authenticated");
+		}
+
+		const { token, response } = c.req.valid("json");
+		const pending = TwoFactor.findSignIn(token);
+		if (!pending) {
+			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
+		}
+		const limited = refuseLimitedSecondFactor(c, pending);
+		if (limited) return limited;
+
+		const verified = await Passkeys.verifyAuthentication(
+			response as AuthenticationResponseJSON,
+			{ purpose: "second-factor", signInToken: token },
+			pending.userID,
+		);
+		// The sign-in may have ended while the passkey was checked.
+		const current = TwoFactor.findSignIn(token);
+		if (!current) {
+			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
+		}
+
+		return finishPendingSignIn(
 			c,
-			"Login successful",
-			outcome.session satisfies AuthModel.Login.Response,
+			token,
+			current,
+			"passkey",
+			(tx) => verified !== null && Passkeys.recordUse(verified, tx),
 		);
 	},
 );
@@ -447,7 +571,7 @@ router.get(
 			registration: Registration.mode(),
 			email: EmailService.isEnabled(),
 			altcha: Registration.mode() !== "closed" && Altcha.isEnabled(),
-			passkeys: false,
+			passkeys: true,
 			providers: [],
 		} satisfies AuthModel.Methods.Response);
 	},
@@ -520,3 +644,4 @@ router.route("/", (await import("./reset-password")).router);
 router.route("/", (await import("./invitations")).router);
 router.route("/", (await import("./signup")).router);
 router.route("/", (await import("./email")).router);
+router.route("/", (await import("./passkey")).router);

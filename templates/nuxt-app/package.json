@@ -23,6 +23,7 @@
 		"@hey-api/nuxt": "^0.2.1",
 		"@hey-api/openapi-ts": "^0.99.0",
 		"@nuxt/ui": "^4.13.1",
+		"@simplewebauthn/browser": "^14.2.0",
 		"altcha": "^3.9.0",
 		"nuxt": "^4.7.1",
 		"uqr": "^0.1.3",

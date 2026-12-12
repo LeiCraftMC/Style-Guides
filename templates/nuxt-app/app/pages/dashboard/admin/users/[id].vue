@@ -107,7 +107,14 @@ async function onDeleted() {
 									<dt class="text-slate-400">Two-factor</dt>
 									<dd class="mt-1 text-white">
 										<template v-if="user.two_factor.enabled">
-											On ({{ user.two_factor.recovery_codes_left }} recovery codes left)
+											{{
+												[
+													user.two_factor.totp ? "authenticator app" : null,
+													user.two_factor.passkeys ? `${user.two_factor.passkeys} passkeys` : null,
+												]
+													.filter(Boolean)
+													.join(", ")
+											}}; {{ user.two_factor.recovery_codes_left }} recovery codes left
 										</template>
 										<template v-else>Off</template>
 									</dd>

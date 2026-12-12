@@ -28,7 +28,11 @@ export const zPostAuthLoginResponse = z.union([
         data: z.object({
             second_factor: z.object({
                 token: z.string(),
-                methods: z.array(z.enum(['totp', 'recovery_code'])),
+                methods: z.array(z.enum([
+                    'totp',
+                    'passkey',
+                    'recovery_code'
+                ])),
                 expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
             })
         })
@@ -45,6 +49,55 @@ export const zPostAuthLoginSecondFactorBody = z.object({
  * Login successful
  */
 export const zPostAuthLoginSecondFactorResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Login successful'),
+    data: z.object({
+        user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        user_role: z.enum(['admin', 'user']),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_change_required: z.boolean(),
+        token: z.string()
+    })
+});
+
+export const zPostAuthLoginSecondFactorPasskeyOptionsBody = z.object({
+    token: z.string().min(1).max(256)
+});
+
+/**
+ * Passkey options created
+ */
+export const zPostAuthLoginSecondFactorPasskeyOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey options created'),
+    data: z.object({
+        challenge: z.string()
+    })
+});
+
+export const zPostAuthLoginSecondFactorPasskeyBody = z.object({
+    token: z.string().min(1).max(256),
+    response: z.object({
+        id: z.string().max(16384),
+        rawId: z.string().max(16384),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string().max(16384),
+            authenticatorData: z.string().max(16384),
+            signature: z.string().max(16384),
+            userHandle: z.string().max(16384).optional()
+        }),
+        authenticatorAttachment: z.string().max(32).optional()
+    })
+});
+
+/**
+ * Login successful
+ */
+export const zPostAuthLoginSecondFactorPasskeyResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Login successful'),
@@ -276,6 +329,50 @@ export const zPostAuthEmailConfirmResponse = z.object({
     code: z.literal(200),
     message: z.literal('Email address confirmed'),
     data: z.null()
+});
+
+/**
+ * Passkey options created
+ */
+export const zPostAuthPasskeyOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey options created'),
+    data: z.object({
+        challenge: z.string()
+    })
+});
+
+export const zPostAuthPasskeyBody = z.object({
+    response: z.object({
+        id: z.string().max(16384),
+        rawId: z.string().max(16384),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string().max(16384),
+            authenticatorData: z.string().max(16384),
+            signature: z.string().max(16384),
+            userHandle: z.string().max(16384).optional()
+        }),
+        authenticatorAttachment: z.string().max(32).optional()
+    })
+});
+
+/**
+ * Login successful
+ */
+export const zPostAuthPasskeyResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Login successful'),
+    data: z.object({
+        user_id: z.int().gte(-9007199254740991).lte(9007199254740991),
+        user_role: z.enum(['admin', 'user']),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        password_change_required: z.boolean(),
+        token: z.string()
+    })
 });
 
 /**
@@ -534,6 +631,7 @@ export const zGetAccount2FaResponse = z.object({
             available: z.boolean(),
             enabled: z.boolean()
         }),
+        passkeys: z.int().gte(-9007199254740991).lte(9007199254740991),
         recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991),
         confirmed_until: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
@@ -619,6 +717,153 @@ export const zPostAccount2FaConfirmResponse = z.object({
     })
 });
 
+/**
+ * Passkey options created
+ */
+export const zPostAccount2FaConfirmPasskeyOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey options created'),
+    data: z.object({
+        challenge: z.string()
+    })
+});
+
+export const zPostAccount2FaConfirmPasskeyBody = z.object({
+    response: z.object({
+        id: z.string().max(16384),
+        rawId: z.string().max(16384),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string().max(16384),
+            authenticatorData: z.string().max(16384),
+            signature: z.string().max(16384),
+            userHandle: z.string().max(16384).optional()
+        }),
+        authenticatorAttachment: z.string().max(32).optional()
+    })
+});
+
+/**
+ * Second factor confirmed
+ */
+export const zPostAccount2FaConfirmPasskeyResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Second factor confirmed'),
+    data: z.object({
+        confirmed_until: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+/**
+ * Passkeys retrieved successfully
+ */
+export const zGetAccountPasskeysResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkeys retrieved successfully'),
+    data: z.array(z.object({
+        id: z.string(),
+        name: z.string(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        backed_up: z.boolean()
+    }))
+});
+
+export const zPostAccountPasskeysBody = z.object({
+    response: z.object({
+        id: z.string().max(16384),
+        rawId: z.string().max(16384),
+        type: z.literal('public-key'),
+        response: z.object({
+            clientDataJSON: z.string().max(16384),
+            attestationObject: z.string().max(16384),
+            transports: z.array(z.string().max(32)).max(16).optional()
+        }),
+        authenticatorAttachment: z.string().max(32).optional()
+    }),
+    name: z.string().min(1).max(64).optional()
+});
+
+/**
+ * Passkey added
+ */
+export const zPostAccountPasskeysResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey added'),
+    data: z.object({
+        passkey: z.object({
+            id: z.string(),
+            name: z.string(),
+            created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+            last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            backed_up: z.boolean()
+        }),
+        recovery_codes: z.array(z.string()).nullable()
+    })
+});
+
+export const zPostAccountPasskeysOptionsBody = z.object({
+    current_password: z.string().min(1)
+});
+
+/**
+ * Passkey options created
+ */
+export const zPostAccountPasskeysOptionsResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey options created'),
+    data: z.object({
+        challenge: z.string()
+    })
+});
+
+export const zPatchAccountPasskeysByPasskeyIdBody = z.object({
+    name: z.string().min(1).max(64)
+});
+
+export const zPatchAccountPasskeysByPasskeyIdPath = z.object({
+    passkeyId: z.string().min(1).max(1024)
+});
+
+/**
+ * Passkey renamed
+ */
+export const zPatchAccountPasskeysByPasskeyIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey renamed'),
+    data: z.object({
+        id: z.string(),
+        name: z.string(),
+        created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        backed_up: z.boolean()
+    })
+});
+
+export const zPostAccountPasskeysByPasskeyIdRemoveBody = z.object({
+    current_password: z.string().min(1)
+});
+
+export const zPostAccountPasskeysByPasskeyIdRemovePath = z.object({
+    passkeyId: z.string().min(1).max(1024)
+});
+
+/**
+ * Passkey removed
+ */
+export const zPostAccountPasskeysByPasskeyIdRemoveResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Passkey removed'),
+    data: z.null()
+});
+
 export const zGetAdminUsersQuery = z.object({
     role: z.enum(['admin', 'user']).optional(),
     search: z.string().min(1).max(64).optional(),
@@ -645,6 +890,7 @@ export const zGetAdminUsersResponse = z.object({
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        webauthn_user_id: z.string().nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     }))
 });
@@ -676,6 +922,7 @@ export const zPostAdminUsersResponse = z.object({
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        webauthn_user_id: z.string().nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         password_link: z.object({
             email_sent: z.boolean(),
@@ -720,6 +967,7 @@ export const zGetAdminUsersListResponse = z.object({
             disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            webauthn_user_id: z.string().nullable(),
             created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
         })),
         total: z.int().gte(-9007199254740991).lte(9007199254740991)
@@ -763,12 +1011,14 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        webauthn_user_id: z.string().nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
         active_sessions: z.int().gte(-9007199254740991).lte(9007199254740991),
         api_keys: z.int().gte(-9007199254740991).lte(9007199254740991),
         two_factor: z.object({
             enabled: z.boolean(),
             totp: z.boolean(),
+            passkeys: z.int().gte(-9007199254740991).lte(9007199254740991),
             recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991)
         })
     })
@@ -804,6 +1054,7 @@ export const zPutAdminUsersByUserIdResponse = z.object({
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         temporary_password_expires_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        webauthn_user_id: z.string().nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991)
     })
 });
@@ -927,7 +1178,8 @@ export const zGetAdminAuditLogQuery = z.object({
         'session',
         'api_key',
         'invitation',
-        'signup'
+        'signup',
+        'passkey'
     ]).optional(),
     target_id: z.string().min(1).max(128).optional(),
     from: z.int().gte(0).lte(9007199254740991).optional(),

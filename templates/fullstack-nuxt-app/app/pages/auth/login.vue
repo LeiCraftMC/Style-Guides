@@ -3,6 +3,7 @@ import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { useOnboardingStore } from "~/composables/stores/useOnboardingStore";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import type { PasskeyOutcome } from "~/composables/usePasskeys";
 import type { LoginSession, PendingSignIn, SecondFactorMethod } from "~/utils/types";
 
 definePageMeta({
@@ -32,6 +33,8 @@ const fields: AuthFormField[] = [
 		type: "text",
 		label: "Username",
 		placeholder: "Enter your username",
+		// "webauthn": the browser also offers the user's passkeys here (see `onMounted`).
+		autocomplete: "username webauthn",
 		required: true,
 	},
 	{
@@ -60,6 +63,52 @@ type Schema = z.output<typeof schema>;
 const loading = ref(false);
 // "Remember me" from the password step, for the session the second step gives.
 const remember = ref(false);
+
+// Passkeys (docs/10 › Passkeys): a button, and the browser's autofill in the username field.
+const passkeys = usePasskeys();
+const passkeysSupported = ref(false);
+
+async function onPasskeyOutcome(outcome: PasskeyOutcome<LoginSession>) {
+	if (outcome.status === "done") {
+		pending.value = null;
+		await finishSignIn(outcome.data);
+	} else if (outcome.status === "failed") {
+		toast.add({
+			title: "Sign-in Failed",
+			description: outcome.message,
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+	}
+}
+
+async function signInWithPasskey() {
+	await onPasskeyOutcome(await passkeys.signIn());
+}
+
+onBeforeUnmount(() => passkeys.cancel());
+
+onMounted(async () => {
+	passkeysSupported.value = passkeys.isSupported();
+	// Waits until the user picks a passkey in the username field; a button press cancels it.
+	if (await passkeys.isAutofillSupported()) {
+		await onPasskeyOutcome(await passkeys.signIn(true));
+	}
+});
+
+const passkeyProviders = computed(() =>
+	passkeysSupported.value
+		? [
+				{
+					label: "Sign in with a passkey",
+					icon: "i-lucide-key-round",
+					color: "neutral" as const,
+					variant: "subtle" as const,
+					onClick: signInWithPasskey,
+				},
+			]
+		: [],
+);
 
 async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	loading.value = true;
@@ -91,15 +140,36 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 	if (result.code === 202) {
 		// The password was right; the account has a second factor (docs/10 › Two-factor authentication).
 		pending.value = result.data.second_factor;
-		method.value = pending.value.methods.includes("totp") ? "totp" : "recovery_code";
+		method.value = codeMethods.value.includes("totp") ? "totp" : "recovery_code";
 		return;
 	}
 	await finishSignIn(result.data);
 }
 
-// The second step: a code from the authenticator app, or a recovery code.
+// The second step: a passkey, a code from the authenticator app, or a recovery code.
 const pending = ref<PendingSignIn | null>(null);
 const method = ref<SecondFactorMethod>("totp");
+// The second factors that are typed in.
+const codeMethods = computed(() =>
+	(pending.value?.methods ?? []).filter((entry) => entry !== "passkey"),
+);
+
+const secondFactorProviders = computed(() =>
+	pending.value?.methods.includes("passkey") && passkeysSupported.value
+		? [
+				{
+					label: "Use a passkey",
+					icon: "i-lucide-key-round",
+					color: "neutral" as const,
+					variant: "subtle" as const,
+					onClick: async () => {
+						const signIn = pending.value;
+						if (signIn) await onPasskeyOutcome(await passkeys.secondFactor(signIn.token));
+					},
+				},
+			]
+		: [],
+);
 
 const codeFields = computed<AuthFormField[]>(() =>
 	method.value === "totp"
@@ -143,12 +213,12 @@ async function onCodeSubmit(payload: FormSubmitEvent<{ code: string | string[] }
 		return;
 	}
 
-	const usedMethod = method.value;
+	const usedRecoveryCode = method.value === "recovery_code";
 	pending.value = null;
-	await finishSignIn(result.data, usedMethod);
+	await finishSignIn(result.data, usedRecoveryCode);
 }
 
-async function finishSignIn(session: LoginSession, secondFactor?: SecondFactorMethod) {
+async function finishSignIn(session: LoginSession, usedRecoveryCode = false) {
 	updateAPIClient(session.token);
 	// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
 	// refresh below reads the cookie to decide whether to fetch.
@@ -187,7 +257,7 @@ async function finishSignIn(session: LoginSession, secondFactor?: SecondFactorMe
 	}
 
 	toast.add(
-		secondFactor === "recovery_code"
+		usedRecoveryCode
 			? {
 					title: "Recovery code used",
 					description: "It works only once. Your security settings show how many are left.",
@@ -214,6 +284,7 @@ async function finishSignIn(session: LoginSession, secondFactor?: SecondFactorMe
 		description="Enter your credentials to access your account."
 		icon="i-lucide-user"
 		:fields="fields"
+		:providers="passkeyProviders"
 		:submit="{ label: 'Login', loading }"
 		@submit="onSubmit"
 	>
@@ -245,12 +316,17 @@ async function finishSignIn(session: LoginSession, secondFactor?: SecondFactorMe
 				: 'Enter one of your recovery codes. Each works once.'
 		"
 		icon="i-lucide-shield-check"
-		:fields="codeFields"
+		:fields="codeMethods.length ? codeFields : []"
+		:providers="secondFactorProviders"
 		:submit="{ label: 'Verify', loading }"
 		@submit="onCodeSubmit"
 	>
+		<!-- Only a passkey left: nothing to type in. -->
+		<template v-if="!codeMethods.length" #submit>
+			<span />
+		</template>
 		<template #footer>
-			<div v-if="pending.methods.length > 1" class="text-center text-sm">
+			<div v-if="codeMethods.length > 1" class="text-center text-sm">
 				<button type="button" class="text-primary hover:underline" @click="switchMethod">
 					{{ method === "totp" ? "Use a recovery code instead" : "Use your authenticator app" }}
 				</button>

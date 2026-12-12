@@ -87,7 +87,7 @@ export type PostAuthLoginResponses = {
                 /**
                  * The second factors the account can use
                  */
-                methods: Array<'totp' | 'recovery_code'>;
+                methods: Array<'totp' | 'passkey' | 'recovery_code'>;
                 /**
                  * When the sign-in has to start over
                  */
@@ -173,6 +173,141 @@ export type PostAuthLoginSecondFactorResponses = {
 };
 
 export type PostAuthLoginSecondFactorResponse = PostAuthLoginSecondFactorResponses[keyof PostAuthLoginSecondFactorResponses];
+
+export type PostAuthLoginSecondFactorPasskeyOptionsData = {
+    body: {
+        token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/login/second-factor/passkey/options';
+};
+
+export type PostAuthLoginSecondFactorPasskeyOptionsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: The account has no passkey
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has no passkey';
+    };
+};
+
+export type PostAuthLoginSecondFactorPasskeyOptionsError = PostAuthLoginSecondFactorPasskeyOptionsErrors[keyof PostAuthLoginSecondFactorPasskeyOptionsErrors];
+
+export type PostAuthLoginSecondFactorPasskeyOptionsResponses = {
+    /**
+     * Passkey options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey options created';
+        /**
+         * Options for navigator.credentials.get(), as JSON: pass them to startAuthentication()
+         */
+        data: {
+            challenge: string;
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAuthLoginSecondFactorPasskeyOptionsResponse = PostAuthLoginSecondFactorPasskeyOptionsResponses[keyof PostAuthLoginSecondFactorPasskeyOptionsResponses];
+
+export type PostAuthLoginSecondFactorPasskeyData = {
+    body: {
+        token: string;
+        /**
+         * What startAuthentication() returns
+         */
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                authenticatorData: string;
+                signature: string;
+                userHandle?: string;
+            };
+            authenticatorAttachment?: string;
+        };
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/login/second-factor/passkey';
+};
+
+export type PostAuthLoginSecondFactorPasskeyErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * The passkey couldn't be verified
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'The passkey couldn\'t be verified';
+    };
+    /**
+     * The account is disabled / The temporary password has expired
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'The account is disabled / The temporary password has expired';
+    };
+    /**
+     * Too many wrong codes. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong codes. Try again later.';
+    };
+};
+
+export type PostAuthLoginSecondFactorPasskeyError = PostAuthLoginSecondFactorPasskeyErrors[keyof PostAuthLoginSecondFactorPasskeyErrors];
+
+export type PostAuthLoginSecondFactorPasskeyResponses = {
+    /**
+     * Login successful
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Login successful';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
+            token: string;
+        };
+    };
+};
+
+export type PostAuthLoginSecondFactorPasskeyResponse = PostAuthLoginSecondFactorPasskeyResponses[keyof PostAuthLoginSecondFactorPasskeyResponses];
 
 export type GetAuthMethodsData = {
     body?: never;
@@ -831,6 +966,138 @@ export type PostAuthEmailConfirmResponses = {
 };
 
 export type PostAuthEmailConfirmResponse = PostAuthEmailConfirmResponses[keyof PostAuthEmailConfirmResponses];
+
+export type PostAuthPasskeyOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/auth/passkey/options';
+};
+
+export type PostAuthPasskeyOptionsErrors = {
+    /**
+     * You are already authenticated
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthPasskeyOptionsError = PostAuthPasskeyOptionsErrors[keyof PostAuthPasskeyOptionsErrors];
+
+export type PostAuthPasskeyOptionsResponses = {
+    /**
+     * Passkey options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey options created';
+        /**
+         * Options for navigator.credentials.get(), as JSON: pass them to startAuthentication()
+         */
+        data: {
+            challenge: string;
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAuthPasskeyOptionsResponse = PostAuthPasskeyOptionsResponses[keyof PostAuthPasskeyOptionsResponses];
+
+export type PostAuthPasskeyData = {
+    body: {
+        /**
+         * What startAuthentication() returns
+         */
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                authenticatorData: string;
+                signature: string;
+                userHandle?: string;
+            };
+            authenticatorAttachment?: string;
+        };
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/passkey';
+};
+
+export type PostAuthPasskeyErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * This passkey can't sign you in
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'This passkey can\'t sign you in';
+    };
+    /**
+     * You are already authenticated / The account is disabled
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'You are already authenticated / The account is disabled';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthPasskeyError = PostAuthPasskeyErrors[keyof PostAuthPasskeyErrors];
+
+export type PostAuthPasskeyResponses = {
+    /**
+     * Login successful
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Login successful';
+        data: {
+            user_id: number;
+            user_role: 'admin' | 'user';
+            created_at: number;
+            expires_at: number;
+            /**
+             * Signed in with a temporary password: until it is changed, only GET /account, PUT /account/password, GET /auth/session and POST /auth/logout answer
+             */
+            password_change_required: boolean;
+            token: string;
+        };
+    };
+};
+
+export type PostAuthPasskeyResponse = PostAuthPasskeyResponses[keyof PostAuthPasskeyResponses];
 
 export type DeleteAccountData = {
     body?: never;
@@ -1496,6 +1763,10 @@ export type GetAccount2FaResponses = {
                 available: boolean;
                 enabled: boolean;
             };
+            /**
+             * How many passkeys the account has
+             */
+            passkeys: number;
             recovery_codes_left: number;
             /**
              * Until when this session may do sensitive actions without confirming its second factor again; 0: it has to confirm first (only matters while `enabled`)
@@ -1807,6 +2078,397 @@ export type PostAccount2FaConfirmResponses = {
 
 export type PostAccount2FaConfirmResponse = PostAccount2FaConfirmResponses[keyof PostAccount2FaConfirmResponses];
 
+export type PostAccount2FaConfirmPasskeyOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/2fa/confirm/passkey/options';
+};
+
+export type PostAccount2FaConfirmPasskeyOptionsErrors = {
+    /**
+     * Conflict: The account has no passkey
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has no passkey';
+    };
+};
+
+export type PostAccount2FaConfirmPasskeyOptionsError = PostAccount2FaConfirmPasskeyOptionsErrors[keyof PostAccount2FaConfirmPasskeyOptionsErrors];
+
+export type PostAccount2FaConfirmPasskeyOptionsResponses = {
+    /**
+     * Passkey options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey options created';
+        /**
+         * Options for navigator.credentials.get(), as JSON: pass them to startAuthentication()
+         */
+        data: {
+            challenge: string;
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAccount2FaConfirmPasskeyOptionsResponse = PostAccount2FaConfirmPasskeyOptionsResponses[keyof PostAccount2FaConfirmPasskeyOptionsResponses];
+
+export type PostAccount2FaConfirmPasskeyData = {
+    body: {
+        /**
+         * What startAuthentication() returns
+         */
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                authenticatorData: string;
+                signature: string;
+                userHandle?: string;
+            };
+            authenticatorAttachment?: string;
+        };
+    };
+    path?: never;
+    query?: never;
+    url: '/account/2fa/confirm/passkey';
+};
+
+export type PostAccount2FaConfirmPasskeyErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Too many wrong codes. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong codes. Try again later.';
+    };
+};
+
+export type PostAccount2FaConfirmPasskeyError = PostAccount2FaConfirmPasskeyErrors[keyof PostAccount2FaConfirmPasskeyErrors];
+
+export type PostAccount2FaConfirmPasskeyResponses = {
+    /**
+     * Second factor confirmed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Second factor confirmed';
+        data: {
+            /**
+             * Until when sensitive actions need no new confirmation
+             */
+            confirmed_until: number;
+        };
+    };
+};
+
+export type PostAccount2FaConfirmPasskeyResponse = PostAccount2FaConfirmPasskeyResponses[keyof PostAccount2FaConfirmPasskeyResponses];
+
+export type GetAccountPasskeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/account/passkeys';
+};
+
+export type GetAccountPasskeysResponses = {
+    /**
+     * Passkeys retrieved successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkeys retrieved successfully';
+        data: Array<{
+            /**
+             * The credential ID
+             */
+            id: string;
+            name: string;
+            created_at: number;
+            last_used_at: number | null;
+            /**
+             * Synced between devices (a password manager or cloud keychain) rather than bound to one
+             */
+            backed_up: boolean;
+        }>;
+    };
+};
+
+export type GetAccountPasskeysResponse = GetAccountPasskeysResponses[keyof GetAccountPasskeysResponses];
+
+export type PostAccountPasskeysData = {
+    body: {
+        /**
+         * What startRegistration() returns
+         */
+        response: {
+            id: string;
+            rawId: string;
+            type: 'public-key';
+            response: {
+                clientDataJSON: string;
+                attestationObject: string;
+                transports?: Array<string>;
+            };
+            authenticatorAttachment?: string;
+        };
+        /**
+         * Defaults to "Passkey"
+         */
+        name?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/passkeys';
+};
+
+export type PostAccountPasskeysErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Conflict: This passkey is already added
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: This passkey is already added';
+    };
+};
+
+export type PostAccountPasskeysError = PostAccountPasskeysErrors[keyof PostAccountPasskeysErrors];
+
+export type PostAccountPasskeysResponses = {
+    /**
+     * Passkey added
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey added';
+        data: {
+            passkey: {
+                /**
+                 * The credential ID
+                 */
+                id: string;
+                name: string;
+                created_at: number;
+                last_used_at: number | null;
+                /**
+                 * Synced between devices (a password manager or cloud keychain) rather than bound to one
+                 */
+                backed_up: boolean;
+            };
+            /**
+             * New recovery codes when this is the account's first second factor; shown only now
+             */
+            recovery_codes: Array<string> | null;
+        };
+    };
+};
+
+export type PostAccountPasskeysResponse = PostAccountPasskeysResponses[keyof PostAccountPasskeysResponses];
+
+export type PostAccountPasskeysOptionsData = {
+    body: {
+        /**
+         * Current password of the account
+         */
+        current_password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/passkeys/options';
+};
+
+export type PostAccountPasskeysOptionsErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+};
+
+export type PostAccountPasskeysOptionsError = PostAccountPasskeysOptionsErrors[keyof PostAccountPasskeysOptionsErrors];
+
+export type PostAccountPasskeysOptionsResponses = {
+    /**
+     * Passkey options created
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey options created';
+        /**
+         * Options for navigator.credentials.create(), as JSON: pass them to startRegistration()
+         */
+        data: {
+            challenge: string;
+            [key: string]: unknown;
+        };
+    };
+};
+
+export type PostAccountPasskeysOptionsResponse = PostAccountPasskeysOptionsResponses[keyof PostAccountPasskeysOptionsResponses];
+
+export type PatchAccountPasskeysByPasskeyIdData = {
+    body: {
+        name: string;
+    };
+    path: {
+        passkeyId: string;
+    };
+    query?: never;
+    url: '/account/passkeys/{passkeyId}';
+};
+
+export type PatchAccountPasskeysByPasskeyIdErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Passkey not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Passkey not found';
+    };
+};
+
+export type PatchAccountPasskeysByPasskeyIdError = PatchAccountPasskeysByPasskeyIdErrors[keyof PatchAccountPasskeysByPasskeyIdErrors];
+
+export type PatchAccountPasskeysByPasskeyIdResponses = {
+    /**
+     * Passkey renamed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey renamed';
+        data: {
+            /**
+             * The credential ID
+             */
+            id: string;
+            name: string;
+            created_at: number;
+            last_used_at: number | null;
+            /**
+             * Synced between devices (a password manager or cloud keychain) rather than bound to one
+             */
+            backed_up: boolean;
+        };
+    };
+};
+
+export type PatchAccountPasskeysByPasskeyIdResponse = PatchAccountPasskeysByPasskeyIdResponses[keyof PatchAccountPasskeysByPasskeyIdResponses];
+
+export type PostAccountPasskeysByPasskeyIdRemoveData = {
+    body: {
+        /**
+         * Current password of the account
+         */
+        current_password: string;
+    };
+    path: {
+        passkeyId: string;
+    };
+    query?: never;
+    url: '/account/passkeys/{passkeyId}/remove';
+};
+
+export type PostAccountPasskeysByPasskeyIdRemoveErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Passkey not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'Passkey not found';
+    };
+    /**
+     * Conflict: The account must keep a second factor
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account must keep a second factor';
+    };
+};
+
+export type PostAccountPasskeysByPasskeyIdRemoveError = PostAccountPasskeysByPasskeyIdRemoveErrors[keyof PostAccountPasskeysByPasskeyIdRemoveErrors];
+
+export type PostAccountPasskeysByPasskeyIdRemoveResponses = {
+    /**
+     * Passkey removed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Passkey removed';
+        data: null;
+    };
+};
+
+export type PostAccountPasskeysByPasskeyIdRemoveResponse = PostAccountPasskeysByPasskeyIdRemoveResponses[keyof PostAccountPasskeysByPasskeyIdRemoveResponses];
+
 export type GetAdminUsersData = {
     body?: never;
     path?: never;
@@ -1852,6 +2514,7 @@ export type GetAdminUsersResponses = {
             disabled_by: number | null;
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
+            webauthn_user_id: string | null;
             created_at: number;
         }>;
     };
@@ -1916,6 +2579,7 @@ export type PostAdminUsersResponses = {
             disabled_by: number | null;
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
+            webauthn_user_id: string | null;
             created_at: number;
             /**
              * The link to choose a password, when no temporary password was given
@@ -1993,6 +2657,7 @@ export type GetAdminUsersListResponses = {
                 disabled_by: number | null;
                 last_login_at: number | null;
                 temporary_password_expires_at: number | null;
+                webauthn_user_id: string | null;
                 created_at: number;
             }>;
             /**
@@ -2107,12 +2772,14 @@ export type GetAdminUsersByUserIdResponses = {
             disabled_by: number | null;
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
+            webauthn_user_id: string | null;
             created_at: number;
             active_sessions: number;
             api_keys: number;
             two_factor: {
                 enabled: boolean;
                 totp: boolean;
+                passkeys: number;
                 recovery_codes_left: number;
             };
         };
@@ -2184,6 +2851,7 @@ export type PutAdminUsersByUserIdResponses = {
             disabled_by: number | null;
             last_login_at: number | null;
             temporary_password_expires_at: number | null;
+            webauthn_user_id: string | null;
             created_at: number;
         };
     };
@@ -2548,7 +3216,7 @@ export type GetAdminAuditLogData = {
          */
         user_id?: number;
         actor_user_id?: number;
-        target_type?: 'user' | 'session' | 'api_key' | 'invitation' | 'signup';
+        target_type?: 'user' | 'session' | 'api_key' | 'invitation' | 'signup' | 'passkey';
         target_id?: string;
         /**
          * Earliest `created_at`, in ms

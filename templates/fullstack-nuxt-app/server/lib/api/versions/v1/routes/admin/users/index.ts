@@ -27,6 +27,7 @@ import {
 	SessionHandler,
 } from "../../../../../utils/authHandler";
 import { EmailService } from "../../../../../utils/email";
+import { Passkeys } from "../../../../../utils/passkeys";
 import { UserPreferencesHandler } from "../../../../../utils/preferences";
 import { Registration } from "../../../../../utils/registration";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
@@ -406,6 +407,7 @@ router.get(
 			two_factor: {
 				enabled: TwoFactor.isEnabled(user.id),
 				totp: TwoFactor.hasTotp(user.id),
+				passkeys: Passkeys.count(user.id),
 				recovery_codes_left: TwoFactor.recoveryCodesLeft(user.id),
 			},
 		} satisfies AdminUsersModel.Detail.Response);
@@ -809,7 +811,7 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Reset two-factor authentication",
 		description:
-			"Remove all of a user's second factors and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.",
+			"Remove all of a user's second factors (authenticator app, passkeys) and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.",
 		tags: [DOCS_TAGS.ADMIN_API.USERS],
 
 		responses: APIResponseSpec.describeBasic(

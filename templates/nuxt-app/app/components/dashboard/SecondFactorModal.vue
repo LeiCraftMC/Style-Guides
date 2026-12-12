@@ -9,6 +9,7 @@ import type { SecondFactorMethod } from "~/utils/types";
 const props = defineProps<{
 	totp: boolean;
 	recoveryCode: boolean;
+	passkey: boolean;
 }>();
 
 const emit = defineEmits<{ close: [confirmed?: boolean] }>();
@@ -24,6 +25,18 @@ function switchMethod() {
 	method.value = method.value === "totp" ? "recovery_code" : "totp";
 	code.value = "";
 	error.value = null;
+}
+
+const passkeys = usePasskeys();
+const passkeyLoading = ref(false);
+
+async function confirmWithPasskey() {
+	passkeyLoading.value = true;
+	error.value = null;
+	const outcome = await passkeys.confirm();
+	passkeyLoading.value = false;
+	if (outcome.status === "done") emit("close", true);
+	else if (outcome.status === "failed") error.value = outcome.message;
 }
 
 async function submit() {
@@ -52,7 +65,21 @@ async function submit() {
 		icon="i-lucide-shield-check"
 	>
 		<form class="space-y-4" @submit.prevent="submit">
+			<template v-if="props.passkey">
+				<UButton
+					label="Use a passkey"
+					icon="i-lucide-key-round"
+					color="neutral"
+					variant="subtle"
+					block
+					:loading="passkeyLoading"
+					@click="confirmWithPasskey"
+				/>
+				<USeparator v-if="props.totp || props.recoveryCode" label="or" />
+			</template>
+
 			<UFormField
+				v-if="props.totp || props.recoveryCode"
 				:label="method === 'totp' ? 'Code from your authenticator app' : 'Recovery code'"
 				:error="error ?? false"
 			>
@@ -77,7 +104,13 @@ async function submit() {
 
 			<div class="flex justify-end gap-2 pt-2">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="emit('close')" />
-				<UButton type="submit" label="Confirm" color="primary" :loading="loading" />
+				<UButton
+					v-if="props.totp || props.recoveryCode"
+					type="submit"
+					label="Confirm"
+					color="primary"
+					:loading="loading"
+				/>
 			</div>
 		</form>
 	</DashboardModal>

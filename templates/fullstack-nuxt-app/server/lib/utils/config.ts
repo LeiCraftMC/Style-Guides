@@ -177,6 +177,9 @@ export class ConfigHandler {
 		AUTH_SECRET_KEY: CS.secret().optional(),
 		// Who must use a second factor: nobody ("none"), admins, or everyone ("all").
 		AUTH_REQUIRE_2FA: CS.enum(["none", "admins", "all"]).default("none"),
+		// The domain passkeys belong to (docs/10 › Passkeys); unset: APP_URL's host. Changing it
+		// later makes every passkey stop working.
+		AUTH_PASSKEY_RP_ID: CS.string().optional(),
 	});
 
 	private static config: ParsedConfig | null = null;

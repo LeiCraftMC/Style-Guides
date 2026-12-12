@@ -7,14 +7,15 @@ import { ConfigHandler } from "../../utils/config";
 import { AppConstants } from "../../utils/constants";
 import { LCrypt } from "../../utils/crypto/lcrypt";
 import { Logger } from "../../utils/logger";
+import { Passkeys } from "./passkeys";
 
 const MINUTE_MS = 60 * 1000;
 
 /**
- * Second factors (docs/10 › Two-factor authentication): codes from an authenticator app (TOTP)
- * and one-time recovery codes. A user with a second factor signs in in two steps: the password
- * gives a pending sign-in, the second factor turns it into a session. Sensitive actions need the
- * second factor confirmed within `CONFIRMATION_TTL_MS` ("sudo mode").
+ * Second factors (docs/10 › Two-factor authentication): codes from an authenticator app (TOTP),
+ * passkeys (`Passkeys`) and one-time recovery codes. A user with a second factor signs in in two
+ * steps: the password gives a pending sign-in, the second factor turns it into a session.
+ * Sensitive actions need the second factor confirmed within `CONFIRMATION_TTL_MS` ("sudo mode").
  */
 export class TwoFactor {
 	/** Recovery codes a user gets; new ones replace all old ones. */
@@ -42,8 +43,8 @@ export class TwoFactor {
 	static logStatus() {
 		const config = ConfigHandler.getConfig();
 		if (config && config.AUTH_REQUIRE_2FA !== "none" && !config.AUTH_SECRET_KEY) {
-			Logger.warn(
-				`AUTH_REQUIRE_2FA=${config.AUTH_REQUIRE_2FA}, but TOTP is off without AUTH_SECRET_KEY: users who must set up a second factor can't.`,
+			Logger.info(
+				`AUTH_REQUIRE_2FA=${config.AUTH_REQUIRE_2FA} without AUTH_SECRET_KEY: TOTP is off, so the second factor has to be a passkey.`,
 			);
 		}
 	}
@@ -52,7 +53,7 @@ export class TwoFactor {
 
 	/** How many second factors the user has, counting those that can't be checked right now. */
 	static factorCount(userID: number, tx: DrizzleDB = DB.instance()): number {
-		return this.hasTotp(userID, tx) ? 1 : 0;
+		return (this.hasTotp(userID, tx) ? 1 : 0) + Passkeys.count(userID, tx);
 	}
 
 	/** Whether the user has a confirmed authenticator app. */
@@ -70,6 +71,7 @@ export class TwoFactor {
 		const methods: TwoFactor.Method[] = [];
 		const totp = this.confirmedTotp(userID, tx);
 		if (totp && this.decryptSecret(userID, totp.secret) !== null) methods.push("totp");
+		if (Passkeys.count(userID, tx) > 0) methods.push("passkey");
 		if (this.recoveryCodesLeft(userID, tx) > 0) methods.push("recovery_code");
 		return methods;
 	}
@@ -77,7 +79,7 @@ export class TwoFactor {
 	/** Whether `code` proves the user's second factor by `method`; a code works once. */
 	static check(
 		userID: number,
-		method: TwoFactor.Method,
+		method: TwoFactor.CodeMethod,
 		code: string,
 		tx: DrizzleDB = DB.instance(),
 	): boolean {
@@ -95,6 +97,7 @@ export class TwoFactor {
 			.delete(DB.Tables.totpAuthenticators)
 			.where(eq(DB.Tables.totpAuthenticators.user_id, userID))
 			.run();
+		Passkeys.removeAll(userID, tx);
 		tx.delete(DB.Tables.recoveryCodes).where(eq(DB.Tables.recoveryCodes.user_id, userID)).run();
 	}
 
@@ -366,8 +369,10 @@ export class TwoFactor {
 }
 
 export namespace TwoFactor {
-	export const METHODS = ["totp", "recovery_code"] as const;
-	export type Method = (typeof METHODS)[number];
+	/** The second factors that are a typed code. */
+	export const CODE_METHODS = ["totp", "recovery_code"] as const;
+	export type CodeMethod = (typeof CODE_METHODS)[number];
+	export type Method = CodeMethod | "passkey";
 
 	export interface PendingSignIn {
 		userID: number;

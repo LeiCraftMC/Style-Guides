@@ -1,6 +1,7 @@
 import { createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 import { DB } from "../../../../../db";
+import { WebAuthnModels } from "../../../../utils/shared-models/webauthn";
 
 export namespace AuthModel.Login {
 	export const Body = z.object({
@@ -30,7 +31,9 @@ export namespace AuthModel.Login {
 }
 
 export namespace AuthModel.SecondFactor {
-	export const Method = z.enum(["totp", "recovery_code"]);
+	export const Method = z.enum(["totp", "passkey", "recovery_code"]);
+	/** The second factors that are a typed code. */
+	export const CodeMethod = z.enum(["totp", "recovery_code"]);
 
 	/** POST /auth/login answers 202 with this when the account has a second factor. */
 	export const Pending = z.object({
@@ -46,7 +49,7 @@ export namespace AuthModel.SecondFactor {
 
 	export const Body = z.object({
 		token: z.string().min(1).max(256),
-		method: AuthModel.SecondFactor.Method,
+		method: AuthModel.SecondFactor.CodeMethod,
 		code: z
 			.string()
 			.trim()
@@ -54,6 +57,22 @@ export namespace AuthModel.SecondFactor {
 			.max(64)
 			.describe("A code from the authenticator app, or a recovery code"),
 	});
+	export type Body = z.infer<typeof Body>;
+}
+
+export namespace AuthModel.SecondFactor.Passkey {
+	export const OptionsBody = z.object({ token: z.string().min(1).max(256) });
+	export type OptionsBody = z.infer<typeof OptionsBody>;
+
+	export const Body = z.object({
+		token: z.string().min(1).max(256),
+		response: WebAuthnModels.AuthenticationResponse,
+	});
+	export type Body = z.infer<typeof Body>;
+}
+
+export namespace AuthModel.Passkey {
+	export const Body = z.object({ response: WebAuthnModels.AuthenticationResponse });
 	export type Body = z.infer<typeof Body>;
 }
 

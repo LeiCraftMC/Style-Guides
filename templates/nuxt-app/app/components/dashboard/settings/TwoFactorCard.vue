@@ -1,19 +1,20 @@
 <script setup lang="ts">
 /**
- * The two-factor section of the security settings (docs/10 › Two-factor authentication): set up or
- * remove the authenticator app, and renew the recovery codes. Each change needs the current
- * password, and an existing second factor confirmed first (`useSecondFactorConfirmation`). Emits
- * `changed` after the account's second factors changed.
+ * The two-factor section of the security settings (docs/10 › Two-factor authentication,
+ * › Passkeys): passkeys, the authenticator app, and the recovery codes. Each change needs the
+ * current password, and an existing second factor confirmed first (`useSecondFactorConfirmation`).
+ * Emits `changed` after the account's second factors changed.
  */
 import { renderSVG } from "uqr";
-import type { TwoFactorStatus } from "~/utils/types";
+import type { AccountPasskey, TwoFactorStatus } from "~/utils/types";
 
 const emit = defineEmits<{ changed: [] }>();
 
 const toast = useToast();
 const { ensure } = useSecondFactorConfirmation();
+const passkeys = usePasskeys();
 
-const { data: status, refresh } = await useAPILazyAsyncData<TwoFactorStatus | null>(
+const { data: status, refresh: refreshStatus } = await useAPILazyAsyncData<TwoFactorStatus | null>(
 	"account-two-factor",
 	async () => {
 		const res = await useAPI((api) => api.getAccount2Fa({}));
@@ -29,67 +30,154 @@ const { data: status, refresh } = await useAPILazyAsyncData<TwoFactorStatus | nu
 	},
 );
 
+const { data: passkeyList, refresh: refreshPasskeys } = await useAPILazyAsyncData<AccountPasskey[]>(
+	"account-passkeys",
+	async () => {
+		const res = await useAPI((api) => api.getAccountPasskeys({}));
+		return res.success ? res.data : [];
+	},
+);
+
+// The browser's support is only known after mounting.
+const passkeysSupported = ref(false);
+onMounted(() => {
+	passkeysSupported.value = passkeys.isSupported();
+});
+
+async function refresh() {
+	await Promise.all([refreshStatus(), refreshPasskeys()]);
+}
+
 function fail(title: string, message: string) {
 	toast.add({ title, description: message, icon: "i-lucide-alert-circle", color: "error" });
 }
 
-// The current password, asked before each change.
-type PasswordAction = "setup" | "disable" | "recovery-codes";
-const PASSWORD_TITLES: Record<PasswordAction, string> = {
-	setup: "Set up an authenticator app",
-	disable: "Remove the authenticator app",
-	"recovery-codes": "New recovery codes",
-};
-const passwordAction = ref<PasswordAction | null>(null);
+// The current password, asked before each change: `run` returns whether the prompt may close.
+const passwordPrompt = ref<{ title: string; run: (password: string) => Promise<boolean> } | null>(
+	null,
+);
 const passwordOpen = computed({
-	get: () => passwordAction.value !== null,
+	get: () => passwordPrompt.value !== null,
 	set: (open) => {
-		if (!open) passwordAction.value = null;
+		if (!open) passwordPrompt.value = null;
 	},
 });
 const currentPassword = ref("");
 const passwordLoading = ref(false);
 
-async function askPassword(action: PasswordAction) {
+async function askPassword(title: string, run: (password: string) => Promise<boolean>) {
 	if (!(await ensure())) return;
 	currentPassword.value = "";
-	passwordAction.value = action;
+	passwordPrompt.value = { title, run };
 }
 
 async function submitPassword() {
-	const action = passwordAction.value;
-	if (!action || !currentPassword.value || passwordLoading.value) return;
-	const body = { current_password: currentPassword.value };
+	const prompt = passwordPrompt.value;
+	if (!prompt || !currentPassword.value || passwordLoading.value) return;
 	passwordLoading.value = true;
+	const done = await prompt.run(currentPassword.value);
+	passwordLoading.value = false;
+	if (done) passwordPrompt.value = null;
+}
 
-	if (action === "setup") {
-		const res = await useAPI((api) => api.postAccount2FaTotp({ body }));
-		passwordLoading.value = false;
-		if (!res.success) return fail("Setup failed", res.message);
-		passwordAction.value = null;
+// --- Passkeys ---
+
+function addPasskey() {
+	return askPassword("Add a passkey", async (password) => {
+		// A name to tell it apart later; it can be changed.
+		const outcome = await passkeys.add(password, describeUserAgent(navigator.userAgent));
+		if (outcome.status === "cancelled") return false;
+		if (outcome.status === "failed") {
+			fail("Could not add the passkey", outcome.message);
+			return false;
+		}
+		toast.add({ title: "Passkey added", icon: "i-lucide-check", color: "success" });
+		if (outcome.data.recovery_codes) recoveryCodes.value = outcome.data.recovery_codes;
+		await refresh();
+		emit("changed");
+		return true;
+	});
+}
+
+function removePasskey(passkey: AccountPasskey) {
+	return askPassword(`Remove "${passkey.name}"`, async (password) => {
+		const res = await useAPI((api) =>
+			api.postAccountPasskeysByPasskeyIdRemove({
+				path: { passkeyId: passkey.id },
+				body: { current_password: password },
+			}),
+		);
+		if (!res.success) {
+			fail("Could not remove the passkey", res.message);
+			return false;
+		}
+		toast.add({ title: "Passkey removed", icon: "i-lucide-check", color: "success" });
+		await refresh();
+		emit("changed");
+		return true;
+	});
+}
+
+const renameTarget = ref<AccountPasskey | null>(null);
+const renameOpen = computed({
+	get: () => renameTarget.value !== null,
+	set: (open) => {
+		if (!open) renameTarget.value = null;
+	},
+});
+const newName = ref("");
+
+function openRename(passkey: AccountPasskey) {
+	newName.value = passkey.name;
+	renameTarget.value = passkey;
+}
+
+async function submitRename() {
+	const target = renameTarget.value;
+	if (!target || !newName.value.trim()) return;
+	const res = await useAPI((api) =>
+		api.patchAccountPasskeysByPasskeyId({
+			path: { passkeyId: target.id },
+			body: { name: newName.value },
+		}),
+	);
+	if (!res.success) return fail("Could not rename the passkey", res.message);
+	renameTarget.value = null;
+	await refreshPasskeys();
+}
+
+// --- Authenticator app ---
+
+function setUpTotp() {
+	return askPassword("Set up an authenticator app", async (password) => {
+		const res = await useAPI((api) =>
+			api.postAccount2FaTotp({ body: { current_password: password } }),
+		);
+		if (!res.success) {
+			fail("Setup failed", res.message);
+			return false;
+		}
 		setupCode.value = "";
 		setupError.value = null;
 		setup.value = res.data;
-		return;
-	}
+		return true;
+	});
+}
 
-	if (action === "disable") {
-		const res = await useAPI((api) => api.postAccount2FaTotpDisable({ body }));
-		passwordLoading.value = false;
-		if (!res.success) return fail("Could not remove the app", res.message);
-		passwordAction.value = null;
+function removeTotp() {
+	return askPassword("Remove the authenticator app", async (password) => {
+		const res = await useAPI((api) =>
+			api.postAccount2FaTotpDisable({ body: { current_password: password } }),
+		);
+		if (!res.success) {
+			fail("Could not remove the app", res.message);
+			return false;
+		}
 		toast.add({ title: "Authenticator app removed", icon: "i-lucide-check", color: "success" });
 		await refresh();
 		emit("changed");
-		return;
-	}
-
-	const res = await useAPI((api) => api.postAccount2FaRecoveryCodes({ body }));
-	passwordLoading.value = false;
-	if (!res.success) return fail("Could not create new codes", res.message);
-	passwordAction.value = null;
-	recoveryCodes.value = res.data.recovery_codes;
-	await refresh();
+		return true;
+	});
 }
 
 // Setting up the app: scan the QR code, then confirm with the app's code.
@@ -126,7 +214,23 @@ async function confirmSetup() {
 	emit("changed");
 }
 
-// Recovery codes, shown once after they are created.
+// --- Recovery codes, shown once after they are created ---
+
+function renewRecoveryCodes() {
+	return askPassword("New recovery codes", async (password) => {
+		const res = await useAPI((api) =>
+			api.postAccount2FaRecoveryCodes({ body: { current_password: password } }),
+		);
+		if (!res.success) {
+			fail("Could not create new codes", res.message);
+			return false;
+		}
+		recoveryCodes.value = res.data.recovery_codes;
+		await refreshStatus();
+		return true;
+	});
+}
+
 const recoveryCodes = ref<string[] | null>(null);
 const recoveryCodesOpen = computed({
 	get: () => recoveryCodes.value !== null,
@@ -154,11 +258,69 @@ function downloadRecoveryCodes() {
 <template>
 	<DashboardSectionCard
 		title="Two-Factor Authentication"
-		description="A second step when you sign in, so your password alone isn't enough."
+		description="Passkeys and a second step when you sign in, so your password alone isn't enough."
 		icon="i-lucide-shield-check"
 	>
 		<div v-if="!status" class="text-sm text-slate-400">Loading…</div>
 		<div v-else class="divide-y divide-slate-800">
+			<div class="space-y-3 py-4 first:pt-0 last:pb-0">
+				<div class="flex items-start justify-between gap-4 max-sm:flex-col">
+					<div>
+						<h4 class="font-medium text-white">Passkeys</h4>
+						<p class="mt-1 text-sm text-slate-400">
+							Sign in with your fingerprint, face or device PIN instead of a password. A passkey also
+							works as the second step after your password.
+						</p>
+					</div>
+					<UButton
+						v-if="passkeysSupported"
+						label="Add a passkey"
+						icon="i-lucide-key-round"
+						color="primary"
+						@click="addPasskey"
+					/>
+				</div>
+				<ul v-if="passkeyList?.length" class="divide-y divide-slate-800 rounded-lg border border-slate-800">
+					<li
+						v-for="passkey in passkeyList"
+						:key="passkey.id"
+						class="flex items-center justify-between gap-4 px-3 py-2"
+					>
+						<div class="min-w-0">
+							<div class="flex items-center gap-2 font-medium text-white">
+								{{ passkey.name }}
+								<UBadge v-if="passkey.backed_up" color="neutral" variant="soft" size="sm">Synced</UBadge>
+							</div>
+							<div class="text-sm text-slate-400">
+								Added {{ formatDate(passkey.created_at) }} ·
+								{{ passkey.last_used_at ? `last used ${formatRelativeTime(passkey.last_used_at)}` : "never used" }}
+							</div>
+						</div>
+						<div class="flex gap-1">
+							<UButton
+								icon="i-lucide-pencil"
+								color="neutral"
+								variant="ghost"
+								size="sm"
+								aria-label="Rename"
+								@click="openRename(passkey)"
+							/>
+							<UButton
+								icon="i-lucide-trash-2"
+								color="error"
+								variant="ghost"
+								size="sm"
+								aria-label="Remove"
+								@click="removePasskey(passkey)"
+							/>
+						</div>
+					</li>
+				</ul>
+				<p v-else-if="!passkeysSupported" class="text-sm text-slate-500">
+					This browser can't use passkeys.
+				</p>
+			</div>
+
 			<div class="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 max-sm:flex-col">
 				<div>
 					<h4 class="flex items-center gap-2 font-medium text-white">
@@ -174,19 +336,13 @@ function downloadRecoveryCodes() {
 						<template v-else>This server doesn't offer authenticator apps.</template>
 					</p>
 				</div>
-				<UButton
-					v-if="status.totp.enabled"
-					label="Remove"
-					color="neutral"
-					variant="soft"
-					@click="askPassword('disable')"
-				/>
+				<UButton v-if="status.totp.enabled" label="Remove" color="neutral" variant="soft" @click="removeTotp" />
 				<UButton
 					v-else-if="status.totp.available"
 					label="Set up"
 					icon="i-lucide-smartphone"
 					color="primary"
-					@click="askPassword('setup')"
+					@click="setUpTotp"
 				/>
 			</div>
 
@@ -201,21 +357,12 @@ function downloadRecoveryCodes() {
 						second factor.
 					</p>
 				</div>
-				<UButton
-					label="New codes"
-					color="neutral"
-					variant="soft"
-					@click="askPassword('recovery-codes')"
-				/>
+				<UButton label="New codes" color="neutral" variant="soft" @click="renewRecoveryCodes" />
 			</div>
 		</div>
 	</DashboardSectionCard>
 
-	<DashboardModal
-		v-model:open="passwordOpen"
-		:title="passwordAction ? PASSWORD_TITLES[passwordAction] : ''"
-		icon="i-lucide-lock"
-	>
+	<DashboardModal v-model:open="passwordOpen" :title="passwordPrompt?.title ?? ''" icon="i-lucide-lock">
 		<form class="space-y-4" @submit.prevent="submitPassword">
 			<UFormField label="Current password" required>
 				<UInput
@@ -229,6 +376,18 @@ function downloadRecoveryCodes() {
 			<div class="flex justify-end gap-2 pt-2">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="passwordOpen = false" />
 				<UButton type="submit" label="Continue" color="primary" :loading="passwordLoading" />
+			</div>
+		</form>
+	</DashboardModal>
+
+	<DashboardModal v-model:open="renameOpen" title="Rename passkey" icon="i-lucide-pencil">
+		<form class="space-y-4" @submit.prevent="submitRename">
+			<UFormField label="Name" required>
+				<UInput v-model="newName" :maxlength="64" autofocus class="w-full" />
+			</UFormField>
+			<div class="flex justify-end gap-2 pt-2">
+				<UButton label="Cancel" color="neutral" variant="ghost" @click="renameOpen = false" />
+				<UButton type="submit" label="Save" color="primary" />
 			</div>
 		</form>
 	</DashboardModal>

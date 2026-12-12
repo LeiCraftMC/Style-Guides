@@ -32,6 +32,7 @@ export function useSecondFactorConfirmation() {
 		const confirmed = await modal.open({
 			totp: status.totp.enabled && status.totp.available,
 			recoveryCode: status.recovery_codes_left > 0,
+			passkey: status.passkeys > 0,
 		});
 		return confirmed === true;
 	}

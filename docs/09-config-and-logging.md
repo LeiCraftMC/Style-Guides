@@ -37,6 +37,7 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `AUTH_REGISTRATION_ALTCHA` | boolean | `false` | a proof-of-work bot check (ALTCHA) on sign-ups ([10](10-auth.md#registration)) |
 | `AUTH_SECRET_KEY` | string (≥ 32 characters) | optional | encrypts TOTP secrets; TOTP is off without it, and changing or losing it turns off everyone's TOTP ([10](10-auth.md#two-factor-authentication)) |
 | `AUTH_REQUIRE_2FA` | `none` / `admins` / `all` | `none` | who must use a second factor |
+| `AUTH_PASSKEY_RP_ID` | string | optional | the domain passkeys belong to; unset: `APP_URL`'s host. Changing it makes every passkey stop working ([10](10-auth.md#passkeys)) |
 | `AUDIT_LOG_RETENTION_DAYS` | number | `365` | days to keep audit log entries; `0` keeps them forever ([10](10-auth.md#audit-log)) |
 | `AUDIT_LOG_IP_RETENTION_DAYS` | number | `30` | days to keep their IP addresses and user agents; `0` keeps them forever |
 

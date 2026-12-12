@@ -123,6 +123,7 @@ const PUBLIC_AUTH_PATHS = [
 	"/v1/auth/invitations",
 	"/v1/auth/email",
 	"/v1/auth/methods",
+	"/v1/auth/passkey",
 ];
 
 // What a session signed in with a temporary password may do until the password is changed,
@@ -143,6 +144,9 @@ const SECOND_FACTOR_SETUP_ROUTES = [
 	"GET /v1/account/2fa",
 	"POST /v1/account/2fa/totp",
 	"POST /v1/account/2fa/totp/confirm",
+	"GET /v1/account/passkeys",
+	"POST /v1/account/passkeys/options",
+	"POST /v1/account/passkeys",
 ];
 
 // `c.req.path` is the full request path. Compare from `/v1/` on, so this also works when the
@@ -664,8 +668,8 @@ confirming a sign-up, accepting an invitation or opening a verification link
 
 A second factor makes the password alone not enough to sign in
 ([17 #46](17-decisions.md#46-two-factor-authentication-is-optional-and-can-be-required)). The
-template has an authenticator app (TOTP, [`twoFactor.ts`](../templates/backend-service/src/api/utils/twoFactor.ts))
-and one-time recovery codes.
+template has an authenticator app (TOTP, [`twoFactor.ts`](../templates/backend-service/src/api/utils/twoFactor.ts)),
+[passkeys](#passkeys) and one-time recovery codes.
 
 **Signing in** takes two steps for an account with a second factor:
 
@@ -673,7 +677,9 @@ and one-time recovery codes.
    `{ second_factor: { token, methods, expires_at } }`. The 200 response stays as it was, so a
    client that doesn't know 2FA keeps working for accounts without it.
 2. `POST /v1/auth/login/second-factor` with `{ token, method, code }` (`totp` or `recovery_code`)
-   answers like a login: the session, with `second_factor_at` set.
+   answers like a login: the session, with `second_factor_at` set. With a passkey:
+   `POST /v1/auth/login/second-factor/passkey/options` `{ token }`, then
+   `POST /v1/auth/login/second-factor/passkey` `{ token, response }`.
 
 - The sign-in waits 5 minutes and takes 5 wrong codes, then starts over. It lives in memory, so a
   restart asks for the password again. A password changed in between ends it too.
@@ -693,6 +699,7 @@ and one-time recovery codes.
 | `POST /v1/account/2fa/totp/disable` | `{ current_password }`: turns it off, or cancels a setup. Without a second factor left, the recovery codes go too. |
 | `POST /v1/account/2fa/recovery-codes` | `{ current_password }` → `{ recovery_codes }`: new ones replace the old. |
 | `POST /v1/account/2fa/confirm` | `{ method, code }` → `{ confirmed_until }`: proves the second factor again ("sudo mode", below). |
+| `POST /v1/account/2fa/confirm/passkey/options`, `POST /v1/account/2fa/confirm/passkey` | The same with a passkey. |
 
 - Codes are what authenticator apps expect: SHA-1, 6 digits, 30 seconds (`otpauth`). The one
   before and after counts too (clock drift), and each code works once: the last one used is
@@ -720,8 +727,42 @@ had one) reaches only `SECOND_FACTOR_SETUP_ROUTES` until one is set up; `GET /v1
 page. Such an account can't remove its last second factor.
 
 **Lost second factor:** a recovery code signs in, or an admin removes the account's second factors
-with `POST /v1/admin/users/:userId/2fa/reset`, which also ends its sessions. Make sure it is really
-the account's owner who asks.
+(authenticator app, passkeys, recovery codes) with `POST /v1/admin/users/:userId/2fa/reset`, which
+also ends its sessions. Make sure it is really the account's owner who asks.
+
+## Passkeys
+
+A passkey signs in on its own, without a username or password, and it is a second factor after a
+password ([17 #48](17-decisions.md#48-passkeys-sign-in-on-their-own-and-are-a-second-factor)):
+the authenticator only answers after the device's PIN or biometrics (user verification), which
+the server requires. [`passkeys.ts`](../templates/backend-service/src/api/utils/passkeys.ts) wraps
+`@simplewebauthn/server`; the frontend's `usePasskeys()` wraps `@simplewebauthn/browser`.
+
+| Endpoint | What it does |
+| --- | --- |
+| `POST /v1/auth/passkey/options`, `POST /v1/auth/passkey` | Sign in: options any passkey of the app can answer, then `{ response }` → the login response (30 option requests per client per minute; 10 failures per 15 minutes). |
+| `GET /v1/account/passkeys` | The account's passkeys: `id`, `name`, `created_at`, `last_used_at`, `backed_up` (synced). |
+| `POST /v1/account/passkeys/options` | `{ current_password }` → options for `navigator.credentials.create()`. |
+| `POST /v1/account/passkeys` | `{ response, name? }` → `{ passkey, recovery_codes }`. As the first second factor it creates recovery codes and signs out the other sessions, like the authenticator app. |
+| `PATCH /v1/account/passkeys/:passkeyId` | `{ name }`. |
+| `POST /v1/account/passkeys/:passkeyId/remove` | `{ current_password }`; an account that must use a second factor keeps its last one. |
+
+- **The relying party** is `AUTH_PASSKEY_RP_ID`, or `APP_URL`'s host; the origin is `APP_URL`'s.
+  Passkeys work only there, so a phishing site gets nothing. Set the ID once: changing it makes
+  every passkey stop working. A parent domain (`example.com`) shares passkeys between subdomains.
+- **Challenges** live in memory for 5 minutes and work once. Each is bound to what it was made for:
+  a sign-in, a pending sign-in's second step, a session adding a passkey or confirming one. An
+  answer made for one doesn't count for another.
+- Passkeys are discoverable (`residentKey: "required"`), carry a random handle per account
+  (`users.webauthn_user_id`), so an authenticator keeps one passkey per account, and are stored
+  without attestation (`attestationType: "none"`): the server checks the signature, not the maker.
+  A counter that goes backwards is refused; synced passkeys don't count, which is fine.
+- Adding, removing and confirming follow the [two-factor](#two-factor-authentication) rules:
+  current password, and an existing second factor confirmed in the last 10 minutes.
+- A sign-in with a passkey counts as the second factor (`second_factor_at`), so `AUTH_REQUIRE_2FA`
+  is met. It skips a temporary password, which only applies to password sign-ins.
+- **The login page** shows "Sign in with a passkey" and offers passkeys in the username field's
+  autofill (`autocomplete="username webauthn"`). WebAuthn needs HTTPS, or `localhost`.
 
 ## Audit log
 
@@ -740,6 +781,7 @@ record security-relevant actions only.
 | `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
 | `account.signup` | an account created by confirming a sign-up |
 | `two_factor.totp_enable`, `two_factor.totp_disable`, `two_factor.recovery_codes`, `two_factor.confirm` | the user's own second factors; for `two_factor.confirm`, only wrong codes |
+| `passkey.create`, `passkey.delete` | the user's own passkeys; a sign-in with one is `auth.login` with `details.method` |
 | `account.email_change_request`, `account.email_change`, `account.email_change_cancel`, `account.email_verify` | a new address asked for, confirmed or cancelled (from → to), and the current one verified |
 | `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_set`, `user.two_factor_reset`, `user.delete` | an admin's actions; a changed role, username or email from → to |
 | `invitation.create`, `invitation.resend`, `invitation.revoke`, `invitation.accept` | |
