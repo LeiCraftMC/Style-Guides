@@ -116,14 +116,14 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Update account information",
 		description:
-			"Update information about the authenticated user's account. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified.",
+			"Update information about the authenticated user's account. Changing the username or email needs the current password; other fields don't. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
 			APIResponseSpec.successNoData("Account information updated successfully"),
 			APIResponseSpec.unauthorized("Your Auth Context is not a session"),
 			APIResponseSpec.badRequest(
-				"Current password is incorrect / Syntax or validation error in request",
+				"Current password is missing or incorrect / Syntax or validation error in request",
 			),
 			APIResponseSpec.conflict("Username or email already in use"),
 		),
@@ -138,7 +138,6 @@ router.put(
 		const { current_password, ...updates } = body;
 		if (updates.email) updates.email = updates.email.toLowerCase();
 
-		// Verify current password before allowing changes
 		const user = DB.instance()
 			.select()
 			.from(DB.Tables.users)
@@ -149,8 +148,20 @@ router.put(
 			throw new Error("User not found but session exists");
 		}
 
+		// Only what can hand over the account needs the password: the username signs in, the email
+		// receives reset links (docs/17 #49). A password sent anyway must be right.
+		const sensitive =
+			(updates.username !== undefined && updates.username !== user.username) ||
+			(updates.email !== undefined && updates.email !== user.email.toLowerCase());
+		if (sensitive && current_password === undefined) {
+			return APIResponse.badRequest(c, "Enter your current password to change your username or email");
+		}
+
 		// 400, not 401: the frontend treats every 401 as an expired session and logs the user out.
-		if (!(await Bun.password.verify(current_password, user.password_hash))) {
+		if (
+			current_password !== undefined &&
+			!(await Bun.password.verify(current_password, user.password_hash))
+		) {
 			AuditLog.recordFailure(c, {
 				action: "account.update",
 				target: { type: "user", id: user.id, label: user.username },

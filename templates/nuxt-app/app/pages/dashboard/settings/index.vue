@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FormSubmitEvent } from "@nuxt/ui";
+import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
@@ -20,7 +20,7 @@ const profileSchema = z.object({
 	username: usernameRule,
 	display_name: displayNameRule,
 	email: z.email("Invalid email").trim(),
-	current_password: z.string().min(1, "Current password is required to save changes"),
+	current_password: z.string().optional(),
 });
 
 type ProfileSchema = z.output<typeof profileSchema>;
@@ -31,6 +31,19 @@ const profile = reactive<Partial<ProfileSchema>>({
 	email: userInfo.value.email,
 	current_password: "",
 });
+
+// Only a new username or email needs the password (docs/10 › Account settings).
+const passwordNeeded = computed(
+	() =>
+		profile.username?.trim() !== userInfo.value.username ||
+		profile.email?.trim().toLowerCase() !== userInfo.value.email.toLowerCase(),
+);
+
+function validate(state: Partial<ProfileSchema>): FormError[] {
+	return passwordNeeded.value && !state.current_password
+		? [{ name: "current_password", message: "Enter your current password to change these" }]
+		: [];
+}
 
 const loading = ref(false);
 
@@ -43,7 +56,7 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 				username: event.data.username,
 				display_name: event.data.display_name,
 				email: event.data.email,
-				current_password: event.data.current_password,
+				current_password: passwordNeeded.value ? event.data.current_password : undefined,
 			},
 		}),
 	);
@@ -147,6 +160,7 @@ async function cancelEmailChange() {
 				id="settings"
 				:schema="profileSchema"
 				:state="profile"
+				:validate="validate"
 				class="divide-y divide-slate-800"
 				@submit="onSubmit"
 			>
@@ -213,9 +227,10 @@ async function cancelEmailChange() {
 				</UFormField>
 
 				<UFormField
+					v-if="passwordNeeded"
 					name="current_password"
 					label="Current Password"
-					description="Enter your current password to confirm changes."
+					description="Needed to change your username or email."
 					required
 					class="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 max-sm:flex-col"
 					:ui="{ root: 'w-full sm:w-auto', container: 'w-full sm:w-auto' }"

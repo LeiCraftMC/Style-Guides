@@ -65,7 +65,8 @@ export namespace AccountModel.UpdateInfo {
 				current_password: z
 					.string()
 					.min(1)
-					.describe("Current password — required to confirm account changes"),
+					.optional()
+					.describe("Current password: needed to change the username or email"),
 			}),
 		);
 

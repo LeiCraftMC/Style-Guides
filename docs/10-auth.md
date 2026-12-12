@@ -403,10 +403,10 @@ Account endpoints (all session-only):
 
 | Endpoint | Notes |
 | --- | --- |
-| `GET /v1/account` | Profile fields (`id`, `username`, `display_name`, `email`, `role`, `email_verified_at`, `last_login_at`, `created_at`; an allow-list), `onboarding_completed` and `password_change_required`. |
-| `PUT /v1/account` | Partial profile update of exactly `username`, `display_name` and `email` (an allow-list, [08](08-database.md#zod-schemas-from-tables)); requires `current_password`; 409 on a taken username or email (any case). `role` is not part of the body — only admins change roles. |
+| `GET /v1/account` | Profile fields (`id`, `username`, `display_name`, `email`, `role`, `email_verified_at`, `last_login_at`, `created_at`; an allow-list), `pending_email`, `onboarding_completed`, `password_change_required` and `second_factor_setup_required`. |
+| `PUT /v1/account` | Partial profile update of exactly `username`, `display_name` and `email` (an allow-list, [08](08-database.md#zod-schemas-from-tables)). `current_password` only to change the username or email, which can hand over the account ([17 #49](17-decisions.md#49-the-password-protects-what-can-hand-over-the-account)); a password sent anyway must be right. 409 on a taken username or email (any case). `role` is not part of the body — only admins change roles. |
 | `PUT /v1/account/password` | `{ current_password, new_password }` (they must differ). Ends the user's **other** sessions; this one stays signed in. API keys survive. Deletes open reset links and replaces a temporary password. |
-| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last active admin. |
+| `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last active admin; with a second factor, it has to be confirmed first ([sudo mode](#two-factor-authentication)). |
 | `GET /v1/account/sessions` | The user's sessions, most recently used first: `id`, `current`, `created_at`, `last_used_at` (to the hour), `expires_at`, `user_agent`, `ip` (the network only: an IPv4 /24 or IPv6 /48). |
 | `DELETE /v1/account/sessions` | Signs out all other sessions; `data` is `{ revoked }`. |
 | `DELETE /v1/account/sessions/:sessionId` | Signs out one session of the user (404 for anyone else's); the current one logs out. |

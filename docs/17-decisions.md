@@ -849,6 +849,22 @@ purpose. See [10 › Passkeys](10-auth.md#passkeys).
 - Passkey names from the FIDO metadata service: the server would have to download it. The
   frontend suggests the browser and system instead ("Firefox on Windows").
 
+## 49. The password protects what can hand over the account
+
+**Context:** `PUT /account` asked for the current password for every change, the display name
+included.
+
+**Decision:** Only changes that can hand over the account ask for the current password: the
+username (it signs in), the email (reset links go there), and second factors and passkeys (lasting
+access). The display name and other profile fields don't. A password sent anyway must be right.
+See [10 › Route-level security](10-auth.md#route-level-security).
+
+**Rejected:**
+
+- The password for every change: friction that protects nothing.
+- No password at all: a stolen session could move the email and take the account over with a
+  reset.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

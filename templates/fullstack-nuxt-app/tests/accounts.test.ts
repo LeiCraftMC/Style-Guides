@@ -524,3 +524,35 @@ describe("getCoarseAddress", () => {
 		expect(getCoarseAddress("2001:db8:1:2:3::1")).toBe("2001:db8:1::/48");
 	});
 });
+
+describe("Profile changes", () => {
+	function update(token: string, body: Record<string, unknown>, expectedCode: number) {
+		return makeAPIRequest("/v1/account", { method: "PUT", authToken: token, body }, expectedCode);
+	}
+
+	test("the display name needs no password; the username and email do", async () => {
+		const user = await seedUser("user");
+		const { token } = await seedSession(user.id);
+
+		await update(token, { display_name: "New Name" }, 200);
+		expect(storedUser(user.id)?.display_name).toBe("New Name");
+
+		// The same values again change nothing, so they need nothing.
+		await update(token, { username: user.username, email: user.email.toUpperCase() }, 200);
+
+		const username = `renamed_${randomUUID().slice(0, 8)}`;
+		await update(token, { username }, 400);
+		await update(token, { email: `moved_${randomUUID().slice(0, 8)}@example.com` }, 400);
+		expect(storedUser(user.id)?.username).toBe(user.username);
+
+		await update(token, { username, current_password: user.password }, 200);
+		expect(storedUser(user.id)?.username).toBe(username);
+	});
+
+	test("a password sent anyway has to be right", async () => {
+		const user = await seedUser("user");
+		const { token } = await seedSession(user.id);
+		await update(token, { display_name: "Renamed", current_password: "not the password" }, 400);
+		expect(storedUser(user.id)?.display_name).toBe(user.display_name);
+	});
+});

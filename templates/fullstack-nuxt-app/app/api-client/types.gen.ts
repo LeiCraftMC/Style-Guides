@@ -1201,14 +1201,14 @@ export type GetAccountResponses = {
 export type GetAccountResponse = GetAccountResponses[keyof GetAccountResponses];
 
 export type PutAccountData = {
-    body: {
+    body?: {
         username?: string;
         display_name?: string;
         email?: string;
         /**
-         * Current password — required to confirm account changes
+         * Current password: needed to change the username or email
          */
-        current_password: string;
+        current_password?: string;
     };
     path?: never;
     query?: never;
@@ -1217,12 +1217,12 @@ export type PutAccountData = {
 
 export type PutAccountErrors = {
     /**
-     * Current password is incorrect / Syntax or validation error in request
+     * Current password is missing or incorrect / Syntax or validation error in request
      */
     400: {
         success: false;
         code: 400;
-        message: 'Current password is incorrect / Syntax or validation error in request';
+        message: 'Current password is missing or incorrect / Syntax or validation error in request';
     };
     /**
      * Your Auth Context is not a session
