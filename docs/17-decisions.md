@@ -865,6 +865,23 @@ See [10 › Route-level security](10-auth.md#route-level-security).
 - No password at all: a stolen session could move the email and take the account over with a
   reset.
 
+## 50. Accounts without a password confirm with a recent sign-in
+
+**Context:** Accounts a provider creates, and those that sign in only with a passkey, have no
+password, yet changing the email, second factors or passkeys asks for it.
+
+**Decision:** `users.has_password` says whether the account has a password of its own (the hash is
+of a random one when it doesn't). For such an account, a sign-in or a second factor within the last
+10 minutes stands in for the password; it can set a first password the same way. See
+[10 › Accounts without a password](10-auth.md#accounts-without-a-password).
+
+**Rejected:**
+
+- A nullable `password_hash`: it would change the `User` type in every project that copied the
+  schema (#26).
+- Sending the user through the provider again for each action: a recent sign-in proves as much,
+  with fewer detours.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

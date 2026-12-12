@@ -104,6 +104,7 @@ export class DB {
 						username,
 						email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`.toLowerCase(),
 						password_hash: unusablePasswordHash,
+						has_password: false,
 						display_name: "Default Administrator",
 						role: "admin",
 					})

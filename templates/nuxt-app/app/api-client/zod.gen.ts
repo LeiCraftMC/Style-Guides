@@ -398,6 +398,7 @@ export const zGetAccountResponse = z.object({
         display_name: z.string(),
         email: z.string(),
         role: z.enum(['admin', 'user']),
+        has_password: z.boolean(),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
@@ -426,7 +427,7 @@ export const zPutAccountResponse = z.object({
 });
 
 export const zPutAccountPasswordBody = z.object({
-    current_password: z.string(),
+    current_password: z.string().optional(),
     new_password: z.string().min(15).max(128)
 });
 
@@ -638,7 +639,7 @@ export const zGetAccount2FaResponse = z.object({
 });
 
 export const zPostAccount2FaTotpBody = z.object({
-    current_password: z.string().min(1)
+    current_password: z.string().min(1).optional()
 });
 
 /**
@@ -671,7 +672,7 @@ export const zPostAccount2FaTotpConfirmResponse = z.object({
 });
 
 export const zPostAccount2FaTotpDisableBody = z.object({
-    current_password: z.string().min(1)
+    current_password: z.string().min(1).optional()
 });
 
 /**
@@ -685,7 +686,7 @@ export const zPostAccount2FaTotpDisableResponse = z.object({
 });
 
 export const zPostAccount2FaRecoveryCodesBody = z.object({
-    current_password: z.string().min(1)
+    current_password: z.string().min(1).optional()
 });
 
 /**
@@ -807,7 +808,7 @@ export const zPostAccountPasskeysResponse = z.object({
 });
 
 export const zPostAccountPasskeysOptionsBody = z.object({
-    current_password: z.string().min(1)
+    current_password: z.string().min(1).optional()
 });
 
 /**
@@ -847,7 +848,7 @@ export const zPatchAccountPasskeysByPasskeyIdResponse = z.object({
 });
 
 export const zPostAccountPasskeysByPasskeyIdRemoveBody = z.object({
-    current_password: z.string().min(1)
+    current_password: z.string().min(1).optional()
 });
 
 export const zPostAccountPasskeysByPasskeyIdRemovePath = z.object({
@@ -883,6 +884,7 @@ export const zGetAdminUsersResponse = z.object({
         username: z.string(),
         display_name: z.string(),
         email: z.string(),
+        has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -915,6 +917,7 @@ export const zPostAdminUsersResponse = z.object({
         username: z.string(),
         display_name: z.string(),
         email: z.string(),
+        has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -960,6 +963,7 @@ export const zGetAdminUsersListResponse = z.object({
             username: z.string(),
             display_name: z.string(),
             email: z.string(),
+            has_password: z.boolean(),
             role: z.enum(['admin', 'user']),
             email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1004,6 +1008,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         username: z.string(),
         display_name: z.string(),
         email: z.string(),
+        has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1047,6 +1052,7 @@ export const zPutAdminUsersByUserIdResponse = z.object({
         username: z.string(),
         display_name: z.string(),
         email: z.string(),
+        has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),

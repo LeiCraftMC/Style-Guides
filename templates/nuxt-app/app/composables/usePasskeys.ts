@@ -134,8 +134,8 @@ export function usePasskeys() {
 			return result.success ? done(result.data) : failed(result.message);
 		},
 
-		/** Add a passkey to the account; needs the current password. */
-		async add(currentPassword: string, name: string) {
+		/** Add a passkey; needs the current password, unless the account has none. */
+		async add(currentPassword: string | undefined, name: string) {
 			const options = await useAPI((api) =>
 				api.postAccountPasskeysOptions({ body: { current_password: currentPassword } }),
 			);

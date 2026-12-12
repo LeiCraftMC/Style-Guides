@@ -1175,6 +1175,7 @@ export type GetAccountResponses = {
             display_name: string;
             email: string;
             role: 'admin' | 'user';
+            has_password: boolean;
             email_verified_at: number | null;
             last_login_at: number | null;
             created_at: number;
@@ -1261,9 +1262,9 @@ export type PutAccountResponse = PutAccountResponses[keyof PutAccountResponses];
 export type PutAccountPasswordData = {
     body: {
         /**
-         * Current password of the account
+         * Current password; an account without one sets its first with a recent sign-in
          */
-        current_password: string;
+        current_password?: string;
         /**
          * New password for the account: 15–128 characters, not a common password
          */
@@ -1779,11 +1780,11 @@ export type GetAccount2FaResponses = {
 export type GetAccount2FaResponse = GetAccount2FaResponses[keyof GetAccount2FaResponses];
 
 export type PostAccount2FaTotpData = {
-    body: {
+    body?: {
         /**
-         * Current password of the account
+         * Current password; an account without one needs a recent sign-in instead
          */
-        current_password: string;
+        current_password?: string;
     };
     path?: never;
     query?: never;
@@ -1903,11 +1904,11 @@ export type PostAccount2FaTotpConfirmResponses = {
 export type PostAccount2FaTotpConfirmResponse = PostAccount2FaTotpConfirmResponses[keyof PostAccount2FaTotpConfirmResponses];
 
 export type PostAccount2FaTotpDisableData = {
-    body: {
+    body?: {
         /**
-         * Current password of the account
+         * Current password; an account without one needs a recent sign-in instead
          */
-        current_password: string;
+        current_password?: string;
     };
     path?: never;
     query?: never;
@@ -1958,11 +1959,11 @@ export type PostAccount2FaTotpDisableResponses = {
 export type PostAccount2FaTotpDisableResponse = PostAccount2FaTotpDisableResponses[keyof PostAccount2FaTotpDisableResponses];
 
 export type PostAccount2FaRecoveryCodesData = {
-    body: {
+    body?: {
         /**
-         * Current password of the account
+         * Current password; an account without one needs a recent sign-in instead
          */
-        current_password: string;
+        current_password?: string;
     };
     path?: never;
     query?: never;
@@ -2294,11 +2295,11 @@ export type PostAccountPasskeysResponses = {
 export type PostAccountPasskeysResponse = PostAccountPasskeysResponses[keyof PostAccountPasskeysResponses];
 
 export type PostAccountPasskeysOptionsData = {
-    body: {
+    body?: {
         /**
-         * Current password of the account
+         * Current password; an account without one needs a recent sign-in instead
          */
-        current_password: string;
+        current_password?: string;
     };
     path?: never;
     query?: never;
@@ -2405,11 +2406,11 @@ export type PatchAccountPasskeysByPasskeyIdResponses = {
 export type PatchAccountPasskeysByPasskeyIdResponse = PatchAccountPasskeysByPasskeyIdResponses[keyof PatchAccountPasskeysByPasskeyIdResponses];
 
 export type PostAccountPasskeysByPasskeyIdRemoveData = {
-    body: {
+    body?: {
         /**
-         * Current password of the account
+         * Current password; an account without one needs a recent sign-in instead
          */
-        current_password: string;
+        current_password?: string;
     };
     path: {
         passkeyId: string;
@@ -2507,6 +2508,7 @@ export type GetAdminUsersResponses = {
             username: string;
             display_name: string;
             email: string;
+            has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
             disabled_at: number | null;
@@ -2572,6 +2574,7 @@ export type PostAdminUsersResponses = {
             username: string;
             display_name: string;
             email: string;
+            has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
             disabled_at: number | null;
@@ -2650,6 +2653,7 @@ export type GetAdminUsersListResponses = {
                 username: string;
                 display_name: string;
                 email: string;
+                has_password: boolean;
                 role: 'admin' | 'user';
                 email_verified_at: number | null;
                 disabled_at: number | null;
@@ -2765,6 +2769,7 @@ export type GetAdminUsersByUserIdResponses = {
             username: string;
             display_name: string;
             email: string;
+            has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
             disabled_at: number | null;
@@ -2844,6 +2849,7 @@ export type PutAdminUsersByUserIdResponses = {
             username: string;
             display_name: string;
             email: string;
+            has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
             disabled_at: number | null;

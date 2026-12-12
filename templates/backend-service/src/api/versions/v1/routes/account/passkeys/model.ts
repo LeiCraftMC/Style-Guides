@@ -26,7 +26,11 @@ export namespace AccountPasskeysModel.GetAll {
 
 export namespace AccountPasskeysModel.Options {
 	export const Body = z.object({
-		current_password: z.string().min(1).describe("Current password of the account"),
+		current_password: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("Current password; an account without one needs a recent sign-in instead"),
 	});
 	export type Body = z.infer<typeof Body>;
 }
@@ -60,7 +64,11 @@ export namespace AccountPasskeysModel.Rename {
 
 export namespace AccountPasskeysModel.Remove {
 	export const Body = z.object({
-		current_password: z.string().min(1).describe("Current password of the account"),
+		current_password: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("Current password; an account without one needs a recent sign-in instead"),
 	});
 	export type Body = z.infer<typeof Body>;
 }

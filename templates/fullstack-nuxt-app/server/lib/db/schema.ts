@@ -17,6 +17,9 @@ export const users = sqliteTable(
 		// Stored lower-cased; compare with `lower(email)` (docs/08 › Emails).
 		email: text().notNull().unique(),
 		password_hash: text().notNull(),
+		// False while the account has no password of its own (docs/10 › Accounts without a password):
+		// `password_hash` is then of a random one nobody knows.
+		has_password: integer({ mode: "boolean" }).notNull().default(true),
 
 		role: text({
 			enum: UserAccountSettings.Roles,

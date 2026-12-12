@@ -284,7 +284,7 @@ export const putAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Change account password
  *
- * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address.
+ * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address. An account without a password (it signs in with a passkey or a provider) sets its first one with a recent sign-in instead of `current_password`.
  */
 export const putAccountPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountPasswordResponse = PutAccountPasswordResponse>(options: Options<TComposable, PutAccountPasswordData, PutAccountPasswordResponse, DefaultT>): RequestResult<TComposable, PutAccountPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountPasswordResponse | DefaultT, PutAccountPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],

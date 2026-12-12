@@ -556,3 +556,70 @@ describe("Profile changes", () => {
 		expect(storedUser(user.id)?.display_name).toBe(user.display_name);
 	});
 });
+
+describe("Accounts without a password", () => {
+	/** A user who signs in with a passkey or a provider only. */
+	async function passwordless() {
+		const user = await seedUser("user");
+		DB.instance().update(users).set({ has_password: false }).where(eq(users.id, user.id)).run();
+		const { token } = await seedSession(user.id);
+		return { user, token };
+	}
+
+	/** Make the session's sign-in older than a confirmation accepts. */
+	function ageSession(token: string) {
+		DB.instance()
+			.update(DB.Tables.sessions)
+			.set({ created_at: Date.now() - 11 * 60 * 1000, second_factor_at: null })
+			.where(eq(DB.Tables.sessions.id, AuthUtils.getTokenParts(token)?.id ?? ""))
+			.run();
+	}
+
+	test("a password doesn't sign in, and a recent sign-in stands in for it", async () => {
+		const { user, token } = await passwordless();
+		expect((await login(user.username, user.password)).status).toBe(401);
+
+		const email = `fresh_${randomUUID().slice(0, 8)}@example.com`;
+		await makeAPIRequest("/v1/account", { method: "PUT", authToken: token, body: { email } }, 200);
+
+		ageSession(token);
+		await makeAPIRequest(
+			"/v1/account",
+			{ method: "PUT", authToken: token, body: { username: `aged_${randomUUID().slice(0, 8)}` } },
+			403,
+		);
+		// The display name never needed it.
+		await makeAPIRequest(
+			"/v1/account",
+			{ method: "PUT", authToken: token, body: { display_name: "Still Me" } },
+			200,
+		);
+	});
+
+	test("its first password needs a recent sign-in, and then signs in", async () => {
+		const { user, token } = await passwordless();
+		const password = "my first own passphrase";
+
+		ageSession(token);
+		await makeAPIRequest(
+			"/v1/account/password",
+			{ method: "PUT", authToken: token, body: { new_password: password } },
+			403,
+		);
+
+		const { token: fresh } = await seedSession(user.id);
+		await makeAPIRequest(
+			"/v1/account/password",
+			{ method: "PUT", authToken: fresh, body: { new_password: password } },
+			200,
+		);
+		expect(storedUser(user.id)?.has_password).toBe(true);
+		expect((await login(user.username, password)).status).toBe(200);
+		// Now the password is needed, as for any account.
+		await makeAPIRequest(
+			"/v1/account/password",
+			{ method: "PUT", authToken: fresh, body: { new_password: "and yet another passphrase" } },
+			400,
+		);
+	});
+});

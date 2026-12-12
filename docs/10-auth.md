@@ -405,7 +405,7 @@ Account endpoints (all session-only):
 | --- | --- |
 | `GET /v1/account` | Profile fields (`id`, `username`, `display_name`, `email`, `role`, `email_verified_at`, `last_login_at`, `created_at`; an allow-list), `pending_email`, `onboarding_completed`, `password_change_required` and `second_factor_setup_required`. |
 | `PUT /v1/account` | Partial profile update of exactly `username`, `display_name` and `email` (an allow-list, [08](08-database.md#zod-schemas-from-tables)). `current_password` only to change the username or email, which can hand over the account ([17 #49](17-decisions.md#49-the-password-protects-what-can-hand-over-the-account)); a password sent anyway must be right. 409 on a taken username or email (any case). `role` is not part of the body — only admins change roles. |
-| `PUT /v1/account/password` | `{ current_password, new_password }` (they must differ). Ends the user's **other** sessions; this one stays signed in. API keys survive. Deletes open reset links and replaces a temporary password. |
+| `PUT /v1/account/password` | `{ current_password, new_password }` (they must differ). Ends the user's **other** sessions; this one stays signed in. API keys survive. Deletes open reset links and replaces a temporary password. An account without a password sets its first one without `current_password` ([Accounts without a password](#accounts-without-a-password)). |
 | `DELETE /v1/account` | In one transaction: all sessions **and** API keys, reset tokens, preferences, then the user. 409 for the last active admin; with a second factor, it has to be confirmed first ([sudo mode](#two-factor-authentication)). |
 | `GET /v1/account/sessions` | The user's sessions, most recently used first: `id`, `current`, `created_at`, `last_used_at` (to the hour), `expires_at`, `user_agent`, `ip` (the network only: an IPv4 /24 or IPv6 /48). |
 | `DELETE /v1/account/sessions` | Signs out all other sessions; `data` is `{ revoked }`. |
@@ -508,6 +508,22 @@ Logins don't check the policy, so existing passwords keep working.
   password.
 - The list is `shared-models/commonPasswords.ts`: the 3000 most common passwords of 15–128
   characters from SecLists' `xato-net-10-million-passwords-1000000.txt` (MIT License), lower-cased.
+
+## Accounts without a password
+
+Some accounts have no password of their own (`users.has_password` false; `password_hash` is then
+of a random one nobody knows): the initial admin and users an admin created, until they use their
+link, and accounts that sign in only with a passkey or a provider
+([17 #50](17-decisions.md#50-accounts-without-a-password-confirm-with-a-recent-sign-in)).
+
+- Password sign-in refuses them like a wrong password.
+- Where the current password is asked (a new username or email, second factors and passkeys), a
+  recent sign-in stands in: the session was created, or proved a second factor, within the last
+  10 minutes (`refuseUnconfirmed` in `routes/account/currentPassword.ts`). Otherwise the answer is
+  403 `"Sign in again to confirm it's you"`.
+- `PUT /v1/account/password` without `current_password` sets the first password, with a recent
+  sign-in; from then on the account has one. The security page offers "Set a Password", and the
+  frontend doesn't ask for a password such an account doesn't have.
 
 ## Account states and user management
 

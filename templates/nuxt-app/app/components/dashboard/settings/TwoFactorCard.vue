@@ -6,6 +6,7 @@
  * Emits `changed` after the account's second factors changed.
  */
 import { renderSVG } from "uqr";
+import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { AccountPasskey, TwoFactorStatus } from "~/utils/types";
 
 const emit = defineEmits<{ changed: [] }>();
@@ -13,6 +14,9 @@ const emit = defineEmits<{ changed: [] }>();
 const toast = useToast();
 const { ensure } = useSecondFactorConfirmation();
 const passkeys = usePasskeys();
+// Without a password, the API takes a recent sign-in instead, so there is nothing to ask.
+const user = await useUserInfoStore().use();
+const hasPassword = computed(() => user.value?.has_password !== false);
 
 const { data: status, refresh: refreshStatus } = await useAPILazyAsyncData<TwoFactorStatus | null>(
 	"account-two-factor",
@@ -53,9 +57,10 @@ function fail(title: string, message: string) {
 }
 
 // The current password, asked before each change: `run` returns whether the prompt may close.
-const passwordPrompt = ref<{ title: string; run: (password: string) => Promise<boolean> } | null>(
-	null,
-);
+const passwordPrompt = ref<{
+	title: string;
+	run: (password: string | undefined) => Promise<boolean>;
+} | null>(null);
 const passwordOpen = computed({
 	get: () => passwordPrompt.value !== null,
 	set: (open) => {
@@ -65,8 +70,12 @@ const passwordOpen = computed({
 const currentPassword = ref("");
 const passwordLoading = ref(false);
 
-async function askPassword(title: string, run: (password: string) => Promise<boolean>) {
+async function askPassword(title: string, run: (password: string | undefined) => Promise<boolean>) {
 	if (!(await ensure())) return;
+	if (!hasPassword.value) {
+		await run(undefined);
+		return;
+	}
 	currentPassword.value = "";
 	passwordPrompt.value = { title, run };
 }

@@ -12,7 +12,7 @@ import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
-import { currentUser, refuseWrongPassword } from "../currentPassword";
+import { currentUser, refuseUnconfirmed } from "../currentPassword";
 import { TwoFactorModel } from "./model";
 
 // Wrong codes when confirming, per account: whoever tries already has its session.
@@ -90,7 +90,13 @@ router.post(
 		}
 
 		const user = currentUser(session.user_id);
-		const refused = await refuseWrongPassword(c, user, current_password, "two_factor.totp_enable");
+		const refused = await refuseUnconfirmed(
+			c,
+			session,
+			user,
+			current_password,
+			"two_factor.totp_enable",
+		);
 		if (refused) return refused;
 		if (!TwoFactor.isConfirmed(session)) {
 			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
@@ -237,7 +243,13 @@ router.post(
 		const { current_password } = c.req.valid("json");
 
 		const user = currentUser(session.user_id);
-		const refused = await refuseWrongPassword(c, user, current_password, "two_factor.totp_disable");
+		const refused = await refuseUnconfirmed(
+			c,
+			session,
+			user,
+			current_password,
+			"two_factor.totp_disable",
+		);
 		if (refused) return refused;
 		if (!TwoFactor.isConfirmed(session)) {
 			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
@@ -315,7 +327,13 @@ router.post(
 		const { current_password } = c.req.valid("json");
 
 		const user = currentUser(session.user_id);
-		const refused = await refuseWrongPassword(c, user, current_password, "two_factor.recovery_codes");
+		const refused = await refuseUnconfirmed(
+			c,
+			session,
+			user,
+			current_password,
+			"two_factor.recovery_codes",
+		);
 		if (refused) return refused;
 		if (!TwoFactor.isConfirmed(session)) {
 			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);

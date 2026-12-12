@@ -125,7 +125,11 @@ router.post(
 
 				tx
 					.update(DB.Tables.users)
-					.set({ password_hash: newPasswordHash, temporary_password_expires_at: null })
+					.set({
+						password_hash: newPasswordHash,
+						has_password: true,
+						temporary_password_expires_at: null,
+					})
 					.where(eq(DB.Tables.users.id, resetToken.user_id))
 					.run();
 

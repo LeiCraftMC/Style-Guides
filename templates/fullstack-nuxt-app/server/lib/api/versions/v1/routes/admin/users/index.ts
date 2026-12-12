@@ -299,6 +299,7 @@ router.post(
 				.values({
 					...userData,
 					password_hash: passwordHash,
+					has_password: password !== undefined,
 					temporary_password_expires_at: password ? Date.now() + TEMPORARY_PASSWORD_TTL_MS : null,
 				})
 				.returning()
@@ -773,7 +774,11 @@ router.put(
 			const expiresAt = Date.now() + TEMPORARY_PASSWORD_TTL_MS;
 			tx
 				.update(DB.Tables.users)
-				.set({ password_hash: passwordHash, temporary_password_expires_at: expiresAt })
+				.set({
+					password_hash: passwordHash,
+					has_password: true,
+					temporary_password_expires_at: expiresAt,
+				})
 				.where(eq(DB.Tables.users.id, user.id))
 				.run();
 

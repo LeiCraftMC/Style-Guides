@@ -12,7 +12,11 @@ export namespace TwoFactorModel {
 		.describe("A code from the authenticator app, or a recovery code");
 
 	export const CurrentPassword = z.object({
-		current_password: z.string().min(1).describe("Current password of the account"),
+		current_password: z
+			.string()
+			.min(1)
+			.optional()
+			.describe("Current password; an account without one needs a recent sign-in instead"),
 	});
 	export type CurrentPassword = z.infer<typeof CurrentPassword>;
 }

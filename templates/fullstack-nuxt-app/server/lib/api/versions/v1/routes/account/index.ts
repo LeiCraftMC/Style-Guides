@@ -13,6 +13,7 @@ import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../docs";
+import { refuseUnconfirmed } from "./currentPassword";
 import { AccountModel } from "./model";
 
 export const router = new Hono().basePath("/account");
@@ -153,21 +154,15 @@ router.put(
 		const sensitive =
 			(updates.username !== undefined && updates.username !== user.username) ||
 			(updates.email !== undefined && updates.email !== user.email.toLowerCase());
-		if (sensitive && current_password === undefined) {
-			return APIResponse.badRequest(c, "Enter your current password to change your username or email");
-		}
-
-		// 400, not 401: the frontend treats every 401 as an expired session and logs the user out.
-		if (
-			current_password !== undefined &&
-			!(await Bun.password.verify(current_password, user.password_hash))
-		) {
-			AuditLog.recordFailure(c, {
-				action: "account.update",
-				target: { type: "user", id: user.id, label: user.username },
-				details: { reason: "wrong_current_password" },
-			});
-			return APIResponse.badRequest(c, "Current password is incorrect");
+		if (sensitive || (current_password !== undefined && user.has_password)) {
+			const refused = await refuseUnconfirmed(
+				c,
+				authContext,
+				user,
+				current_password,
+				"account.update",
+			);
+			if (refused) return refused;
 		}
 
 		const newEmail =
@@ -282,7 +277,7 @@ router.put(
 	APIRouteSpec.authenticated({
 		summary: "Change account password",
 		description:
-			"Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address.",
+			"Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address. An account without a password (it signs in with a passkey or a provider) sets its first one with a recent sign-in instead of `current_password`.",
 		tags: [DOCS_TAGS.ACCOUNT],
 
 		responses: APIResponseSpec.describeBasic(
@@ -305,7 +300,7 @@ router.put(
 			return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
 		}
 
-		if (body.new_password === body.current_password) {
+		if (body.current_password !== undefined && body.new_password === body.current_password) {
 			return APIResponse.badRequest(c, "Choose a password that differs from the current one");
 		}
 
@@ -320,14 +315,14 @@ router.put(
 				throw new Error("User not found but session exists");
 			}
 
-			if ((await Bun.password.verify(body.current_password, user.password_hash)) === false) {
-				AuditLog.recordFailure(c, {
-					action: "password.change",
-					target: { type: "user", id: user.id, label: user.username },
-					details: { reason: "wrong_current_password" },
-				});
-				return APIResponse.badRequest(c, "Current password is incorrect");
-			}
+			const refused = await refuseUnconfirmed(
+				c,
+				authContext,
+				user,
+				body.current_password,
+				"password.change",
+			);
+			if (refused) return refused;
 
 			const newPasswordHash = await Bun.password.hash(body.new_password);
 
@@ -336,6 +331,7 @@ router.put(
 					.update(DB.Tables.users)
 					.set({
 						password_hash: newPasswordHash,
+						has_password: true,
 						temporary_password_expires_at: null,
 					})
 					.where(eq(DB.Tables.users.id, authContext.user_id))
@@ -359,7 +355,11 @@ router.put(
 
 				AuditLog.record(
 					c,
-					{ action: "password.change", target: { type: "user", id: user.id, label: user.username } },
+					{
+						action: "password.change",
+						target: { type: "user", id: user.id, label: user.username },
+						details: user.has_password ? undefined : { first_password: true },
+					},
 					tx,
 				);
 			});

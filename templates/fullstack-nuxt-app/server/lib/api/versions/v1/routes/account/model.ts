@@ -12,6 +12,7 @@ export namespace AccountModel.GetInfo {
 			display_name: true,
 			email: true,
 			role: true,
+			has_password: true,
 			email_verified_at: true,
 			last_login_at: true,
 			created_at: true,
@@ -75,7 +76,10 @@ export namespace AccountModel.UpdateInfo {
 
 export namespace AccountModel.UpdatePassword {
 	export const Body = z.object({
-		current_password: z.string().describe("Current password of the account"),
+		current_password: z
+			.string()
+			.optional()
+			.describe("Current password; an account without one sets its first with a recent sign-in"),
 		new_password: UserDataPolicies.Password,
 	});
 

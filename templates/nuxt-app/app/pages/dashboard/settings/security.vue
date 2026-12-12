@@ -18,11 +18,14 @@ const secondFactorSetupRequired = computed(
 	() => !passwordChangeRequired.value && user.value?.second_factor_setup_required === true,
 );
 const restricted = computed(() => passwordChangeRequired.value || secondFactorSetupRequired.value);
+// An account that signs in with a passkey or a provider may have no password yet: it sets one
+// without the current one, after a recent sign-in (docs/10 › Accounts without a password).
+const hasPassword = computed(() => user.value?.has_password !== false);
 
 const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
 
 const passwordSchema = z.object({
-	current_password: z.string("Current Password is required").min(1, "Current Password is required"),
+	current_password: z.string().optional(),
 	// The API's password rules, from the generated client; it also refuses common passwords.
 	new_password: zPutAccountPasswordBody.shape.new_password,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
@@ -38,6 +41,9 @@ const password = reactive<Partial<PasswordSchema>>({
 
 function validate(state: Partial<PasswordSchema>): FormError[] {
 	const errors: FormError[] = [];
+	if (hasPassword.value && !state.current_password) {
+		errors.push({ name: "current_password", message: "Current Password is required" });
+	}
 	if (
 		state.current_password &&
 		state.new_password &&
@@ -73,7 +79,7 @@ async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 	const result = await useAPI((api) =>
 		api.putAccountPassword({
 			body: {
-				current_password: event.data.current_password,
+				current_password: hasPassword.value ? event.data.current_password : undefined,
 				new_password: event.data.new_password,
 			},
 		}),
@@ -224,8 +230,12 @@ async function onDeleteAccount() {
 
 		<DashboardSectionCard
 			v-if="!secondFactorSetupRequired"
-			title="Change Password"
-			description="Update your password to keep your account secure"
+			:title="hasPassword ? 'Change Password' : 'Set a Password'"
+			:description="
+				hasPassword
+					? 'Update your password to keep your account secure'
+					: 'Your account has no password yet. Set one to also sign in with it.'
+			"
 			icon="i-lucide-key-round"
 		>
 			<UForm
@@ -236,6 +246,7 @@ async function onDeleteAccount() {
 				@submit="onPasswordSubmit"
 			>
 				<UFormField
+					v-if="hasPassword"
 					name="current_password"
 					label="Current Password"
 					description="Enter your current password to verify."
@@ -285,7 +296,7 @@ async function onDeleteAccount() {
 
 				<div class="pt-4">
 					<UButton
-						label="Update Password"
+						:label="hasPassword ? 'Update Password' : 'Set Password'"
 						type="submit"
 						color="primary"
 						:loading="passwordLoading"

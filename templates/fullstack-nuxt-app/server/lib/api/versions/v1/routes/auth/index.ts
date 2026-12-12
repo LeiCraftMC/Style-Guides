@@ -278,13 +278,14 @@ router.post(
 				.from(DB.Tables.users)
 				.where(eq(DB.Tables.users.username, username))
 				.get();
-			if (!user) {
+			if (!user || !user.has_password) {
 				// Timing-normalized: always run a bcrypt call to prevent username enumeration
 				await Bun.password.verify("dummy-timing-constant", DUMMY_PASSWORD_HASH);
-				// No target: the typed name is not an account, and may be a password typed into the wrong field.
+				// No target for an unknown name: it may be a password typed into the wrong field.
 				AuditLog.recordFailure(c, {
 					action: "auth.login",
-					details: { reason: "invalid_credentials" },
+					...(user ? { target: { type: "user", id: user.id, label: user.username } } : {}),
+					details: { reason: user ? "no_password" : "invalid_credentials" },
 				});
 				return APIResponse.unauthorized(c, "Invalid username or password");
 			}

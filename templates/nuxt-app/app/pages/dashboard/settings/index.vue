@@ -32,11 +32,13 @@ const profile = reactive<Partial<ProfileSchema>>({
 	current_password: "",
 });
 
-// Only a new username or email needs the password (docs/10 › Account settings).
+// Only a new username or email needs the password (docs/17 #49); an account without one confirms
+// with a recent sign-in instead, so there is nothing to ask.
 const passwordNeeded = computed(
 	() =>
-		profile.username?.trim() !== userInfo.value.username ||
-		profile.email?.trim().toLowerCase() !== userInfo.value.email.toLowerCase(),
+		userInfo.value.has_password &&
+		(profile.username?.trim() !== userInfo.value.username ||
+			profile.email?.trim().toLowerCase() !== userInfo.value.email.toLowerCase()),
 );
 
 function validate(state: Partial<ProfileSchema>): FormError[] {
