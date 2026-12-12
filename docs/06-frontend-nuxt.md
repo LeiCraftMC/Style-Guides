@@ -642,6 +642,74 @@ per-request state — they leak across requests on the server.
   `"<page> | <baseTitle>"`); see [07](07-state-and-data.md#usesubrouterpathdynamics).
 - `public/robots.txt` in the app templates disallows `/dashboard`.
 
+## Progressive web app (opt-in)
+
+An app people install, with an icon on the home screen or desktop and a window of its own, through
+`@vite-pwa/nuxt` ([17 #56](17-decisions.md#56-a-pwa-is-an-opt-in-recipe)). It stays online-only:
+pages and the API always come from the server. No template ships it; the files are in
+[`shared/frontend/pwa/`](../shared/frontend/pwa/).
+
+1. `bun add @vite-pwa/nuxt@^1.1.1` (1.x, see below).
+2. Copy `pwa-options.ts` to the project root, `app/plugins/pwa-update.client.ts` and
+   `app/components/PwaInstall.vue` to the same paths. In `pwa-options.ts`, set the name, the
+   description and the colours (`.main-bg-color`, [15](15-design-system.md#favicons-and-logos)).
+3. In `nuxt.config.ts`:
+
+   ```ts
+   import { pwaOptions } from "./pwa-options";
+
+   export default defineNuxtConfig({
+   	modules: ["@nuxt/ui", "@vite-pwa/nuxt"],
+   	pwa: pwaOptions,
+   	app: {
+   		head: {
+   			link: [{ rel: "apple-touch-icon", href: "/static/pwa/apple-touch-icon.png" }],
+   			meta: [{ name: "theme-color", content: "#020617" }],
+   		},
+   	},
+   	// …
+   });
+   ```
+
+4. In `app.vue`, `<NuxtPwaManifest />` next to `<NuxtRouteAnnouncer />`: it links the manifest.
+5. Icons in `public/static/pwa/`, made from the logo: `icon-192.png`, `icon-512.png`,
+   `icon-512-maskable.png` (the mark inside the middle 80%, the system crops the rest) and
+   `apple-touch-icon.png` (180×180, no transparency). Any image tool works, or
+   `@vite-pwa/assets-generator`.
+6. Put `<PwaInstall />` where people look, e.g. on the dashboard.
+
+What the settings do:
+
+- **A new version waits for the user** (`registerType: "prompt"`). After a deploy the new service
+  worker waits, and `pwa-update.client.ts` shows a toast with "Reload". Reloading every open tab
+  by itself (`autoUpdate`) loses what someone was typing. The app looks for a new version every
+  hour (`periodicSyncForUpdates`), for tabs that stay open.
+- **Online-only** (`navigateFallback: null`). The module's default answers every page with `/` while
+  offline: no app shell in a server-rendered app, and the service worker doesn't even install where
+  `/` isn't precached. Offline, the browser shows its own page.
+- **Only the build's files are cached**: scripts, styles and fonts (`globPatterns`), about 2 MB for
+  the template, downloaded once in the background. Never pages or the API, so nothing with a user's
+  data lands in the cache and signing out leaves nothing behind. A chunk only a rare page needs
+  (a PDF viewer) goes into `workbox.globIgnores`.
+- **Installing:** `client.installPrompt` keeps Chrome's and Edge's install offer for
+  `<PwaInstall />`: "Install" opens the browser's dialog, "Not now" is remembered in
+  `localStorage`. Safari on iPhone and iPad has no such offer, so the component explains "Share →
+  Add to Home Screen". When the browser makes its offer before the app has loaded, it shows its own
+  instead.
+- **One registration**, the module's plugin. Don't add a second one (a plugin or a register script)
+  next to it.
+- **Not in development** (`devOptions` off): try it with `bun run build` and `bun run start`, on
+  `localhost` or HTTPS. The opt-in page CSP ([14](14-deployment.md#a-content-security-policy-for-pages-opt-in))
+  allows the service worker and the manifest as they are (`'self'`).
+- **Push notifications** are a later recipe.
+
+**Why 1.x:** that's what Delivr-Web and Iventworks run. 2.x (November 2026) imports
+`findPackageJSON` from `node:module`, which Bun doesn't have yet
+([oven-sh/bun#23898](https://github.com/oven-sh/bun/issues/23898)): Nuxt then doesn't start under
+`bun --bun`. Move to 2.x once Bun has it: `workbox` becomes `generateSW`, and 2.x also keeps an
+install offer that comes before the app has loaded. Don't name the options file `pwa.config.ts`:
+2.x loads that file instead of the options in `nuxt.config.ts`, without the module's Nuxt defaults.
+
 ## Type checking
 
 `bun run typecheck` = `nuxt typecheck` (vue-tsc, covers `app/`) + `tsc -p

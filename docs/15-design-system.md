@@ -138,7 +138,8 @@ Every Nuxt template ships the same placeholder icons, based on the 8×8 LeiCraft
   mark inline instead (`components/img/LCMCIcon.vue`).
 
 Replace these files (and the name in `AppLogo.vue`) with the project's own mark. No PWA icon set
-(`icon-192`/`icon-512`) or PWA module is shipped — add one only if the app becomes a PWA.
+or PWA module is shipped; an app that becomes one adds them with the
+[PWA recipe](06-frontend-nuxt.md#progressive-web-app-opt-in).
 
 ## Layouts
 

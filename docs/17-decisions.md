@@ -963,11 +963,52 @@ again, accounts with a password sign in. See
   the provider doesn't.
 - A switch per user: the point is that nobody signs in around the provider.
 
+## 55. Backups are a recipe for now
+
+**Context:** Every app keeps its data in one SQLite file, but the guide only said how to copy it
+safely, not when, where to, or how to restore. Iventworks has a full module (encrypted, local or S3,
+create/verify/restore commands).
+
+**Decision:** A recipe in [08 › Backups](08-database.md#backups): a nightly `VACUUM INTO` from a
+cron job, a number of copies kept, copies taken off the server encrypted, the env secrets kept
+apart, and the steps to restore, including signing everyone out when in doubt. A module comes
+later, from Iventworks' code, once more than one project needs it.
+
+**Rejected:**
+
+- Copying the database file: a running app may have committed data still in the `-wal` file.
+- Iventworks' module now: about 1,000 lines to keep in step in every template, for what most apps
+  do with a cron job and their backup tool.
+
+## 56. A PWA is an opt-in recipe
+
+**Context:** Delivr-Web and Iventworks are installable apps with `@vite-pwa/nuxt`, each with
+defects of its own: a second service-worker registration, every tab reloading after a deploy, a
+navigation fallback that stops the service worker from installing, the whole bundle precached, a
+white `theme_color` on a dark app.
+
+**Decision:** A recipe, not part of the templates: [06 › Progressive web app](06-frontend-nuxt.md#progressive-web-app-opt-in)
+and the files in `shared/frontend/pwa/`. Installable and online-only: a new version waits for the
+user ("Reload"), no navigation fallback, only the build's scripts, styles and fonts cached, the
+module's registration only, an install offer and the iPhone hint. Push notifications come later.
+The module stays on 1.x until Bun has `node:module`'s `findPackageJSON`, which 2.x needs. The recipe
+was built and served in a copy of nuxt-app, under Bun.
+
+**Rejected:**
+
+- In every template: most apps aren't installed, and a service worker is one more cache to reason
+  about.
+- Offline pages: a server-rendered app with signed-in data has no app shell to fall back to.
+- 2.x now: Nuxt doesn't start under Bun with it; running Nuxt under Node for one module goes
+  against the Bun-only tooling (02).
+- A hand-written manifest without a service worker: installable from the browser's menu only;
+  Chrome makes its own install offer only with a service worker that handles requests.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
 taken: accessibility/contrast standards, i18n/localization, observability/metrics, pagination
-envelope extension, and backup/restore for SQLite beyond the Vault CLI. (Publishing `shared/` as
+envelope extension, and a backup module beyond the recipe in #55. (Publishing `shared/` as
 packages: not for now, see #32.)
 
 **Nuxt 5 (Nitro 3), then the client IP.** The templates stay on Nuxt 4 with Nitro 2 until Nitro 3

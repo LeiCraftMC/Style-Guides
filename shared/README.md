@@ -99,6 +99,7 @@ auto-imports and is checked inside the Nuxt templates.
 | `scripts/api-client-generate.ts` | Split repo: runs `openapi-ts` against the running backend's spec, then patches it. |
 | `scripts/api-client-generate.fullstack.ts` | Full-stack variant: generates the client from the in-process API spec, then patches it — copy it as `scripts/api-client-generate.ts`. |
 | `scripts/patch-api-client.ts` | Both Nuxt templates: prepends `// @ts-nocheck` to the generated `sdk.gen.ts` / `client/client.gen.ts` after every `openapi-ts` (the `client-nuxt` typecheck quirk; see docs/05). |
+| `pwa/pwa-options.ts`, `pwa/app/plugins/pwa-update.client.ts`, `pwa/app/components/PwaInstall.vue` | **Optional, unused by the templates** — the PWA recipe for `@vite-pwa/nuxt` 1.x (docs/06 › Progressive web app): the settings (installable, online-only), the "new version" toast, the install offer. Copy `pwa/` into the app's root. |
 
 > Generated `*.gen.ts` files are never edited by hand — regenerate with
 > `bun run api-client:generate`. See [docs/05](../docs/05-api-contract.md).

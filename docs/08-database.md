@@ -313,9 +313,71 @@ would wipe all sessions, API keys and preferences.
 - **`busy_timeout = 5000`.** A statement waits up to 5 s for a lock (held by a backup or a CLI)
   instead of failing with `SQLITE_BUSY`.
 
-Back up with `VACUUM INTO '/backups/db-2026-12-11.sqlite'` or the `sqlite3` `.backup` command;
-both give a consistent copy while the app runs. Copying `db.sqlite` alone can miss committed data
-that is still in the `-wal` file.
+Back up with `VACUUM INTO` or the `sqlite3` `.backup` command; both give a consistent copy while
+the app runs. Copying `db.sqlite` alone can miss committed data that is still in the `-wal` file.
+See [Backups](#backups).
+
+## Backups
+
+The database is one file, but while the app runs only SQLite knows a consistent state of it: part of
+it may still be in the `-wal` file. `VACUUM INTO` writes a consistent, compacted copy as one plain
+file, while the app keeps running
+([17 #55](17-decisions.md#55-backups-are-a-recipe-for-now)). The templates ship no backup job; this
+is the recipe, until a module follows.
+
+**A nightly copy**, as a cron job ([`src/utils/cron.ts`](../templates/backend-service/src/utils/cron.ts)):
+
+```ts
+// src/utils/backup.ts
+import { chmod, mkdir, readdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { DB } from "../db";
+import { Logger } from "./logger";
+
+// A volume of its own in production, not the database's.
+const BACKUP_DIR = "./data/backups";
+// Nightly copies to keep.
+const KEEP = 14;
+
+export async function backupDatabase() {
+	await mkdir(BACKUP_DIR, { recursive: true });
+	// A new name each time: VACUUM INTO refuses to overwrite a file.
+	const name = `db-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`;
+	const file = path.join(BACKUP_DIR, name);
+	DB.instance().$client.run("VACUUM INTO ?", [file]);
+	// It holds password hashes and the audit log: only the app's user may read it.
+	await chmod(file, 0o600);
+
+	// ISO timestamps sort by time.
+	const copies = (await readdir(BACKUP_DIR)).filter((entry) => /^db-.+\.sqlite$/.test(entry)).sort();
+	for (const old of copies.slice(0, -KEEP)) await rm(path.join(BACKUP_DIR, old));
+	Logger.info(`Database backed up to ${file}`);
+}
+
+// In CronJobHandler.init: every night at 03:00, before the housekeeping.
+new CronJob("0 3 * * *", backupDatabase);
+```
+
+- **It blocks the database while it runs**: `bun:sqlite` is synchronous, so requests wait. That's
+  seconds for most apps, at night. For a large database, run it in a `Worker` with a connection of
+  its own, or with `sqlite3 db.sqlite ".backup …"` from outside the app.
+- **Get copies off the server, encrypted.** A copy on the same disk survives a bad migration, not a
+  lost server. Copy the directory elsewhere with an encrypting backup tool, e.g. the Vault tool's
+  approach ([11](11-cli-and-infra.md#infrastructure--backup-tools)).
+- **Keep the secrets with them, apart.** The database alone can't decrypt the authenticator-app
+  secrets: they need `AUTH_SECRET_KEY` ([10](10-auth.md#two-factor-authentication)). Store the env
+  settings in the password manager, not next to the copies.
+
+**Restoring:**
+
+1. Stop the app.
+2. Move `db.sqlite` aside, with its `db.sqlite-wal` and `db.sqlite-shm`.
+3. Put the copy at `DB_PATH` and check it: `sqlite3 db.sqlite "PRAGMA integrity_check"` says `ok`.
+4. Start the app; its migrations bring an older copy up to the current schema.
+5. Sessions and API keys are back as they were then, including ones revoked since. When in doubt,
+   sign everyone out (`DELETE FROM sessions`) and look through the API keys.
+
+Restore a copy now and then on another machine: a backup nobody has restored is a hope.
 
 ## Relations
 
@@ -673,5 +735,7 @@ See [12 — Testing](12-testing.md).
 - [ ] `PRAGMA foreign_keys = ON` is set in `DB.init` **after** `migrate()`, followed by
   `PRAGMA foreign_key_check`.
 - [ ] `journal_mode = WAL` and `busy_timeout = 5000` set in `DB.init`; backups with `VACUUM INTO`
-  or `.backup`.
+  or `.backup`, never a copy of the file.
+- [ ] Backups run on a schedule, leave the server encrypted, and a restore has been tried; the env
+  secrets (`AUTH_SECRET_KEY`) are kept apart from them.
 - [ ] Multi-dialect projects keep dialect files isolated; the Bun + D1 `Runtime` is opt-in.
