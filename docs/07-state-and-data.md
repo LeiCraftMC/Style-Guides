@@ -235,7 +235,8 @@ only way to call the generated SDK.
 `useAPI(handler, disableAuthRedirect = false)`:
 
 - **Server:** reads the session cookie, applies it with `updateAPIClient(token)` (`null` without a
-  cookie), calls the handler. No redirects on the server.
+  cookie), calls the handler. No redirects on the server. The API sees the server as the client,
+  not the visitor ([10 › Client address](10-auth.md#client-address)).
 - **Client:** reads the cookie. Without one it resets the client (`updateAPIClient(null)`) and —
   unless `disableAuthRedirect` — navigates to `/auth/login?url=<current fullPath>` (the call still
   runs). If the result has `code === 401` it clears the cookie and resets the client, then

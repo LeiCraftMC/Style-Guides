@@ -323,6 +323,15 @@ would block everyone), the per-client + username limit becomes a per-username li
 first such login logs a warning. The password-reset limit per client is skipped the same way. The
 counters live in process memory; multi-instance deployments need a shared store.
 
+**Server-side rendering** loads a page's data from the Nuxt server, not from the visitor's browser
+([07 › `useAPI` helpers](07-state-and-data.md#useapi-helpers)): the API sees the server as the
+client, with no address over loopback and otherwise the server's own, for every visitor. The
+templates limit per client only what the browser sends itself (sign-in, codes, reset links,
+sign-ups), so nothing is miscounted. Keep it that way: a per-client limit on data that pages load
+during SSR would count all visitors as one client. Limit such routes per account (the session token
+travels with the call), if at all. Passing the visitor's address along is part of the client-address
+work that waits for Nuxt 5 ([17 › Known future work](17-decisions.md#known-future-work-not-yet-decided)).
+
 ## Authorization
 
 Roles are a simple enum: `UserAccountSettings.Roles = ["admin", "user"]` (type
