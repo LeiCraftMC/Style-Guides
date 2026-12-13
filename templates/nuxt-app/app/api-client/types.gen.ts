@@ -435,6 +435,33 @@ export type PostAuthResetPasswordData = {
          * New password for the account: 15–128 characters, not a common password
          */
         new_password: string;
+        /**
+         * Needed when the account has a second factor; without it the reset answers 202 with the account's methods
+         */
+        second_factor?: {
+            method: 'totp' | 'recovery_code';
+            /**
+             * A code from the authenticator app, or a recovery code
+             */
+            code: string;
+        } | {
+            method: 'passkey';
+            /**
+             * What startAuthentication() returned for the options of POST /auth/reset-password/second-factor/passkey/options
+             */
+            response: {
+                id: string;
+                rawId: string;
+                type: 'public-key';
+                response: {
+                    clientDataJSON: string;
+                    authenticatorData: string;
+                    signature: string;
+                    userHandle?: string;
+                };
+                authenticatorAttachment?: string;
+            };
+        };
     };
     path?: never;
     query?: never;
@@ -442,6 +469,82 @@ export type PostAuthResetPasswordData = {
 };
 
 export type PostAuthResetPasswordErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * You are already authenticated / Invalid code / The passkey couldn't be verified
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'You are already authenticated / Invalid code / The passkey couldn\'t be verified';
+    };
+    /**
+     * Password sign-in is turned off / The second factor can't be checked right now
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off / The second factor can\'t be checked right now';
+    };
+    /**
+     * Too many invalid reset tokens from this client, or wrong second factors for this account. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many invalid reset tokens from this client, or wrong second factors for this account. Try again later.';
+    };
+};
+
+export type PostAuthResetPasswordError = PostAuthResetPasswordErrors[keyof PostAuthResetPasswordErrors];
+
+export type PostAuthResetPasswordResponses = {
+    /**
+     * Password has been reset successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Password has been reset successfully';
+        data: null;
+    };
+    /**
+     * Second factor required
+     */
+    202: {
+        success: true;
+        code: 202;
+        message: 'Second factor required';
+        data: {
+            second_factor: {
+                /**
+                 * The second factors the account can use; send one as `second_factor`
+                 */
+                methods: Array<'totp' | 'passkey' | 'recovery_code'>;
+            };
+        };
+    };
+};
+
+export type PostAuthResetPasswordResponse = PostAuthResetPasswordResponses[keyof PostAuthResetPasswordResponses];
+
+export type PostAuthResetPasswordSecondFactorPasskeyOptionsData = {
+    body: {
+        reset_token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/reset-password/second-factor/passkey/options';
+};
+
+export type PostAuthResetPasswordSecondFactorPasskeyOptionsErrors = {
     /**
      * Bad Request: Syntax or validation error in request
      */
@@ -467,6 +570,14 @@ export type PostAuthResetPasswordErrors = {
         message: 'Password sign-in is turned off';
     };
     /**
+     * Conflict: The account has no passkey
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has no passkey';
+    };
+    /**
      * Too many invalid reset tokens from this client. Try again later.
      */
     429: {
@@ -476,21 +587,27 @@ export type PostAuthResetPasswordErrors = {
     };
 };
 
-export type PostAuthResetPasswordError = PostAuthResetPasswordErrors[keyof PostAuthResetPasswordErrors];
+export type PostAuthResetPasswordSecondFactorPasskeyOptionsError = PostAuthResetPasswordSecondFactorPasskeyOptionsErrors[keyof PostAuthResetPasswordSecondFactorPasskeyOptionsErrors];
 
-export type PostAuthResetPasswordResponses = {
+export type PostAuthResetPasswordSecondFactorPasskeyOptionsResponses = {
     /**
-     * Password has been reset successfully
+     * Passkey options created
      */
     200: {
         success: true;
         code: 200;
-        message: 'Password has been reset successfully';
-        data: null;
+        message: 'Passkey options created';
+        /**
+         * Options for navigator.credentials.get(), as JSON: pass them to startAuthentication()
+         */
+        data: {
+            challenge: string;
+            [key: string]: unknown;
+        };
     };
 };
 
-export type PostAuthResetPasswordResponse = PostAuthResetPasswordResponses[keyof PostAuthResetPasswordResponses];
+export type PostAuthResetPasswordSecondFactorPasskeyOptionsResponse = PostAuthResetPasswordSecondFactorPasskeyOptionsResponses[keyof PostAuthResetPasswordSecondFactorPasskeyOptionsResponses];
 
 export type PostAuthResetPasswordRequestData = {
     body: {

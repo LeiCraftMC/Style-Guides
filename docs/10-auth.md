@@ -237,7 +237,7 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 | `admin` router guard | authenticated **and** `user_role === "admin"` (sessions or API keys) | 401 `"Authentication required"` / 403 `"This endpoint is restricted to administrators"` |
 | `GET /auth/session`, `POST /auth/logout` | `type === "session"` (in the handler) | 401 |
 | `POST /auth/login`, `POST /auth/login/second-factor` | `type === "unauthenticated"` | 403 `"You are already authenticated"` |
-| `POST /auth/reset-password`, `POST /auth/reset-password/request` | `type === "unauthenticated"` | 401 `"You are already authenticated"` |
+| `POST /auth/reset-password`, `…/request`, `…/second-factor/passkey/options` | `type === "unauthenticated"` | 401 `"You are already authenticated"` |
 | `POST /auth/invitations/accept` | `type === "unauthenticated"` | 403 `"You are signed in. Sign out to accept the invitation."` |
 
 There are no `requireSession` / `requireAdmin` helpers — write a guard on the router (see
@@ -520,6 +520,22 @@ the [password policy](#password-policy).
   their purpose, and a pending change of email address is cancelled
   ([Email addresses](#email-addresses)).
 
+**With a second factor** the link alone sets no password
+([17 #58](17-decisions.md#58-a-reset-link-needs-the-second-factor-too)); otherwise whoever reads
+the account's mail could change the password and sign the owner out everywhere.
+
+- Without `second_factor` the reset answers **202** `{ second_factor: { methods } }` and changes
+  nothing.
+- Sent again with `second_factor`: `{ method: "totp" | "recovery_code", code }`, or
+  `{ method: "passkey", response }` for the options of
+  `POST /v1/auth/reset-password/second-factor/passkey/options` `{ reset_token }` (409 without a
+  passkey). It is checked in the transaction that sets the password, so a code is used up only
+  with the change. The next sign-in asks for the second factor again, with a new code.
+- A wrong one answers 401 (`"Invalid code"`, `"The passkey couldn't be verified"`); 5 per account
+  within 15 minutes → 429. An account whose second factor can't be checked (TOTP without its key,
+  nothing else left) gets 403: an admin resets it.
+- An admin's `setup` link needs it the same way.
+
 Setting a password any other way — `PUT /v1/account/password` or an admin's
 `PUT /v1/admin/users/:userId/password` — also deletes the user's open links, so a link mailed earlier
 can't undo the change, and cancels a pending change of email address. The nightly housekeeping job
@@ -792,6 +808,9 @@ had one) reaches only `SECOND_FACTOR_SETUP_ROUTES` until one is set up; `GET /v1
 (`second_factor_setup_required`), and the frontend's route guard keeps the user on the security
 page. Such an account can't remove its last second factor.
 
+**A reset link** sets a new password only with the second factor too
+([Password reset](#password-reset)).
+
 **Lost second factor:** a recovery code signs in, or an admin removes the account's second factors
 (authenticator app, passkeys, recovery codes) with `POST /v1/admin/users/:userId/2fa/reset`, which
 also ends its sessions. Make sure it is really the account's owner who asks.
@@ -978,7 +997,7 @@ record security-relevant actions only.
 | `auth.login` | success (with `second_factor` when one was used); failure (wrong password, unknown username, wrong second factor); denied (rate limited, second factor can't be checked) |
 | `auth.logout` | |
 | `session.revoke` | a user signing out one of their sessions, or all others |
-| `password.change`, `password.reset_request`, `password.reset` | also a wrong current password and an invalid reset link |
+| `password.change`, `password.reset_request`, `password.reset` | also a wrong current password, an invalid reset link and a wrong second factor at a reset |
 | `api_key.create`, `api_key.delete` | |
 | `account.update`, `account.delete` | the user's own profile; a changed username or email from → to |
 | `account.signup` | an account created by confirming a sign-up, or by a provider (`details.method: "oidc"`) |
@@ -1226,7 +1245,7 @@ const REQUIRE_ONBOARDING = true;
 - [ ] Password reset: enumeration-safe, rate-limited per email and (invalid tokens) per client,
   64 random bytes, SHA3-256 hash, 1-hour expiry; nothing happens without email; requests replace
   only `reset` links, never `setup` links; consuming one invalidates sessions **and** API keys;
-  any password change deletes open links.
+  any password change deletes open links; with a second factor, a link needs it too.
 - [ ] Password policy: 15–128 characters, no character-class rules, common passwords refused in
   every handler that sets a password.
 - [ ] `AUTH_LOCAL_LOGIN=false` refuses password sign-in, sign-ups, invitations and password links;

@@ -1024,6 +1024,26 @@ says so. Best-effort: nothing without email. See
 - Notices for the display name and other profile fields: they let no one in. A new email address
   the user asks for already notifies the old one.
 
+## 58. A reset link needs the second factor too
+
+**Context:** A reset link set a new password on its own. On an account with a second factor the
+next sign-in still asked for it, so the mail alone let no one in, but whoever read the mail could
+change the password and with it end every session and API key of the owner.
+
+**Decision:** On an account with a second factor, a reset link sets a new password only together
+with it: an authenticator code, a recovery code or a passkey, checked in the transaction that sets
+the password. Without one the reset answers 202 with the account's methods, as the sign-in does.
+Wrong ones are limited per account. Admin `setup` links work the same way. See
+[10 › Password reset](10-auth.md#password-reset).
+
+**Rejected:**
+
+- Removing the second factors with a reset: the mail alone would then be enough to take the
+  account.
+- Signing in right after a reset with a second factor: it would spare the second code, but a reset
+  doesn't sign in without one either; one way for both.
+- Checking only at the next sign-in, as before: it protects the account, not the password.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

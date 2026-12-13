@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { Secret, TOTP } from "otpauth";
 import { API } from "../server/lib/api";
@@ -7,6 +8,8 @@ import { type CapturedEmail, EmailService } from "../server/lib/api/utils/email"
 import { TwoFactor } from "../server/lib/api/utils/twoFactor";
 import type { TwoFactorModel } from "../server/lib/api/versions/v1/routes/account/two-factor/model";
 import type { AuthModel } from "../server/lib/api/versions/v1/routes/auth/model";
+import { hashResetToken } from "../server/lib/api/versions/v1/routes/auth/reset-password";
+import type { ResetPasswordModel } from "../server/lib/api/versions/v1/routes/auth/reset-password/model";
 import { DB } from "../server/lib/db";
 import { ConfigHandler } from "../server/lib/utils/config";
 import { makeAPIRequest } from "./helpers/api";
@@ -90,6 +93,24 @@ function secondStep(
 	return makeAPIRequest<AuthModel.Login.Response>(
 		"/v1/auth/login/second-factor",
 		{ method: "POST", body: { token, method, code } },
+		expectedCode,
+	);
+}
+
+/** A reset link for the user, as if it had been emailed; returns its token. */
+function resetLink(user: SeededUser) {
+	const token = `reset_${randomUUID().replace(/-/g, "")}`;
+	DB.instance()
+		.insert(DB.Tables.passwordResets)
+		.values({ token: hashResetToken(token), user_id: user.id, expires_at: Date.now() + 600_000 })
+		.run();
+	return token;
+}
+
+function resetPassword(body: ResetPasswordModel.Reset.Body, expectedCode: number) {
+	return makeAPIRequest<ResetPasswordModel.Reset.SecondFactorRequired>(
+		"/v1/auth/reset-password",
+		{ method: "POST", body },
 		expectedCode,
 	);
 }
@@ -380,6 +401,73 @@ describe("Two-factor authentication", () => {
 			config().AUTH_SECRET_KEY = key;
 		}
 		expect(TwoFactor.methods(user.id)).toEqual(["totp", "recovery_code"]);
+	});
+
+	test("a reset link on an account with a second factor needs it too", async () => {
+		const user = await seedUser("user");
+		const { secret, recoveryCodes } = await enableTotp(user, (await seedSession(user.id)).token);
+		const wrong = totpCode(secret, 1) === "000000" ? "111111" : "000000";
+		const newPassword = "a brand new long passphrase";
+		const link = resetLink(user);
+
+		// The link alone changes nothing; it learns the account's methods.
+		const asked = await resetPassword({ reset_token: link, new_password: newPassword }, 202);
+		expect(asked.second_factor.methods).toEqual(["totp", "recovery_code"]);
+		expect((await login(user)).status).toBe(202);
+
+		await resetPassword(
+			{ reset_token: link, new_password: newPassword, second_factor: { method: "totp", code: wrong } },
+			401,
+		);
+		await resetPassword(
+			{
+				reset_token: link,
+				new_password: newPassword,
+				second_factor: { method: "totp", code: totpCode(secret, 1) },
+			},
+			200,
+		);
+
+		// The new password signs in, and still asks for the second factor.
+		const pending = await startSignIn({ ...user, password: newPassword });
+		expect(pending.methods).toEqual(["totp", "recovery_code"]);
+
+		// A recovery code answers the next link, once.
+		const recoveryCode = recoveryCodes[0] ?? "";
+		await resetPassword(
+			{
+				reset_token: resetLink(user),
+				new_password: "another long passphrase",
+				second_factor: { method: "recovery_code", code: recoveryCode },
+			},
+			200,
+		);
+		expect(TwoFactor.recoveryCodesLeft(user.id)).toBe(TwoFactor.RECOVERY_CODE_COUNT - 1);
+		await resetPassword(
+			{
+				reset_token: resetLink(user),
+				new_password: "yet another long passphrase",
+				second_factor: { method: "recovery_code", code: recoveryCode },
+			},
+			401,
+		);
+	});
+
+	test("wrong second factors at a reset are limited per account", async () => {
+		const user = await seedUser("user");
+		const { secret } = await enableTotp(user, (await seedSession(user.id)).token);
+		const wrong = totpCode(secret, 1) === "000000" ? "111111" : "000000";
+		const body = { reset_token: resetLink(user), new_password: "a brand new long passphrase" };
+
+		for (let i = 0; i < 5; i++) {
+			await resetPassword({ ...body, second_factor: { method: "totp", code: wrong } }, 401);
+		}
+		await resetPassword(
+			{ ...body, second_factor: { method: "totp", code: totpCode(secret, 1) } },
+			429,
+		);
+		// The password is as it was.
+		expect((await login(user)).status).toBe(202);
 	});
 
 	test("a password changed between the steps ends the sign-in", async () => {

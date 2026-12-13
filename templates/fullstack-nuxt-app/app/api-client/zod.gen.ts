@@ -162,17 +162,67 @@ export const zPostAuthLogoutResponse = z.object({
 
 export const zPostAuthResetPasswordBody = z.object({
     reset_token: z.string().min(1),
-    new_password: z.string().min(15).max(128)
+    new_password: z.string().min(15).max(128),
+    second_factor: z.union([
+        z.object({
+            method: z.enum(['totp', 'recovery_code']),
+            code: z.string().min(1).max(64)
+        }),
+        z.object({
+            method: z.literal('passkey'),
+            response: z.object({
+                id: z.string().max(16384),
+                rawId: z.string().max(16384),
+                type: z.literal('public-key'),
+                response: z.object({
+                    clientDataJSON: z.string().max(16384),
+                    authenticatorData: z.string().max(16384),
+                    signature: z.string().max(16384),
+                    userHandle: z.string().max(16384).optional()
+                }),
+                authenticatorAttachment: z.string().max(32).optional()
+            })
+        })
+    ]).optional()
+});
+
+export const zPostAuthResetPasswordResponse = z.union([
+    z.object({
+        success: z.literal(true),
+        code: z.literal(200),
+        message: z.literal('Password has been reset successfully'),
+        data: z.null()
+    }),
+    z.object({
+        success: z.literal(true),
+        code: z.literal(202),
+        message: z.literal('Second factor required'),
+        data: z.object({
+            second_factor: z.object({
+                methods: z.array(z.enum([
+                    'totp',
+                    'passkey',
+                    'recovery_code'
+                ]))
+            })
+        })
+    })
+]);
+
+export const zPostAuthResetPasswordSecondFactorPasskeyOptionsBody = z.object({
+    reset_token: z.string().min(1)
 });
 
 /**
- * Password has been reset successfully
+ * Passkey options created
  */
-export const zPostAuthResetPasswordResponse = z.object({
+export const zPostAuthResetPasswordSecondFactorPasskeyOptionsResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Password has been reset successfully'),
-    data: z.null()
+    message: z.literal('Passkey options created'),
+    data: z.object({
+        challenge: z.string()
+    })
 });
 
 export const zPostAuthResetPasswordRequestBody = z.object({

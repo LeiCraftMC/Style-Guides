@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { API } from "../server/lib/api";
 import { AuthUtils } from "../server/lib/api/utils/authHandler";
@@ -7,6 +8,8 @@ import { TwoFactor } from "../server/lib/api/utils/twoFactor";
 import type { AccountPasskeysModel } from "../server/lib/api/versions/v1/routes/account/passkeys/model";
 import type { TwoFactorModel } from "../server/lib/api/versions/v1/routes/account/two-factor/model";
 import type { AuthModel } from "../server/lib/api/versions/v1/routes/auth/model";
+import { hashResetToken } from "../server/lib/api/versions/v1/routes/auth/reset-password";
+import type { ResetPasswordModel } from "../server/lib/api/versions/v1/routes/auth/reset-password/model";
 import { DB } from "../server/lib/db";
 import { ConfigHandler } from "../server/lib/utils/config";
 import { makeAPIRequest } from "./helpers/api";
@@ -272,6 +275,62 @@ describe("Passkeys", () => {
 		);
 		expect(Passkeys.count(user.id)).toBe(0);
 		await signInWithPasskey(passkey.authenticate(await signInOptions()), 401);
+	});
+
+	test("a passkey answers a reset link's second factor", async () => {
+		const user = await seedUser("user");
+		const passkey = new SoftwarePasskey();
+		await addPasskey(user, (await seedSession(user.id)).token, passkey);
+		const link = `reset_${randomUUID().replace(/-/g, "")}`;
+		DB.instance()
+			.insert(DB.Tables.passwordResets)
+			.values({ token: hashResetToken(link), user_id: user.id, expires_at: Date.now() + 600_000 })
+			.run();
+		const body = { reset_token: link, new_password: "a brand new long passphrase" };
+
+		const asked = await makeAPIRequest<ResetPasswordModel.Reset.SecondFactorRequired>(
+			"/v1/auth/reset-password",
+			{ method: "POST", body },
+			202,
+		);
+		expect(asked.second_factor.methods).toEqual(["passkey", "recovery_code"]);
+
+		await makeAPIRequest(
+			"/v1/auth/reset-password/second-factor/passkey/options",
+			{ method: "POST", body: { reset_token: "not a link" } },
+			400,
+		);
+		const options = await makeAPIRequest<Options>(
+			"/v1/auth/reset-password/second-factor/passkey/options",
+			{ method: "POST", body: { reset_token: link } },
+			200,
+		);
+		expect(options.allowCredentials?.map((credential) => credential.id)).toEqual([passkey.id]);
+
+		// An answer counts only for what it was asked for.
+		await makeAPIRequest(
+			"/v1/auth/reset-password",
+			{
+				method: "POST",
+				body: {
+					...body,
+					second_factor: { method: "passkey", response: passkey.authenticate(await signInOptions()) },
+				},
+			},
+			401,
+		);
+		await makeAPIRequest(
+			"/v1/auth/reset-password",
+			{
+				method: "POST",
+				body: {
+					...body,
+					second_factor: { method: "passkey", response: passkey.authenticate(options) },
+				},
+			},
+			200,
+		);
+		expect((await login({ ...user, password: body.new_password })).status).toBe(202);
 	});
 
 	test("a disabled account can't sign in with its passkey", async () => {

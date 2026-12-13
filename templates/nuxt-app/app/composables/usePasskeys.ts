@@ -3,7 +3,8 @@
  * options, lets the browser ask the authenticator (`@simplewebauthn/browser`), and sends the answer
  * back: signing in (also through the browser's autofill), the second sign-in step, confirming a
  * sensitive action, and adding a passkey. A step ends `done` with the API's data, `cancelled` when
- * the user closed the prompt, or `failed` with a message.
+ * the user closed the prompt, or `failed` with a message. A password reset's second factor ends
+ * with the passkey's answer, which the reset page sends itself.
  */
 import {
 	browserSupportsWebAuthn,
@@ -119,6 +120,22 @@ export function usePasskeys() {
 				true,
 			);
 			return result.success ? done(result.data) : failed(result.message);
+		},
+
+		/**
+		 * The second factor of a password reset that answered 202: the passkey's answer, for the
+		 * reset's `second_factor`.
+		 */
+		async passwordReset(resetToken: string) {
+			const options = await useAPI(
+				(api) =>
+					api.postAuthResetPasswordSecondFactorPasskeyOptions({ body: { reset_token: resetToken } }),
+				true,
+			);
+			if (!options.success) return failed(options.message);
+			const answer = await assertion(options.data);
+			if (answer.outcome) return answer.outcome;
+			return done(answer.response);
 		},
 
 		/** Confirm a sensitive action ("sudo mode"). */

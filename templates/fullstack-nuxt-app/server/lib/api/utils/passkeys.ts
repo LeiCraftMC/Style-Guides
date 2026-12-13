@@ -126,7 +126,7 @@ export class Passkeys {
 
 	/**
 	 * Options for `navigator.credentials.get()`. Without `userID` any passkey may answer (signing
-	 * in); with it, only that user's (a second factor or a confirmation).
+	 * in); with it, only that user's (a second factor, a confirmation, a password reset).
 	 */
 	static async authenticationOptions(binding: Passkeys.Binding, userID?: number) {
 		const rp = this.relyingParty();
@@ -244,6 +244,7 @@ export class Passkeys {
 			"userID" in binding ? binding.userID : null,
 			"sessionID" in binding ? binding.sessionID : null,
 			"signInToken" in binding ? binding.signInToken : null,
+			"resetToken" in binding ? binding.resetToken : null,
 		]);
 	}
 
@@ -293,7 +294,9 @@ export namespace Passkeys {
 		| { purpose: "register"; userID: number; sessionID: string }
 		| { purpose: "sign-in" }
 		| { purpose: "second-factor"; signInToken: string }
-		| { purpose: "confirm"; sessionID: string };
+		| { purpose: "confirm"; sessionID: string }
+		/** `resetToken`: the reset link's token, hashed as stored. */
+		| { purpose: "password-reset"; resetToken: string };
 
 	export interface Verified {
 		passkey: DB.Models.Passkey;
