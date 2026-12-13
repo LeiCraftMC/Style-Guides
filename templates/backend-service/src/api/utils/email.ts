@@ -237,7 +237,8 @@ export class EmailService {
 
 	/**
 	 * Tells the account that the way it signs in changed (docs/10 › Security notices): its password,
-	 * a second factor, a passkey, a provider, an API key. Whoever changed it was signed in; if that
+	 * a second factor, a passkey, a provider, an API key, or (an administrator) its email address.
+	 * Whoever changed it was signed in; if that
 	 * wasn't the owner, this is how they find out. Best-effort: nothing is sent, or logged, while
 	 * email is off.
 	 */
@@ -245,7 +246,10 @@ export class EmailService {
 		if (!this.isEnabled()) return false;
 		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
 		const { title, what } = describeSecurityChange(change);
-		const byAdmin = change.kind === "temporary_password" || change.kind === "two_factor_reset";
+		const byAdmin =
+			change.kind === "temporary_password" ||
+			change.kind === "two_factor_reset" ||
+			change.kind === "email_changed";
 		return this.send(to, `${AppConstants.APP_NAME} — ${title}`, "security notice", {
 			title,
 			paragraphs: [
@@ -413,7 +417,9 @@ export namespace EmailService {
 		| { kind: "passkey_added" | "passkey_removed"; name: string }
 		| { kind: "provider_linked" | "provider_unlinked"; provider: string }
 		| { kind: "provider_second_factor_off" }
-		| { kind: "api_key_created"; description: string };
+		| { kind: "api_key_created"; description: string }
+		/** An administrator's change of the address: sent to the old one. */
+		| { kind: "email_changed"; email: string };
 
 	export interface Content {
 		title: string;
@@ -500,6 +506,11 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 			return {
 				title: "An API key was created",
 				what: `An API key ("${change.description}") was created for your account`,
+			};
+		case "email_changed":
+			return {
+				title: "Your email address was changed",
+				what: `An administrator changed the email address of your account to ${change.email}; its emails, password reset links among them, go there now`,
 			};
 	}
 }

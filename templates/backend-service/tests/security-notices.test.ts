@@ -145,6 +145,25 @@ describe("Security notices", () => {
 		]);
 	});
 
+	test("an administrator's change of the address tells the old one", async () => {
+		const admin = await seedUser("admin");
+		const user = await seedUser();
+		const newEmail = `${randomUUID()}@example.com`;
+
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}`,
+			{ method: "PUT", authToken: (await seedSession(admin.id)).token, body: { email: newEmail } },
+			200,
+		);
+		expect(await subjectsFor(user, 1)).toEqual([
+			expect.stringContaining("Your email address was changed"),
+		]);
+		const notice = emails.find((email) => email.to === user.email);
+		expect(notice?.html).toContain(newEmail);
+		expect(notice?.html).toContain("If you didn&#39;t ask an administrator for this");
+		expect(emails.filter((email) => email.to === newEmail)).toHaveLength(0);
+	});
+
 	test("a refused change sends nothing", async () => {
 		const user = await seedUser();
 		const { token } = await seedSession(user.id);

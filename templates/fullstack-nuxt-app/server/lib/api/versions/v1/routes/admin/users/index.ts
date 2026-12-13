@@ -505,6 +505,13 @@ router.put(
 				},
 				tx,
 			);
+			// The old address hears of it: the account's mail, reset links among it, goes to the new one
+			// now (docs/10 › Security notices).
+			if (emailChanged && updates.email !== undefined) {
+				const oldEmail = user.email;
+				const change = { kind: "email_changed", email: updates.email } as const;
+				DB.afterCommit(() => void EmailService.sendSecurityNoticeEmail(oldEmail, change));
+			}
 
 			return {
 				user: tx.select().from(DB.Tables.users).where(eq(DB.Tables.users.id, user.id)).get(),

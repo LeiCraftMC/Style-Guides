@@ -741,8 +741,8 @@ confirming a sign-up, accepting an invitation or opening a verification link
   stolen password, and must not get the account once the owner has reacted.
 - **Verifying the current address:** `POST /v1/account/email/verify` sends it a link (one per
   15 minutes), e.g. for an account an admin created.
-- **An admin's change** (`PUT /v1/admin/users/:userId`) applies at once, unverified, and deletes
-  the user's open password links.
+- **An admin's change** (`PUT /v1/admin/users/:userId`) applies at once, unverified, deletes the
+  user's open password links and tells the old address ([Security notices](#security-notices)).
 - Confirming answers 409 when another account took the address meanwhile, and 429 after 10 unknown
   or expired links from one client within 15 minutes.
 
@@ -1052,14 +1052,14 @@ signed in, and if that wasn't the owner, this is how they find out (ASVS 4.0.3 2
 | A provider linked (also by email at its first sign-in) or unlinked; its sign-ins no longer asking for the second factor | with the provider's name |
 | An API key created | with its description |
 | An administrator's temporary password, or removing the second factors | "If you didn't ask an administrator for this, tell one." |
+| An administrator's change of the email address | the same, to the old address |
 
 - `EmailService.notifySecurityChange(userID, change, tx)` goes next to the change's
   `AuditLog.record`, in its transaction: it reads the address there and sends after the commit, so
   a change that rolled back sends nothing. Add a feature's own changes to
   `EmailService.SecurityChange`.
 - Best-effort: without email nothing is sent, or logged. A new email address the user asks for has
-  its own notice, to the old address ([Email addresses](#email-addresses)); an admin's change of
-  address sends none.
+  its own notice, to the old address ([Email addresses](#email-addresses)).
 
 ## Frontend session handling
 

@@ -1022,7 +1022,7 @@ says so. Best-effort: nothing without email. See
 - A notice for every sign-in: mostly noise; the account's session list shows them.
 - Only a list in the app: whoever has the session sees it first, and the owner may never look.
 - Notices for the display name and other profile fields: they let no one in. A new email address
-  the user asks for already notifies the old one.
+  already notifies the old one, also when an administrator set it.
 
 ## 58. A reset link needs the second factor too
 
