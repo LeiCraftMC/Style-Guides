@@ -95,6 +95,7 @@ auto-imports and is checked inside the Nuxt templates.
 | `app/utils/types.ts` | API type aliases derived from the generated client (`UserInfo`, `APIKey`, `NewAPIKey`) + `UtilityTypes.SomePartial`. Imported by `useUserStore` and `useSubrouterInjectedData`; adapt the aliases to your API. |
 | `app/components/dashboard/*.vue` | `DashboardPageHeader`, `DashboardPageBody`, `DashboardSectionCard`, `DashboardStatCard`, `DashboardModal`, `DashboardDeleteModal`, `DataTable` (see docs/15). |
 | `app/components/form/DateRangePicker.vue` | Date-range filter used by `DataTable`. |
+| `app/components/chart/{TimeSeries,Columns,Meter}.vue` | **Optional, unused by the templates** — `ChartTimeSeries`, `ChartColumns`, `ChartMeter`: inline-SVG charts for dashboards (docs/15 › Charts). Copy them when a dashboard needs them. |
 | `app/app.config.ts`, `app/assets/css/main.css` | NuxtUI theme + Tailwind v4 entry (dark-only). |
 | `scripts/api-client-generate.ts` | Split repo: runs `openapi-ts` against the running backend's spec, then patches it. |
 | `scripts/api-client-generate.fullstack.ts` | Full-stack variant: generates the client from the in-process API spec, then patches it — copy it as `scripts/api-client-generate.ts`. |

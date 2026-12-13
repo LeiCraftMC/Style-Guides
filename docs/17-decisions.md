@@ -1044,6 +1044,26 @@ Wrong ones are limited per account. Admin `setup` links work the same way. See
   doesn't sign in without one either; one way for both.
 - Checking only at the next sign-in, as before: it protects the account, not the password.
 
+## 59. Charts are inline SVG, without a library
+
+**Context:** Dashboards in the ecosystem (uptime bars, host metrics, statistics) each drew their
+own charts, or would have pulled in a chart library the guide doesn't name. LAVIAC's admin
+dashboards ended up with three small components that cover what was needed.
+
+**Decision:** The guide ships those three as optional shared components (`ChartTimeSeries`,
+`ChartColumns`, `ChartMeter`): inline SVG and HTML, one series per chart in `primary-*`, a
+readout on hover and keyboard focus, and the data again in a screen-reader table. The templates
+don't use them; a project copies them when a dashboard needs them. See
+[15 › Charts](15-design-system.md#charts).
+
+**Rejected:**
+
+- A chart library (Chart.js, ECharts, unovis): tens to hundreds of KB for a few lines and columns, its own
+  theming to bend to the dark slate palette, and accessibility left to each project.
+- The components in every template: most apps have no metrics, and unused copies would drift.
+- Multi-series charts with legends: hard to read on a small dashboard card; small multiples say
+  the same more clearly.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

@@ -166,7 +166,8 @@ An internal-only app (no public site) deletes `default` and `components/layout/`
 The canonical copy-paste versions of the dashboard components live in
 [`shared/frontend/app/components/`](../shared/frontend/app/components/):
 `dashboard/{DashboardPageHeader,DashboardPageBody,DashboardSectionCard,DashboardStatCard,DashboardModal,DashboardDeleteModal,DataTable}.vue`
-and `form/DateRangePicker.vue`. Copy them to the same paths under `app/components/`. The sidebar
+and `form/DateRangePicker.vue`. Copy them to the same paths under `app/components/`. The chart
+components in `chart/` are optional ([Charts](#charts)). The sidebar
 `dashboard/UserMenu.vue`, `Gravatar.vue`, `layout/` and `img/` are template-only
 ([`templates/nuxt-app/app/components/`](../templates/nuxt-app/app/components/)). Use components by
 their auto-import names (`<DashboardDataTable>`, `<FormDateRangePicker>`, `<LayoutHeader>`).
@@ -295,6 +296,42 @@ overview tile; the dashboard home renders a row of them in a
   an icon tile (`flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-800`, icon
   `text-xl`) and a `min-w-0` text column: value `text-2xl font-bold`, label `text-sm
   text-slate-400`, hint `text-xs text-slate-500`.
+
+### Charts
+
+Charts are inline SVG and HTML, with no chart library
+([17 #59](17-decisions.md#59-charts-are-inline-svg-without-a-library)). Three components in
+[`shared/frontend/app/components/chart/`](../shared/frontend/app/components/chart/) cover what
+dashboards need. The templates don't use them: copy them to `app/components/chart/` when a
+dashboard shows numbers over time or usage.
+
+| Component | Use |
+| --- | --- |
+| `<ChartTimeSeries :points :label :unit :max :from :to :time-format :loading>` | One series over time, as a line with an area: a metric between 0 and `max` (default 100, `unit` `%`). The crosshair snaps to the nearest sample on hover and moves with the arrow keys, Home and End. A missing value (`null`) or a gap longer than 3× the usual interval breaks the line instead of joining it. |
+| `<ChartColumns :items :label :loading>` | One series of buckets (days, months): `items` are `{ key, label, value, title? }`. The scale rounds up to 1, 2 or 5 × 10ⁿ; each column is focusable and shows its exact value in a `UTooltip`. |
+| `<ChartMeter :label :value :detail :warn-at :critical-at>` | Usage from 0 to 100 %. The fill turns amber from `warnAt` (80) and red from `criticalAt` (90), and those states also show an icon and "High" / "Critical". |
+
+```vue
+<DashboardSectionCard title="Usage" icon="i-lucide-gauge">
+	<div class="space-y-5">
+		<ChartMeter label="Disk" :value="disk.usedPercent" :detail="`${disk.free} free`" />
+		<ChartTimeSeries :points="cpu" label="CPU" :from="range.from" :to="range.to" />
+	</div>
+</DashboardSectionCard>
+```
+
+The rules, for these components and any chart a project adds:
+
+- **One series per chart**, in `primary-*`. Several series become small multiples (one chart each
+  with a heading), not one chart with a legend.
+- Lines 2 px (`vector-effect="non-scaling-stroke"`) over a 10 % area wash (`fill-primary-500/10`);
+  columns at most 24 px wide (`max-w-6`) with 4 px rounded caps and 2 px gaps.
+- Grid lines `slate-800`, axis text `text-xs text-slate-500`; text never in the series color.
+- Every chart has a **readout on hover and keyboard focus** and the same data in an `sr-only`
+  table, and a name (`role="img"` + `aria-label` with a summary, or `role="list"` / `role="meter"`).
+- Severity (meters, status) is never shown by color alone: an icon and a word go with it.
+- `loading` dims the chart (`opacity-50`) instead of swapping it for a spinner, so the layout
+  doesn't jump on refresh.
 
 ### Data table
 
@@ -657,6 +694,8 @@ The templates' idioms:
 - [ ] Forms use the row layout inside a `DashboardSectionCard`; destructive actions in a
       `tone="danger"` card behind `DashboardDeleteModal`, whose `onDelete` throws on failure.
 - [ ] Overview numbers use `DashboardStatCard`, not hand-built `UCard` tiles.
+- [ ] Charts come from `shared/frontend/app/components/chart/`, no chart library: one series in
+      `primary-*`, a readout on hover and focus, an `sr-only` data table.
 - [ ] Modal and stat-card icon colors via the `iconColor` static class map, never interpolated
       class names.
 - [ ] Feedback via `useToast().add(...)`, `UEmpty`, `UError`.
