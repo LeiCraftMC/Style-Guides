@@ -10,6 +10,7 @@ import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
 import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
+import { EmailService } from "../../../../../utils/email";
 import { OIDC } from "../../../../../utils/oidc";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
 import { OIDCModels } from "../../../../../utils/shared-models/oidc";
@@ -265,6 +266,14 @@ function signIn(
 			},
 			tx,
 		);
+		// An existing account just got a new way in; a new account needs no notice.
+		if (linkedByEmail) {
+			EmailService.notifySecurityChange(
+				user.id,
+				{ kind: "provider_linked", provider: provider.name },
+				tx,
+			);
+		}
 	}
 
 	if (secondFactor) return { secondFactor, user } as const;

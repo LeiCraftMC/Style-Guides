@@ -6,6 +6,7 @@ import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
+import { EmailService } from "../../../../../utils/email";
 import { OIDC } from "../../../../../utils/oidc";
 import { Passkeys } from "../../../../../utils/passkeys";
 import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
@@ -147,6 +148,11 @@ router.post(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(
+				session.user_id,
+				{ kind: "passkey_added", name: passkey.name },
+				tx,
+			);
 			return { passkey, recoveryCodes } as const;
 		});
 
@@ -254,6 +260,7 @@ router.post(
 				{ action: "passkey.delete", target: { type: "passkey", id: passkey.id, label: passkey.name } },
 				tx,
 			);
+			EmailService.notifySecurityChange(user.id, { kind: "passkey_removed", name: passkey.name }, tx);
 			return "removed";
 		});
 

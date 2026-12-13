@@ -378,6 +378,11 @@ router.put(
 					},
 					tx,
 				);
+				EmailService.notifySecurityChange(
+					user.id,
+					{ kind: user.has_password ? "password_changed" : "password_set" },
+					tx,
+				);
 			});
 
 			return APIResponse.successNoData(c, "Password changed successfully");

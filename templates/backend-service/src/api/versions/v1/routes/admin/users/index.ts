@@ -824,6 +824,7 @@ router.put(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(user.id, { kind: "temporary_password" }, tx);
 		});
 
 		return APIResponse.successNoData(
@@ -871,6 +872,7 @@ router.post(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(user.id, { kind: "two_factor_reset" }, tx);
 			return sessions;
 		});
 		if (reset === null) {

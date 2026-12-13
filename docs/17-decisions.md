@@ -1006,6 +1006,24 @@ was built and served in a copy of nuxt-app, under Bun.
 - A hand-written manifest without a service worker: installable from the browser's menu only;
   Chrome makes its own install offer only with a service worker that handles requests.
 
+## 57. Changes to how an account signs in are emailed
+
+**Context:** A stolen session can add a passkey, link a provider or create an API key, and come back
+through it after the session is gone. Nothing told the owner. ASVS 4.0.3 2.5.5 asks for a notice
+whenever an authentication factor changes.
+
+**Decision:** Every change to how an account signs in (its password, second factors, passkeys,
+providers, API keys) emails the account, once the change has committed. An administrator's change
+says so. Best-effort: nothing without email. See
+[10 › Security notices](10-auth.md#security-notices).
+
+**Rejected:**
+
+- A notice for every sign-in: mostly noise; the account's session list shows them.
+- Only a list in the app: whoever has the session sees it first, and the owner may never look.
+- Notices for the display name and other profile fields: they let no one in. A new email address
+  the user asks for already notifies the old one.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when

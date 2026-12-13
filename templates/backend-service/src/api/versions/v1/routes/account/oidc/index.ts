@@ -6,6 +6,7 @@ import { ConfigHandler } from "../../../../../../utils/config";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler } from "../../../../../utils/authHandler";
+import { EmailService } from "../../../../../utils/email";
 import { OIDC } from "../../../../../utils/oidc";
 import { OIDCModels } from "../../../../../utils/shared-models/oidc";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
@@ -171,6 +172,11 @@ router.post(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(
+				session.user_id,
+				{ kind: "provider_linked", provider: provider.name },
+				tx,
+			);
 			return link;
 		});
 
@@ -237,6 +243,11 @@ router.post(
 					target: { type: "oidc_link", id: link.id, label: provider?.name ?? link.issuer },
 					details: { provider: provider?.id ?? null },
 				},
+				tx,
+			);
+			EmailService.notifySecurityChange(
+				user.id,
+				{ kind: "provider_unlinked", provider: provider?.name ?? link.issuer },
 				tx,
 			);
 			return "removed";
@@ -308,6 +319,10 @@ router.put(
 				},
 				tx,
 			);
+			// Asking for it again needs no notice; not asking any more weakens the sign-in.
+			if (!enabled) {
+				EmailService.notifySecurityChange(user.id, { kind: "provider_second_factor_off" }, tx);
+			}
 		});
 		return APIResponse.successNoData(c, "Saved");
 	},

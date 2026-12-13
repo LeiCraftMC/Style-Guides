@@ -1019,6 +1019,29 @@ as the username), the client's IP address and user agent, and `details`.
 - **Your own actions:** add them to `AuditLog.ACTIONS`, and a label in the frontend's
   `utils/auditLog.ts`.
 
+## Security notices
+
+A change to how an account signs in is emailed to it
+([17 #57](17-decisions.md#57-changes-to-how-an-account-signs-in-are-emailed)): whoever made it was
+signed in, and if that wasn't the owner, this is how they find out (ASVS 4.0.3 2.5.5).
+
+| Change | Notice |
+| --- | --- |
+| A new password, a first password, a password reset with a link | "Your password was changed" (…set, …reset) |
+| An authenticator app set up or removed, new recovery codes | yes |
+| A passkey added or removed | with the passkey's name |
+| A provider linked (also by email at its first sign-in) or unlinked; its sign-ins no longer asking for the second factor | with the provider's name |
+| An API key created | with its description |
+| An administrator's temporary password, or removing the second factors | "If you didn't ask an administrator for this, tell one." |
+
+- `EmailService.notifySecurityChange(userID, change, tx)` goes next to the change's
+  `AuditLog.record`, in its transaction: it reads the address there and sends after the commit, so
+  a change that rolled back sends nothing. Add a feature's own changes to
+  `EmailService.SecurityChange`.
+- Best-effort: without email nothing is sent, or logged. A new email address the user asks for has
+  its own notice, to the old address ([Email addresses](#email-addresses)); an admin's change of
+  address sends none.
+
 ## Frontend session handling
 
 The session token lives in a cookie named `<prefix>_session_token` (e.g. `dla_session_token`),

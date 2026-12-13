@@ -1,5 +1,8 @@
+import { eq } from "drizzle-orm";
 import type { Transporter } from "nodemailer";
 import nodemailer from "nodemailer";
+import { DB } from "../../db";
+import type { DrizzleDB } from "../../db/utils";
 import { ConfigHandler } from "../../utils/config";
 import { AppConstants } from "../../utils/constants";
 import { Logger } from "../../utils/logger";
@@ -213,6 +216,49 @@ export class EmailService {
 		);
 	}
 
+	/**
+	 * `sendSecurityNoticeEmail` to the user, once the transaction that made the change commits: call
+	 * it next to the change's `AuditLog.record`, with the same `tx`. Nothing is sent for a change
+	 * that rolled back.
+	 */
+	static notifySecurityChange(
+		userID: number,
+		change: EmailService.SecurityChange,
+		tx: DrizzleDB = DB.instance(),
+	) {
+		const user = tx
+			.select({ email: DB.Tables.users.email })
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.id, userID))
+			.get();
+		if (!user) return;
+		DB.afterCommit(() => void this.sendSecurityNoticeEmail(user.email, change));
+	}
+
+	/**
+	 * Tells the account that the way it signs in changed (docs/10 › Security notices): its password,
+	 * a second factor, a passkey, a provider, an API key. Whoever changed it was signed in; if that
+	 * wasn't the owner, this is how they find out. Best-effort: nothing is sent, or logged, while
+	 * email is off.
+	 */
+	static async sendSecurityNoticeEmail(to: string, change: EmailService.SecurityChange) {
+		if (!this.isEnabled()) return false;
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		const { title, what } = describeSecurityChange(change);
+		const byAdmin = change.kind === "temporary_password" || change.kind === "two_factor_reset";
+		return this.send(to, `${AppConstants.APP_NAME} — ${title}`, "security notice", {
+			title,
+			paragraphs: [
+				`${what} (${AppConstants.APP_NAME}, ${new Date().toUTCString()}).`,
+				byAdmin
+					? "If you didn't ask an administrator for this, tell one."
+					: "If this wasn't you, someone else can use your account: sign out your other sessions, change your password and tell an administrator.",
+			],
+			button: { label: "Review your security settings", url: `${appUrl}/dashboard/settings/security` },
+			footer: "You get this email whenever the way you sign in changes.",
+		});
+	}
+
 	/** The link that confirms a new address for an account. */
 	static async sendEmailChangeConfirmationEmail(to: string, rawToken: string, validForMs: number) {
 		return this.send(
@@ -360,6 +406,15 @@ export class EmailService {
 }
 
 export namespace EmailService {
+	/** A change to how an account signs in, for `sendSecurityNoticeEmail`. */
+	export type SecurityChange =
+		| { kind: "password_changed" | "password_set" | "password_reset" | "temporary_password" }
+		| { kind: "totp_enabled" | "totp_disabled" | "recovery_codes" | "two_factor_reset" }
+		| { kind: "passkey_added" | "passkey_removed"; name: string }
+		| { kind: "provider_linked" | "provider_unlinked"; provider: string }
+		| { kind: "provider_second_factor_off" }
+		| { kind: "api_key_created"; description: string };
+
 	export interface Content {
 		title: string;
 		paragraphs: string[];
@@ -368,6 +423,84 @@ export namespace EmailService {
 		note?: string;
 		/** Small print below a rule. */
 		footer?: string;
+	}
+}
+
+/** The subject line and the sentence that says what happened. */
+function describeSecurityChange(change: EmailService.SecurityChange): {
+	title: string;
+	what: string;
+} {
+	switch (change.kind) {
+		case "password_changed":
+			return { title: "Your password was changed", what: "The password of your account was changed" };
+		case "password_set":
+			return {
+				title: "A password was set",
+				what: "Your account got a password; it can now sign in with it",
+			};
+		case "password_reset":
+			return {
+				title: "Your password was reset",
+				what: "The password of your account was reset with a reset link",
+			};
+		case "temporary_password":
+			return {
+				title: "An administrator set a temporary password",
+				what:
+					"An administrator set a temporary password for your account; it has to be changed at the next sign-in",
+			};
+		case "totp_enabled":
+			return {
+				title: "An authenticator app was set up",
+				what: "An authenticator app was set up as a second factor",
+			};
+		case "totp_disabled":
+			return {
+				title: "The authenticator app was removed",
+				what: "The authenticator app was removed from your second factors",
+			};
+		case "recovery_codes":
+			return {
+				title: "New recovery codes",
+				what: "New recovery codes were made; the old ones no longer work",
+			};
+		case "two_factor_reset":
+			return {
+				title: "Your second factors were removed",
+				what:
+					"An administrator removed your second factors: authenticator app, passkeys and recovery codes",
+			};
+		case "passkey_added":
+			return {
+				title: "A passkey was added",
+				what: `A passkey ("${change.name}") was added to your account`,
+			};
+		case "passkey_removed":
+			return {
+				title: "A passkey was removed",
+				what: `A passkey ("${change.name}") was removed from your account`,
+			};
+		case "provider_linked":
+			return {
+				title: `${change.provider} was linked`,
+				what: `${change.provider} was linked to your account: it can sign in with it`,
+			};
+		case "provider_unlinked":
+			return {
+				title: `${change.provider} was unlinked`,
+				what: `${change.provider} was unlinked from your account`,
+			};
+		case "provider_second_factor_off":
+			return {
+				title: "Your second factor is no longer asked after a provider",
+				what: "Signing in with a provider no longer asks for your own second factor",
+			};
+		case "api_key_created":
+			return {
+				title: "An API key was created",
+				what: `An API key ("${change.description}") was created for your account`,
+			};
 	}
 }
 

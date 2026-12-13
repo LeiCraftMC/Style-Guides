@@ -7,6 +7,7 @@ import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { APIKeyHandler, AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
+import { EmailService } from "../../../../../utils/email";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
@@ -119,6 +120,11 @@ router.post(
 						target: { type: "api_key", id: tokenID, label: key.description },
 						details: { expires_at: key.expires_at },
 					},
+					tx,
+				);
+				EmailService.notifySecurityChange(
+					authContext.user_id,
+					{ kind: "api_key_created", description: key.description },
 					tx,
 				);
 

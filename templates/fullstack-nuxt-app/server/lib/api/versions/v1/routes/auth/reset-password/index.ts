@@ -127,7 +127,10 @@ router.post(
 
 				// A disabled account keeps its password until an admin enables it again.
 				const user = tx
-					.select({ disabled_at: DB.Tables.users.disabled_at })
+					.select({
+						disabled_at: DB.Tables.users.disabled_at,
+						has_password: DB.Tables.users.has_password,
+					})
 					.from(DB.Tables.users)
 					.where(eq(DB.Tables.users.id, resetToken.user_id))
 					.get();
@@ -160,6 +163,12 @@ router.post(
 						target: { type: "user", id: resetToken.user_id },
 						details: { link: resetToken.purpose },
 					},
+					tx,
+				);
+				// An account's first password, from an admin's setup link, is set rather than reset.
+				EmailService.notifySecurityChange(
+					resetToken.user_id,
+					{ kind: user.has_password ? "password_reset" : "password_set" },
 					tx,
 				);
 

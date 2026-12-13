@@ -6,6 +6,7 @@ import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
+import { EmailService } from "../../../../../utils/email";
 import { Passkeys } from "../../../../../utils/passkeys";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
 import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
@@ -198,6 +199,7 @@ router.post(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(session.user_id, { kind: "totp_enabled" }, tx);
 			return { recoveryCodes } as const;
 		});
 
@@ -286,6 +288,7 @@ router.post(
 					},
 					tx,
 				);
+				EmailService.notifySecurityChange(user.id, { kind: "totp_disabled" }, tx);
 			}
 			return "removed";
 		});
@@ -350,6 +353,7 @@ router.post(
 				},
 				tx,
 			);
+			EmailService.notifySecurityChange(user.id, { kind: "recovery_codes" }, tx);
 			return codes;
 		});
 		if (!codes) {
