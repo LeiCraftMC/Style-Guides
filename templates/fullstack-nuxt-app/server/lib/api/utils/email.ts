@@ -152,27 +152,32 @@ export class EmailService {
 
 	/** The link to the frontend page that accepts invitations. */
 	static invitationLinkURL(rawToken: string) {
-		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
-		return `${appUrl}/invitation?token=${encodeURIComponent(rawToken)}`;
+		return this.appLink("/invitation", rawToken);
 	}
 
-	/** The link that confirms a sign-up. Never throws; resolves to whether it was accepted. */
+	/**
+	 * The link that confirms a sign-up. `username` names the account the link creates, so a sign-up
+	 * someone else made with this address isn't confirmed by mistake. Never throws; resolves to
+	 * whether it was accepted.
+	 */
 	static async sendSignupConfirmationEmail(
 		to: string,
 		rawToken: string,
-		options: { needsApproval: boolean; validForMs: number },
+		options: { needsApproval: boolean; validForMs: number; username?: string },
 	) {
+		const account = options.username ? ` "${options.username}"` : "";
 		return this.send(to, `${AppConstants.APP_NAME} — Confirm your email address`, "sign-up", {
 			title: "Confirm your email address",
 			paragraphs: [
-				`Confirm this address to finish creating your ${AppConstants.APP_NAME} account.`,
+				`Confirm this address to finish creating your ${AppConstants.APP_NAME} account${account}.`,
 				...(options.needsApproval
 					? ["After that, an administrator reviews your request; we email you once they decide."]
 					: []),
 			],
 			button: { label: "Confirm email address", url: this.appLink("/confirm/signup", rawToken) },
 			note: `This link expires in ${describeDuration(options.validForMs)}.`,
-			footer: "If you did not sign up, you can ignore this email; no account is created.",
+			footer:
+				"If you did not sign up, or that isn't the name you chose, ignore this email; no account is created.",
 		});
 	}
 
@@ -217,9 +222,35 @@ export class EmailService {
 	}
 
 	/**
+	 * A signed-in session gave the account's current password wrong too often: whoever holds the
+	 * session may be guessing it (docs/10 › Current password). Never throws; resolves to whether the
+	 * server accepted the mail.
+	 */
+	static async sendCurrentPasswordFailureEmail(to: string) {
+		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
+		return this.send(
+			to,
+			`${AppConstants.APP_NAME} — Someone is guessing your password`,
+			"current-password failure",
+			{
+				title: "Someone is guessing your password",
+				paragraphs: [
+					`A signed-in session of your ${AppConstants.APP_NAME} account entered a wrong current password several times within a few minutes, so further tries are blocked for a while.`,
+					"If that wasn't you, someone can use one of your sessions: sign out your other sessions, change your password and tell an administrator.",
+				],
+				button: {
+					label: "Review your security settings",
+					url: `${appUrl}/dashboard/settings/security`,
+				},
+				footer: "If it was you, wait a few minutes and try again.",
+			},
+		);
+	}
+
+	/**
 	 * `sendSecurityNoticeEmail` to the user, once the transaction that made the change commits: call
 	 * it next to the change's `AuditLog.record`, with the same `tx`. Nothing is sent for a change
-	 * that rolled back.
+	 * that rolled back. It reads the address in `tx`: for `account_deleted`, call it before the delete.
 	 */
 	static notifySecurityChange(
 		userID: number,
@@ -245,21 +276,26 @@ export class EmailService {
 	static async sendSecurityNoticeEmail(to: string, change: EmailService.SecurityChange) {
 		if (!this.isEnabled()) return false;
 		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
-		const { title, what } = describeSecurityChange(change);
-		const byAdmin =
-			change.kind === "temporary_password" ||
-			change.kind === "two_factor_reset" ||
-			change.kind === "email_changed";
-		return this.send(to, `${AppConstants.APP_NAME} — ${title}`, "security notice", {
-			title,
+		const notice = describeSecurityChange(change);
+		const deleted = change.kind === "account_deleted";
+		return this.send(to, `${AppConstants.APP_NAME} — ${notice.title}`, "security notice", {
+			title: notice.title,
 			paragraphs: [
-				`${what} (${AppConstants.APP_NAME}, ${new Date().toUTCString()}).`,
-				byAdmin
-					? "If you didn't ask an administrator for this, tell one."
-					: "If this wasn't you, someone else can use your account: sign out your other sessions, change your password and tell an administrator.",
+				`${notice.what} (${AppConstants.APP_NAME}, ${new Date().toUTCString()}).`,
+				notice.advice ??
+					"If this wasn't you, someone else can use your account: sign out your other sessions, delete any API key you don't recognize, change your password and tell an administrator.",
 			],
-			button: { label: "Review your security settings", url: `${appUrl}/dashboard/settings/security` },
-			footer: "You get this email whenever the way you sign in changes.",
+			...(deleted
+				? {}
+				: {
+						button: {
+							label: "Review your security settings",
+							url: `${appUrl}/dashboard/settings/security`,
+						},
+					}),
+			footer: deleted
+				? "This is the last email about this account."
+				: "You get this email whenever the way you sign in changes.",
 		});
 	}
 
@@ -328,10 +364,14 @@ export class EmailService {
 				});
 	}
 
-	/** A frontend page with `?token=…`. */
+	/**
+	 * A frontend page with the token in the fragment (`#token=…`): browsers never send the fragment,
+	 * so the token stays out of the access logs of the proxy and of the server that renders the page
+	 * (docs/10 › Links with a token). The pages still read `?token=…` from links sent before.
+	 */
 	private static appLink(path: string, rawToken: string) {
 		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
-		return `${appUrl}${path}?token=${encodeURIComponent(rawToken)}`;
+		return `${appUrl}${path}#token=${encodeURIComponent(rawToken)}`;
 	}
 
 	/** `value` with the characters that mean something in HTML escaped. */
@@ -375,8 +415,7 @@ export class EmailService {
 
 	/** The link to the frontend page that takes password reset and setup tokens. */
 	static passwordLinkURL(rawToken: string) {
-		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
-		return `${appUrl}/auth/reset-password?token=${encodeURIComponent(rawToken)}`;
+		return this.appLink("/auth/reset-password", rawToken);
 	}
 
 	/** Hand an email to the SMTP server. Never throws; resolves to whether it was accepted. */
@@ -419,7 +458,11 @@ export namespace EmailService {
 		| { kind: "provider_second_factor_off" }
 		| { kind: "api_key_created"; description: string }
 		/** An administrator's change of the address: sent to the old one. */
-		| { kind: "email_changed"; email: string };
+		| { kind: "email_changed"; email: string }
+		/** A provider's profile sync changed the address: sent to the old one. */
+		| { kind: "provider_email_changed"; email: string; provider: string }
+		/** The account was deleted: call `notifySecurityChange` before the delete. */
+		| { kind: "account_deleted" };
 
 	export interface Content {
 		title: string;
@@ -432,11 +475,13 @@ export namespace EmailService {
 	}
 }
 
-/** The subject line and the sentence that says what happened. */
+/** The subject line, the sentence that says what happened and, when it differs, what to do. */
 function describeSecurityChange(change: EmailService.SecurityChange): {
 	title: string;
 	what: string;
+	advice?: string;
 } {
+	const byAdmin = "If you didn't ask an administrator for this, tell one.";
 	switch (change.kind) {
 		case "password_changed":
 			return { title: "Your password was changed", what: "The password of your account was changed" };
@@ -455,6 +500,7 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 				title: "An administrator set a temporary password",
 				what:
 					"An administrator set a temporary password for your account; it has to be changed at the next sign-in",
+				advice: byAdmin,
 			};
 		case "totp_enabled":
 			return {
@@ -476,6 +522,7 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 				title: "Your second factors were removed",
 				what:
 					"An administrator removed your second factors: authenticator app, passkeys and recovery codes",
+				advice: byAdmin,
 			};
 		case "passkey_added":
 			return {
@@ -511,6 +558,19 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 			return {
 				title: "Your email address was changed",
 				what: `An administrator changed the email address of your account to ${change.email}; its emails, password reset links among them, go there now`,
+				advice: byAdmin,
+			};
+		case "provider_email_changed":
+			return {
+				title: "Your email address was changed",
+				what: `Your address at ${change.provider} changed, and with it the address of your account, to ${change.email}; its emails, password reset links among them, go there now`,
+				advice: `If you didn't change your address at ${change.provider}, tell an administrator.`,
+			};
+		case "account_deleted":
+			return {
+				title: "Your account was deleted",
+				what: "Your account was deleted, with its sessions, API keys and settings",
+				advice: "If you didn't delete it, tell an administrator right away.",
 			};
 	}
 }

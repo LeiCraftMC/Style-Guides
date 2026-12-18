@@ -84,12 +84,12 @@ describe("Password reset email integration", () => {
 
 		const html = capturedEmails[0]!.html;
 		// Extract the reset URL from the HTML
-		const urlMatch = html.match(/href="([^"]*reset-password\?token=[^"]+)"/);
+		const urlMatch = html.match(/href="([^"]*reset-password#token=[^"]+)"/);
 		expect(urlMatch).not.toBeNull();
 
 		const resetUrl = urlMatch![1]!;
 		const urlObj = new URL(resetUrl);
-		const token = urlObj.searchParams.get("token");
+		const token = new URLSearchParams(urlObj.hash.slice(1)).get("token");
 		expect(token).not.toBeNull();
 		expect(token!.length).toBeGreaterThan(0);
 
@@ -181,9 +181,9 @@ describe("Password reset email integration", () => {
 
 		// 2. Extract token from captured email
 		expect(capturedEmails).toHaveLength(1);
-		const urlMatch = capturedEmails[0]!.html.match(/href="([^"]*reset-password\?token=[^"]+)"/);
+		const urlMatch = capturedEmails[0]!.html.match(/href="([^"]*reset-password#token=[^"]+)"/);
 		expect(urlMatch).not.toBeNull();
-		const token = new URL(urlMatch![1]!).searchParams.get("token")!;
+		const token = new URLSearchParams(new URL(urlMatch![1]!).hash.slice(1)).get("token")!;
 
 		// 3. Create a session before consuming the token — it should be invalidated
 		const oldSession = await seedSession(flowUser.id);

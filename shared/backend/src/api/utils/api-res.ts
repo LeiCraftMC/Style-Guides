@@ -65,6 +65,12 @@ export class APIResponse {
 	static badGateway(c: Context, message: string) {
 		return c.json({ success: false, code: 502, message }, 502);
 	}
+
+	/** The server can't take this now, e.g. its store of sign-ins in progress is full; try again soon. */
+	static serviceUnavailable(c: Context, message: string, retryAfterSeconds?: number) {
+		if (retryAfterSeconds !== undefined) c.header("Retry-After", retryAfterSeconds.toString());
+		return c.json({ success: false, code: 503, message }, 503);
+	}
 }
 
 export namespace APIResponse.Utils {

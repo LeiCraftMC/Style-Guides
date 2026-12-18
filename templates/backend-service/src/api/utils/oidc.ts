@@ -434,6 +434,20 @@ export class OIDC {
 			.get();
 	}
 
+	/**
+	 * The profile fields a linked provider keeps (`syncProfile`), which the app then can't change,
+	 * and that provider; no fields and `null` when none does.
+	 */
+	static lockedProfileFields(
+		userID: number,
+		tx: DrizzleDB = DB.instance(),
+	): { provider: OIDC.Provider | null; fields: OIDC.ProfileField[] } {
+		const provider = this.profileManager(userID, tx);
+		return provider
+			? { provider, fields: ["username", "display_name", "email"] }
+			: { provider: null, fields: [] };
+	}
+
 	/** The provider that keeps the user's profile (`syncProfile`), if a linked one does. */
 	static profileManager(userID: number, tx: DrizzleDB = DB.instance()): OIDC.Provider | null {
 		for (const link of this.links(userID, tx)) {
@@ -636,6 +650,9 @@ export class OIDC {
 }
 
 export namespace OIDC {
+	/** A profile field a provider can keep in step (`syncProfile`). */
+	export type ProfileField = "username" | "display_name" | "email";
+
 	/** One provider: an entry of AUTH_OIDC_PROVIDERS_FILE, or the AUTH_OIDC_* settings. */
 	export const ProviderSettings = z.strictObject({
 		// In the callback URL, <APP_URL>/oidc/callback/<id>.

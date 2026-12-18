@@ -151,8 +151,10 @@ function finishPendingSignIn(
 		}
 
 		if (!prove(tx, user)) return { refused: "invalid_code", user } as const;
+		// What the sign-in left for after the second factor, e.g. a provider's role and profile.
+		const signedIn = pending.complete ? pending.complete(tx, user) : user;
 
-		const session = SessionHandler.createSession(user.id, tx, {
+		const session = SessionHandler.createSession(signedIn.id, tx, {
 			userAgent: c.req.header("User-Agent"),
 			ip: clientIP,
 			passwordChangeRequired: temporaryPassword,
@@ -161,7 +163,7 @@ function finishPendingSignIn(
 		tx
 			.update(DB.Tables.users)
 			.set({ last_login_at: now })
-			.where(eq(DB.Tables.users.id, user.id))
+			.where(eq(DB.Tables.users.id, signedIn.id))
 			.run();
 
 		AuditLog.record(
@@ -170,8 +172,8 @@ function finishPendingSignIn(
 				action: "auth.login",
 				actor: {
 					type: "user",
-					userID: user.id,
-					label: user.username,
+					userID: signedIn.id,
+					label: signedIn.username,
 					authContextID: AuthUtils.getTokenParts(session.token)?.id,
 				},
 				details: {

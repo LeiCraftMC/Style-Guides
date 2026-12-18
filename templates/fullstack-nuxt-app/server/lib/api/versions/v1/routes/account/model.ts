@@ -28,8 +28,12 @@ export namespace AccountModel.GetInfo {
 				.nullable()
 				.default(null)
 				.describe(
-					"The linked provider that sets username, display name and email at every sign-in; they can't be changed here",
+					"The linked provider that keeps profile fields in step at every sign-in (`profile_managed_fields`); they can't be changed here",
 				),
+			profile_managed_fields: z
+				.array(z.enum(["username", "display_name", "email"]))
+				.default([])
+				.describe("The fields `profile_managed_by` keeps; empty when no provider does"),
 			password_change_required: z
 				.boolean()
 				.default(false)

@@ -30,6 +30,10 @@ export const users = sqliteTable(
 		// When the user proved they control `email` (an invitation or a confirmation link); null if
 		// they never did, e.g. an account an admin created.
 		email_verified_at: integer(),
+		// The address was entered by an admin (creating the account or changing it), not by the user.
+		// With `email_verified_at`, it decides whether a provider may link to the account by email
+		// (docs/10 › Sign-in with a provider); a change by the user clears it.
+		email_set_by_admin: integer({ mode: "boolean" }).notNull().default(false),
 
 		// A disabled account can't sign in, its sessions are gone and its API keys are refused
 		// (docs/10 › Account states). `disabled_by` is the admin's user id, no foreign key.
@@ -62,68 +66,82 @@ export const users = sqliteTable(
 /**
  * @deprecated Use DB.Tables.passwordResets to access this table.
  */
-export const passwordResets = sqliteTable("password_resets", {
-	token: text().primaryKey(),
-	user_id: integer()
-		.notNull()
-		.references(() => users.id, { onDelete: "cascade" }),
-	// "reset": requested by the user, replaced by their next request. "setup": issued by the server
-	// or an admin (e.g. the initial admin's first-boot link), which a reset request never touches.
-	purpose: text({ enum: ["reset", "setup"] })
-		.notNull()
-		.default("reset"),
-	created_at: SQLUtils.getCreatedAtColumn(),
-	expires_at: integer().notNull(),
-});
+export const passwordResets = sqliteTable(
+	"password_resets",
+	{
+		token: text().primaryKey(),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// "reset": requested by the user, replaced by their next request. "setup": issued by the server
+		// or an admin (e.g. the initial admin's first-boot link), which a reset request never touches.
+		purpose: text({ enum: ["reset", "setup"] })
+			.notNull()
+			.default("reset"),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer().notNull(),
+	},
+	(table) => [index("password_resets_user_id_idx").on(table.user_id)],
+);
 
 /**
  * @deprecated Use DB.Tables.sessions to access this table.
  */
-export const sessions = sqliteTable("sessions", {
-	id: text().primaryKey(),
-	hashed_token: text().notNull(),
-	user_id: integer()
-		.notNull()
-		.references(() => users.id, { onDelete: "cascade" }),
-	// we cache user role here for easier permission checking without having to join the users table, and we will check the role in users table on every update to make sure it's still valid
-	user_role: text({
-		enum: UserAccountSettings.Roles,
-	}).notNull(),
-	created_at: SQLUtils.getCreatedAtColumn(),
-	expires_at: integer().notNull(),
+export const sessions = sqliteTable(
+	"sessions",
+	{
+		id: text().primaryKey(),
+		hashed_token: text().notNull(),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// A copy of the user's role, so checking permissions needs no join; every role change updates
+		// it (`AuthHandler.changeUserRoleInAuthContexts`).
+		user_role: text({
+			enum: UserAccountSettings.Roles,
+		}).notNull(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer().notNull(),
 
-	// Shown in the user's session list: the browser, a coarse address (IPv4 /24, IPv6 /48) and
-	// when the session was last used (to the hour: it is written together with `expires_at`).
-	user_agent: text(),
-	ip: text(),
-	last_used_at: integer(),
+		// Shown in the user's session list: the browser, a coarse address (IPv4 /24, IPv6 /48) and
+		// when the session was last used (to the hour: it is written together with `expires_at`).
+		user_agent: text(),
+		ip: text(),
+		last_used_at: integer(),
 
-	// Signed in with a temporary password: until it is changed, only a few routes answer.
-	password_change_required: integer({ mode: "boolean" }).notNull().default(false),
-	// When this session last proved a second factor: at sign-in, or confirmed since for a
-	// sensitive action (docs/10 › Two-factor authentication). Null: never.
-	second_factor_at: integer(),
-});
+		// Signed in with a temporary password: until it is changed, only a few routes answer.
+		password_change_required: integer({ mode: "boolean" }).notNull().default(false),
+		// When this session last proved a second factor: at sign-in, or confirmed since for a
+		// sensitive action (docs/10 › Two-factor authentication). Null: never.
+		second_factor_at: integer(),
+	},
+	(table) => [index("sessions_user_id_idx").on(table.user_id)],
+);
 
 /**
  * @deprecated Use DB.Tables.apiKeys to access this table.
  */
-export const apiKeys = sqliteTable("api_keys", {
-	id: text().primaryKey(),
-	hashed_token: text().notNull(),
-	user_id: integer()
-		.notNull()
-		.references(() => users.id, { onDelete: "cascade" }),
-	// we cache user role here for easier permission checking without having to join the users table, and we will check the role in users table on every update to make sure it's still valid
-	user_role: text({
-		enum: UserAccountSettings.Roles,
-	}).notNull(),
-	description: text().notNull(),
-	created_at: SQLUtils.getCreatedAtColumn(),
-	expires_at: integer(),
-	// A copy of whether the user is disabled, like `user_role`: the key is kept but refused.
-	user_disabled: integer({ mode: "boolean" }).notNull().default(false),
-});
+export const apiKeys = sqliteTable(
+	"api_keys",
+	{
+		id: text().primaryKey(),
+		hashed_token: text().notNull(),
+		user_id: integer()
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		// A copy of the user's role, so checking permissions needs no join; every role change updates
+		// it (`AuthHandler.changeUserRoleInAuthContexts`).
+		user_role: text({
+			enum: UserAccountSettings.Roles,
+		}).notNull(),
+		description: text().notNull(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer(),
+		// A copy of whether the user is disabled, like `user_role`: the key is kept but refused.
+		user_disabled: integer({ mode: "boolean" }).notNull().default(false),
+	},
+	(table) => [index("api_keys_user_id_idx").on(table.user_id)],
+);
 
 /**
  * Self-service sign-ups that aren't accounts yet (docs/10 › Registration): waiting for the email

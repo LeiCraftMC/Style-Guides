@@ -59,5 +59,11 @@ export function useAppCookies() {
 	return {
 		// Replace <PREFIX> with your project's prefix (e.g. dla_, nowip_, mindcode_).
 		sessionToken: new AppCookie<string | null>("<PREFIX>_session_token", SESSION_COOKIE_OPTIONS),
+		// "1" while the session cookie outlives the browser ("Remember me"), so a new token for the
+		// same session (docs/10 › Session rotation) is kept the same way.
+		sessionRemember: new AppCookie<string | null>(
+			"<PREFIX>_session_remember",
+			SESSION_COOKIE_OPTIONS,
+		),
 	} as const;
 }

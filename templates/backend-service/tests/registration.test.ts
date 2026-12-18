@@ -58,7 +58,7 @@ async function mailTo(address: string, subject: string) {
 }
 
 function tokenIn(mail: CapturedEmail) {
-	const token = mail.html.match(/href="[^"]*\?token=([^"&]+)"/)?.[1];
+	const token = mail.html.match(/href="[^"]*#token=([^"&]+)"/)?.[1];
 	if (!token) throw new Error("No token in the mail");
 	return decodeURIComponent(token);
 }

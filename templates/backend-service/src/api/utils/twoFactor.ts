@@ -290,7 +290,9 @@ export class TwoFactor {
 	// --- Pending sign-ins ---
 
 	/** Start a sign-in that waits for the second factor; the token goes to the client. */
-	static startSignIn(entry: Pick<TwoFactor.PendingSignIn, "userID" | "passwordHash" | "provider">) {
+	static startSignIn(
+		entry: Pick<TwoFactor.PendingSignIn, "userID" | "passwordHash" | "provider" | "complete">,
+	) {
 		this.prunePendingSignIns();
 		const token = LCrypt.randomBytes(32).toString("hex");
 		const expiresAt = Date.now() + this.SIGN_IN_TTL_MS;
@@ -380,6 +382,12 @@ export namespace TwoFactor {
 		passwordHash: string;
 		// The OIDC provider the user signed in with, instead of the password.
 		provider?: string;
+		/**
+		 * Runs in the transaction that finishes the sign-in, once the second factor is proven and
+		 * before the session is created: changes the sign-in must not make before that, such as a
+		 * provider's role and profile. Returns the user as it is then.
+		 */
+		complete?: (tx: DrizzleDB, user: DB.Models.User) => DB.Models.User;
 		expiresAt: number;
 		attempts: number;
 	}

@@ -202,6 +202,29 @@ export class SessionHandler {
 		> & { token: string };
 	}
 
+	/**
+	 * Give the session `sessionID` a new token and return it, keeping everything else: when it
+	 * started (so the absolute limit doesn't move), the browser, a proven second factor. After a
+	 * password change or the account's first second factor, a copy of the old token that someone
+	 * took stops working (docs/10 › Session rotation). `null` when the session is gone.
+	 */
+	static rotateSession(sessionID: string, tx: DrizzleDB = DB.instance()) {
+		const tokenID = AuthUtils.createRandomTokenID();
+		const tokenBase = AuthUtils.createBaseToken();
+		const rotated = tx
+			.update(DB.Tables.sessions)
+			.set({ id: tokenID, hashed_token: AuthUtils.digestTokenBase(tokenBase) })
+			.where(eq(DB.Tables.sessions.id, sessionID))
+			.returning({ expires_at: DB.Tables.sessions.expires_at })
+			.get();
+		if (!rotated) return null;
+		return {
+			token: AuthUtils.getFullToken(this.SESSION_TOKEN_PREFIX, tokenID, tokenBase),
+			sessionID: tokenID,
+			expires_at: rotated.expires_at,
+		};
+	}
+
 	static async getSession(tokenParts: AuthHandler.TokenParts, tx: DrizzleDB = DB.instance()) {
 		if (!tokenParts.prefix.startsWith(this.SESSION_TOKEN_PREFIX)) {
 			return null;
@@ -350,6 +373,13 @@ export class APIKeyHandler {
 				user_role: AuthUtils.getUserRole(userID, tx) || "user",
 				description: description,
 				expires_at: expiresAt,
+				// Copied like the role: a key created while the account is disabled is refused too.
+				user_disabled:
+					tx
+						.select({ disabled_at: DB.Tables.users.disabled_at })
+						.from(DB.Tables.users)
+						.where(eq(DB.Tables.users.id, userID))
+						.get()?.disabled_at != null,
 			})
 			.returning()
 			.get();
@@ -515,6 +545,46 @@ export class AuthHandler {
 			default:
 				return false;
 		}
+	}
+
+	/**
+	 * Whether `authContext` still stands: its session or API key still exists and hasn't expired,
+	 * and a key's user isn't disabled. Check it in the transaction of a write that follows slow
+	 * work (a password hash, a request body that arrived slowly): the context was checked when the
+	 * request started and may have been ended since, by a sign-out or an admin
+	 * (docs/08 › Transaction boundaries).
+	 */
+	static isStillActive(
+		authContext: AuthHandler.AuthenticatedAuthContext,
+		tx: DrizzleDB = DB.instance(),
+	): boolean {
+		const now = Date.now();
+		if (authContext.type === "session") {
+			const session = tx
+				.select({
+					created_at: DB.Tables.sessions.created_at,
+					expires_at: DB.Tables.sessions.expires_at,
+				})
+				.from(DB.Tables.sessions)
+				.where(eq(DB.Tables.sessions.id, authContext.id))
+				.get();
+			return (
+				session !== undefined &&
+				session.expires_at > now &&
+				SessionHandler.getAbsoluteExpiry(session) > now
+			);
+		}
+		const key = tx
+			.select({
+				expires_at: DB.Tables.apiKeys.expires_at,
+				user_disabled: DB.Tables.apiKeys.user_disabled,
+			})
+			.from(DB.Tables.apiKeys)
+			.where(eq(DB.Tables.apiKeys.id, authContext.id))
+			.get();
+		return (
+			key !== undefined && !key.user_disabled && (key.expires_at === null || key.expires_at > now)
+		);
 	}
 
 	static invalidateAuthContext(authContext: AuthHandler.AuthContext, tx: DrizzleDB = DB.instance()) {

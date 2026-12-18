@@ -27,7 +27,7 @@ function newEmail() {
 }
 
 function tokenOf(link: string) {
-	const token = new URL(link).searchParams.get("token");
+	const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
 	if (!token) throw new Error(`No token in ${link}`);
 	return token;
 }
@@ -95,7 +95,7 @@ describe("Invitations", () => {
 		const mail = emails.at(-1);
 		expect(mail?.to).toBe(email.toLowerCase());
 		expect(mail?.html).toContain("Ada Admin invited you");
-		const link = mail?.html.match(/href="([^"]*\/invitation\?token=[^"]*)"/)?.[1] ?? "";
+		const link = mail?.html.match(/href="([^"]*\/invitation#token=[^"]*)"/)?.[1] ?? "";
 		const token = tokenOf(link.replaceAll("&amp;", "&"));
 
 		expect(await inspect(token)).toMatchObject({
@@ -128,7 +128,7 @@ describe("Invitations", () => {
 		const { token: adminToken } = await newAdmin();
 		const created = await invite(adminToken, { email: newEmail() });
 		expect(created.delivery.email_sent).toBe(false);
-		expect(created.delivery.link).toContain("/invitation?token=");
+		expect(created.delivery.link).toContain("/invitation#token=");
 	});
 
 	test("are refused for an address with an account, or with an open invitation", async () => {

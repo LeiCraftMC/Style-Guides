@@ -65,7 +65,8 @@ export class API {
 			cors({
 				origin: frontendUrls,
 				allowHeaders: ["Content-Type", "Authorization"],
-				allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+				// Every method a route uses; a missing one fails only cross-origin (split deployments).
+				allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 				maxAge: 600,
 				credentials: true,
 			}),

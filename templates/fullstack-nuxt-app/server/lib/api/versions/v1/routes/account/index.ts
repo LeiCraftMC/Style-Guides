@@ -100,13 +100,15 @@ router.get(
 				.orderBy(desc(DB.Tables.emailVerifications.created_at))
 				.get()?.email ?? null;
 
+		const locked = OIDC.lockedProfileFields(user.id);
 		const userWithoutSensitive = AccountModel.GetInfo.Response.parse({
 			...user,
 			onboarding_completed: onboarding?.completed,
 			password_change_required: authContext.password_change_required,
 			second_factor_setup_required: AuthUtils.mustSetUpSecondFactor(authContext),
 			pending_email: pendingEmail,
-			profile_managed_by: OIDC.profileManager(user.id)?.name ?? null,
+			profile_managed_by: locked.provider?.name ?? null,
+			profile_managed_fields: locked.fields,
 		});
 
 		return APIResponse.success(c, "Account information retrieved successfully", userWithoutSensitive);
@@ -153,15 +155,21 @@ router.put(
 		}
 
 		// A provider with `syncProfile` sets these at every sign-in (docs/10 › Sign-in with a provider).
-		const manager = OIDC.profileManager(user.id);
-		const changesProfile =
-			(updates.username !== undefined && updates.username !== user.username) ||
-			(updates.display_name !== undefined && updates.display_name !== user.display_name) ||
-			(updates.email !== undefined && updates.email !== user.email.toLowerCase());
-		if (manager && changesProfile) {
+		const locked = OIDC.lockedProfileFields(user.id);
+		const changesLocked =
+			(locked.fields.includes("username") &&
+				updates.username !== undefined &&
+				updates.username !== user.username) ||
+			(locked.fields.includes("display_name") &&
+				updates.display_name !== undefined &&
+				updates.display_name !== user.display_name) ||
+			(locked.fields.includes("email") &&
+				updates.email !== undefined &&
+				updates.email !== user.email.toLowerCase());
+		if (locked.provider && changesLocked) {
 			return APIResponse.forbidden(
 				c,
-				`Your profile comes from ${manager.name}: change it there, and it updates at your next sign-in.`,
+				`Your profile comes from ${locked.provider.name}: change it there, and it updates at your next sign-in.`,
 			);
 		}
 

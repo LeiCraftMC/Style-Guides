@@ -1,11 +1,15 @@
 /**
  * useSignIn — what follows a sign-in, by password, passkey or provider (docs/10 › Frontend session
  * handling): keep the session's token, load the user, and go on to what the account needs first
- * (a new password, a second factor), else to `redirect`.
+ * (a new password, a second factor), else to `redirect`. Also the two other changes of the token:
+ * a new one for the same session (`replaceSessionToken`), and signing out (`signOut`).
  */
 import { useOnboardingStore } from "~/composables/stores/useOnboardingStore";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { LoginSession } from "~/utils/types";
+
+/** How long a remembered session cookie lives: the session's absolute limit (30 days). */
+const REMEMBER_MAX_AGE_S = 60 * 60 * 24 * 30;
 
 export function useSignIn() {
 	const toast = useToast();
@@ -21,11 +25,12 @@ export function useSignIn() {
 		updateAPIClient(session.token);
 		// Wait for the cookie write: with "remember me" it lands on Vue's next flush, and the store
 		// refresh below reads the cookie to decide whether to fetch.
-		await useAppCookies().sessionToken.set(session.token, {
-			// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
-			// the cookie lasts until the browser closes.
-			maxAge: options.remember ? 60 * 60 * 24 * 30 : undefined,
-		});
+		const cookies = useAppCookies();
+		// The session's absolute limit; it also ends after 7 days without use. Without "remember me"
+		// the cookie lasts until the browser closes.
+		const maxAge = options.remember ? REMEMBER_MAX_AGE_S : undefined;
+		await cookies.sessionToken.set(session.token, { maxAge });
+		await cookies.sessionRemember.set(options.remember ? "1" : null, { maxAge });
 
 		// Fresh per-user state for the new session.
 		const userStore = useUserInfoStore();
@@ -74,5 +79,34 @@ export function useSignIn() {
 		await navigateTo(options.redirect);
 	}
 
-	return { finish };
+	/**
+	 * Keep the new token of the current session: a password change and the account's first second
+	 * factor give the session one (docs/10 › Session rotation), and the old token stops working.
+	 * Keeps "Remember me" as it was.
+	 */
+	async function replaceSessionToken(token: string) {
+		const cookies = useAppCookies();
+		const remember = cookies.sessionRemember.get().value === "1";
+		updateAPIClient(token);
+		await cookies.sessionToken.set(token, { maxAge: remember ? REMEMBER_MAX_AGE_S : undefined });
+	}
+
+	/**
+	 * End the session: tell the API (skip it with `callApi: false` when the API already ended the
+	 * session), then drop the local state either way: the cookies, the API client's token and the
+	 * per-user stores. Resolves to whether the API confirmed it.
+	 */
+	async function signOut(options: { callApi?: boolean } = {}) {
+		const result =
+			options.callApi === false ? null : await useAPI((api) => api.postAuthLogout({}), true);
+		const cookies = useAppCookies();
+		await cookies.sessionToken.set(null);
+		await cookies.sessionRemember.set(null);
+		updateAPIClient(null);
+		await useUserInfoStore().clear();
+		await useOnboardingStore().clear();
+		return result === null || result.success;
+	}
+
+	return { finish, replaceSessionToken, signOut };
 }

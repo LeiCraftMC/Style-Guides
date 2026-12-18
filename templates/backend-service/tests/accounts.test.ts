@@ -44,7 +44,7 @@ function createKey(userID: number) {
 }
 
 function tokenOf(link: string) {
-	const token = new URL(link).searchParams.get("token");
+	const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token");
 	if (!token) throw new Error(`No token in ${link}`);
 	return token;
 }
@@ -226,7 +226,7 @@ describe("Password links", () => {
 			200,
 		);
 		expect(link.email_sent).toBe(false);
-		expect(link.link).toContain("/auth/reset-password?token=");
+		expect(link.link).toContain("/auth/reset-password#token=");
 
 		// The current password works until the link is used.
 		expect((await login(user.username, user.password)).status).toBe(200);
@@ -255,7 +255,7 @@ describe("Password links", () => {
 		const email = emails.at(-1);
 		expect(email?.to).toBe(user.email);
 		expect(email?.subject).toContain("Set your password");
-		expect(email?.html).toContain("/auth/reset-password?token=");
+		expect(email?.html).toContain("/auth/reset-password#token=");
 		await EmailService.reset();
 	});
 

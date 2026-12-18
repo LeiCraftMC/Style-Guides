@@ -46,7 +46,11 @@ function versionedPath(fullPath: string) {
 
 function isPublicAuthPath(fullPath: string) {
 	const path = versionedPath(fullPath);
-	return PUBLIC_AUTH_PATHS.some((publicPath) => path.startsWith(publicPath));
+	// Whole path segments only: `/v1/auth/login` covers `/v1/auth/login/second-factor`, not a later
+	// `/v1/auth/login-history`.
+	return PUBLIC_AUTH_PATHS.some(
+		(publicPath) => path === publicPath || path.startsWith(`${publicPath}/`),
+	);
 }
 
 export const authMiddlewareV1 = createMiddleware(async (c, next) => {
