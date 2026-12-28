@@ -13,6 +13,10 @@ useSeoMeta({
 
 const toast = useToast();
 
+// Without email a reset link can't be delivered: an administrator sets a new password instead.
+const { data: authMethods } = await useAuthMethods();
+const resetByEmail = computed(() => authMethods.value?.email !== false);
+
 const fields: AuthFormField[] = [
 	{
 		name: "email",
@@ -57,8 +61,14 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 </script>
 
 <template>
+	<div v-if="!resetByEmail" class="space-y-4 text-center">
+		<h2 class="text-xl font-semibold">Forgot Password</h2>
+		<p class="text-sm text-slate-400">Ask an administrator to reset your password.</p>
+		<NuxtLink to="/auth/login" class="text-sm text-primary hover:underline">Back to login</NuxtLink>
+	</div>
+
 	<UAuthForm
-		v-if="!submitted"
+		v-else-if="!submitted"
 		:schema="schema"
 		title="Forgot Password"
 		description="Reset your password by entering your email address below."

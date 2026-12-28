@@ -2,8 +2,8 @@
  * Display helpers for the audit log. The backend stores actions as codes (`auth.login`), so the
  * labels live here; an action without a label shows its code.
  */
+import type { AuditLogEntry } from "./featureTypes";
 import { formatDate } from "./format";
-import type { AuditLogEntry } from "./types";
 
 const ACTION_LABELS: Record<string, string> = {
 	"auth.login": "Sign-in",
@@ -37,6 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
 	"user.enable": "User enabled",
 	"user.sign_out": "Signed out everywhere",
 	"user.password_link": "Password link sent",
+	"user.password_link_revoke": "Password link revoked",
 	"user.password_set": "Temporary password set",
 	"user.two_factor_reset": "Two-factor reset",
 	"user.delete": "User deleted",
@@ -46,6 +47,25 @@ const ACTION_LABELS: Record<string, string> = {
 	"invitation.accept": "Invitation accepted",
 	"signup.approve": "Sign-up approved",
 	"signup.reject": "Sign-up rejected",
+	// Written once when a client reaches its limit of listed failures (`details.limit` within
+	// `details.window_minutes`): the rest are only in the server's log.
+	"audit.failures_suppressed": "More failed attempts, not listed",
+};
+
+/** Reasons (`details.reason`) that read better as words than as their code. */
+const REASON_LABELS: Record<string, string> = {
+	// Invitations the server revoked because the admin who sent them stopped being one.
+	inviter_demoted: "the inviting admin is no longer an admin",
+	inviter_disabled: "the inviting admin was disabled",
+	inviter_deleted: "the inviting admin was deleted",
+	// An invitation accepted after that, when the role was taken some other way.
+	inviter_not_admin: "the inviting admin can no longer invite",
+	// Refused unchecked: too many failures (passwords, codes, links) for the account or the client.
+	rate_limited: "too many attempts",
+	// A provider's sign-in isn't linked by email to an account whose address nobody confirmed.
+	account_email_unverified: "the account's email address isn't verified",
+	// The provider was unlinked before the second step of its sign-in.
+	provider_link_gone: "the provider was unlinked meanwhile",
 };
 
 /** Filter choices: the part of an action before the dot matches all of its actions. */
@@ -62,6 +82,7 @@ export const AUDIT_ACTION_GROUPS = [
 	{ label: "User management", value: "user" },
 	{ label: "Invitations", value: "invitation" },
 	{ label: "Sign-ups", value: "signup" },
+	{ label: "Audit log", value: "audit" },
 ];
 
 export const AUDIT_OUTCOMES = [
@@ -88,12 +109,13 @@ export function auditOutcomeColor(
 	}
 }
 
-/** One readable line per detail, e.g. `role: user → admin` or `reason: rate limited`. */
+/** One readable line per detail, e.g. `role: user → admin` or `reason: too many attempts`. */
 export function auditDetailLines(details: AuditLogEntry["details"]): string[] {
 	if (!details) return [];
-	return Object.entries(details).map(
-		([key, value]) => `${key.replaceAll("_", " ")}: ${describe(value)}`,
-	);
+	return Object.entries(details).map(([key, value]) => {
+		const reason = key === "reason" && typeof value === "string" ? REASON_LABELS[value] : undefined;
+		return `${key.replaceAll("_", " ")}: ${reason ?? describe(value)}`;
+	});
 }
 
 function describe(value: unknown): string {

@@ -1,14 +1,18 @@
 <script setup lang="ts">
 /**
  * An admin's actions on one user: edit, password link, temporary password, sign out everywhere,
- * reset two-factor (with `twoFactorEnabled`), disable or enable, delete. `layout="menu"` is a dropdown for table rows, `"buttons"` a row of
- * buttons for the user's page. On the admin's own account only editing is offered (the API
- * refuses the rest there). Emits `changed` after a change and `deleted` after a deletion.
+ * reset two-factor (with `twoFactorEnabled`), disable or enable, delete. `layout="menu"` is a
+ * dropdown for table rows, `"buttons"` a row of buttons for the user's page. On the admin's own
+ * account the API refuses them all (it changes in the account settings), so only a link to those
+ * settings is offered. What can end in control of an account (password link, temporary password,
+ * two-factor reset, and an edit that makes an admin or changes the email address) needs the acting
+ * admin's second factor confirmed (docs/10 › Account states and user management). Emits `changed`
+ * after a change and `deleted` after a deletion.
  */
 import type { DropdownMenuItem, FormSubmitEvent } from "@nuxt/ui";
 import type { z } from "zod";
 import { zPutAdminUsersByUserIdPasswordBody } from "~/api-client/zod.gen";
-import type { AdminUser, PasswordLink } from "~/utils/types";
+import type { AdminUser, PasswordLink } from "~/utils/featureTypes";
 
 const props = withDefaults(
 	defineProps<{
@@ -31,6 +35,9 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+// `ensure` asks before the action, `withConfirmation` when the API wants it: an edit may not need
+// it, and a confirmation can run out meanwhile (or this browser's clock run behind the server's).
+const { ensure: ensureSecondFactor, withConfirmation } = useSecondFactorConfirmation();
 const { data: authMethods } = await useAuthMethods();
 const localLogin = computed(() => authMethods.value?.local_login !== false);
 
@@ -48,22 +55,27 @@ function fail(title: string, message: string) {
 // Edit
 const editOpen = ref(false);
 const editForm = reactive({ display_name: "", email: "", role: "user" as Role });
+let editedFrom = { ...editForm };
+// An admin's open invitations grant a role they can no longer grant: demoting them revokes those.
+const demoting = computed(() => props.user.role === "admin" && editForm.role !== "admin");
 
 function openEdit() {
-	editForm.display_name = props.user.display_name;
-	editForm.email = props.user.email;
-	editForm.role = props.user.role;
+	const { display_name, email, role } = props.user;
+	editedFrom = { display_name, email, role };
+	Object.assign(editForm, editedFrom);
 	editOpen.value = true;
 }
 
 async function submitEdit() {
-	const body = {
-		display_name: editForm.display_name,
-		email: editForm.email,
-		...(props.isSelf ? {} : { role: editForm.role }),
-	};
-	const res = await useAPI((api) =>
-		api.putAdminUsersByUserId({ path: { userId: props.user.id }, body }),
+	// Only what was edited: another admin may have demoted the user meanwhile, or the user confirmed
+	// a new address, and the values from before would undo that.
+	const body = changedFields(editForm, editedFrom);
+	if (Object.keys(body).length === 0) {
+		editOpen.value = false;
+		return;
+	}
+	const res = await withConfirmation(() =>
+		useAPI((api) => api.putAdminUsersByUserId({ path: { userId: props.user.id }, body })),
 	);
 	if (!res.success) return fail("Update failed", res.message);
 
@@ -77,8 +89,10 @@ const linkOpen = ref(false);
 const passwordLink = ref<PasswordLink | null>(null);
 
 async function sendPasswordLink() {
-	const res = await useAPI((api) =>
-		api.postAdminUsersByUserIdPasswordLink({ path: { userId: props.user.id } }),
+	// The link comes back here when it can't be emailed, and whoever has it sets the password.
+	if (!(await ensureSecondFactor())) return;
+	const res = await withConfirmation(() =>
+		useAPI((api) => api.postAdminUsersByUserIdPasswordLink({ path: { userId: props.user.id } })),
 	);
 	if (!res.success) return fail("Could not create a password link", res.message);
 
@@ -101,14 +115,18 @@ const temporarySchema = zPutAdminUsersByUserIdPasswordBody;
 type TemporarySchema = z.output<typeof temporarySchema>;
 const temporaryForm = reactive<Partial<TemporarySchema>>({ password: undefined });
 
-function openTemporary() {
+async function openTemporary() {
+	// Asked before the password is typed, not after.
+	if (!(await ensureSecondFactor())) return;
 	temporaryForm.password = undefined;
 	temporaryOpen.value = true;
 }
 
 async function submitTemporary(event: FormSubmitEvent<TemporarySchema>) {
-	const res = await useAPI((api) =>
-		api.putAdminUsersByUserIdPassword({ path: { userId: props.user.id }, body: event.data }),
+	const res = await withConfirmation(() =>
+		useAPI((api) =>
+			api.putAdminUsersByUserIdPassword({ path: { userId: props.user.id }, body: event.data }),
+		),
 	);
 	if (!res.success) return fail("Could not set the password", res.message);
 
@@ -180,16 +198,32 @@ async function enable() {
 
 // Reset two-factor
 const resetTwoFactorOpen = ref(false);
+// Why the API refused the reset (409): the user has no second factor left, or the reset would leave
+// them no way to sign in.
+const resetTwoFactorRefusal = ref<string | null>(null);
+
+async function openResetTwoFactor() {
+	if (!(await ensureSecondFactor())) return;
+	resetTwoFactorRefusal.value = null;
+	resetTwoFactorOpen.value = true;
+}
 
 async function submitResetTwoFactor() {
-	const res = await useAPI((api) =>
-		api.postAdminUsersByUserId2FaReset({ path: { userId: props.user.id } }),
+	const res = await withConfirmation(() =>
+		useAPI((api) => api.postAdminUsersByUserId2FaReset({ path: { userId: props.user.id } })),
 	);
-	if (!res.success) return fail("Could not reset two-factor", res.message);
+	if (!res.success) {
+		// Shown in the dialog, next to what the reset would do.
+		if ((res.code as number) === 409) {
+			resetTwoFactorRefusal.value = res.message;
+			return;
+		}
+		return fail("Could not reset two-factor", res.message);
+	}
 
 	toast.add({
 		title: "Two-factor reset",
-		description: "The user signs in with the password alone and can set up a new second factor.",
+		description: "The user can sign in without a second factor now and set up a new one.",
 		color: "success",
 	});
 	resetTwoFactorOpen.value = false;
@@ -218,7 +252,7 @@ interface Action {
 	color?: DropdownMenuItem["color"];
 	disabled?: boolean;
 	to?: string;
-	onSelect?: () => void;
+	onSelect?: () => void | Promise<void>;
 }
 
 const groups = computed<Action[][]>(() => {
@@ -231,8 +265,13 @@ const groups = computed<Action[][]>(() => {
 			to: `/dashboard/admin/users/${props.user.id}`,
 		});
 	}
+	// The own account changes in the account settings, which ask for the password and confirm a
+	// new address; the API refuses the actions below there.
+	if (props.isSelf) {
+		general.push({ label: "Account settings", icon: "i-lucide-settings", to: "/dashboard/settings" });
+		return [general];
+	}
 	general.push({ label: "Edit", icon: "i-lucide-pencil", onSelect: openEdit });
-	if (props.isSelf) return [general];
 
 	return [
 		general,
@@ -250,9 +289,7 @@ const groups = computed<Action[][]>(() => {
 						{
 							label: "Reset two-factor",
 							icon: "i-lucide-shield-off",
-							onSelect: () => {
-								resetTwoFactorOpen.value = true;
-							},
+							onSelect: openResetTwoFactor,
 						},
 					]
 				: []),
@@ -293,6 +330,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 				:to="action.to"
 				variant="soft"
 				size="sm"
+				loading-auto
 				@click="action.onSelect?.()"
 			/>
 		</template>
@@ -307,13 +345,16 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 			<UFormField label="Email">
 				<UInput v-model="editForm.email" type="email" class="w-full" />
 			</UFormField>
-			<UFormField v-if="!isSelf" label="Role">
+			<UFormField
+				label="Role"
+				:description="demoting ? 'The invitations they sent that are still open are revoked.' : undefined"
+			>
 				<USelect v-model="editForm.role" :items="roleOptions" class="w-full" />
 			</UFormField>
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="editOpen = false" />
-				<UButton label="Save" color="primary" @click="submitEdit" />
+				<UButton label="Save" color="primary" loading-auto @click="submitEdit" />
 			</div>
 		</div>
 	</DashboardModal>
@@ -336,7 +377,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="temporaryOpen = false" />
-				<UButton type="submit" label="Set temporary password" color="primary" />
+				<UButton type="submit" label="Set temporary password" color="primary" loading-auto />
 			</div>
 		</UForm>
 	</DashboardModal>
@@ -349,7 +390,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="signOutOpen = false" />
-				<UButton label="Sign out" color="primary" @click="submitSignOut" />
+				<UButton label="Sign out" color="primary" loading-auto @click="submitSignOut" />
 			</div>
 		</div>
 	</DashboardModal>
@@ -359,7 +400,9 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 		<div class="space-y-4">
 			<p class="text-sm text-slate-300">
 				The account can't sign in, its sessions end, and its API keys stop working until you enable it
-				again. Nothing is deleted.
+				again.
+				<template v-if="user.role === 'admin'">The invitations they sent that are still open are revoked.</template>
+				<template v-else>Nothing is deleted.</template>
 			</p>
 			<UFormField label="Reason" description="For other admins; the user doesn't see it.">
 				<UTextarea v-model="disableReason" :maxlength="500" class="w-full" />
@@ -367,7 +410,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="disableOpen = false" />
-				<UButton label="Disable" color="error" @click="submitDisable" />
+				<UButton label="Disable" color="error" loading-auto @click="submitDisable" />
 			</div>
 		</div>
 	</DashboardModal>
@@ -381,13 +424,31 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 	>
 		<div class="space-y-4">
 			<p class="text-sm text-slate-300">
-				Removes the user's authenticator app and recovery codes, for when they lost them, and ends
-				their sessions. Make sure it's really them asking: after this, their password alone signs in.
+				Removes the user's authenticator app, passkeys and recovery codes, for when they lost them,
+				and ends their sessions. Make sure it's really them asking.
 			</p>
+			<p class="text-sm text-slate-300">
+				After this they sign in with their password or a linked provider alone, and can set up a new
+				second factor in their security settings (right away, if their account must use one).
+			</p>
+			<UAlert
+				v-if="resetTwoFactorRefusal"
+				color="error"
+				variant="soft"
+				icon="i-lucide-alert-circle"
+				title="The reset was refused"
+				:description="resetTwoFactorRefusal"
+			/>
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="resetTwoFactorOpen = false" />
-				<UButton label="Reset" color="warning" @click="submitResetTwoFactor" />
+				<UButton
+					label="Reset"
+					color="warning"
+					loading-auto
+					:disabled="resetTwoFactorRefusal !== null"
+					@click="submitResetTwoFactor"
+				/>
 			</div>
 		</div>
 	</DashboardModal>

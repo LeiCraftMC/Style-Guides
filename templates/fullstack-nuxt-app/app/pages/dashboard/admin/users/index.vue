@@ -4,7 +4,7 @@ import { refDebounced } from "@vueuse/core";
 import type { z } from "zod";
 import { zPostAdminUsersBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
-import type { AdminUser, AdminUserListQuery, PasswordLink } from "~/utils/types";
+import type { AdminUser, AdminUserListQuery, PasswordLink } from "~/utils/featureTypes";
 
 // Admin-only: `auth.global.ts` redirects non-admins away from /dashboard/admin/*.
 definePageMeta({
@@ -18,6 +18,9 @@ useSeoMeta({
 
 const toast = useToast();
 const currentUser = await useUserInfoStore().use();
+// Creating an admin needs the acting admin's second factor confirmed (docs/10 › Account states and
+// user management): asked for when the API wants it, over the open form.
+const { withConfirmation } = useSecondFactorConfirmation();
 
 type UserRole = AdminUser["role"];
 
@@ -65,12 +68,11 @@ const { data, loading, refresh } = await useAPILazyAsyncData("admin-users-list",
 });
 
 watch(query, () => refresh(), { deep: true });
+usePageInRange(data, page, PAGE_SIZE);
 
 // Create
 const createOpen = ref(false);
-// Referenced here (not only in the template) so Biome keeps it a value import.
-const createSchema = zPostAdminUsersBody;
-type CreateSchema = z.output<typeof createSchema>;
+type CreateSchema = z.output<typeof zPostAdminUsersBody>;
 const passwordMode = ref<"link" | "temporary">("link");
 // Without password sign-in (AUTH_LOCAL_LOGIN) users get no password: a provider links them by email.
 const { data: authMethods } = await useAuthMethods();
@@ -83,6 +85,13 @@ const passwordModes = [
 		description: "Changed at the first sign-in",
 	},
 ];
+// Whether the temporary password field is shown, and so counts.
+const temporaryPassword = computed(() => localLogin.value && passwordMode.value === "temporary");
+// A password typed in before switching to "send a link" stays in the form but is neither checked
+// nor sent: a hidden field must not block Create with an error nobody sees.
+const createSchema = computed(() =>
+	temporaryPassword.value ? zPostAdminUsersBody : zPostAdminUsersBody.omit({ password: true }),
+);
 
 function emptyCreateForm(): CreateSchema {
 	return { username: "", display_name: "", email: "", role: "user", password: undefined };
@@ -90,7 +99,7 @@ function emptyCreateForm(): CreateSchema {
 const createForm = reactive<CreateSchema>(emptyCreateForm());
 
 function validateCreate(state: Partial<CreateSchema>): FormError[] {
-	return localLogin.value && passwordMode.value === "temporary" && !state.password
+	return temporaryPassword.value && !state.password
 		? [{ name: "password", message: "Enter a temporary password" }]
 		: [];
 }
@@ -102,10 +111,9 @@ const createdUsername = ref("");
 async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 	const body = {
 		...event.data,
-		password:
-			localLogin.value && passwordMode.value === "temporary" ? event.data.password : undefined,
+		password: temporaryPassword.value ? event.data.password : undefined,
 	};
-	const res = await useAPI((api) => api.postAdminUsers({ body }));
+	const res = await withConfirmation(() => useAPI((api) => api.postAdminUsers({ body })));
 	if (!res.success) {
 		toast.add({ title: "Create failed", description: res.message, color: "error" });
 		return;
@@ -177,7 +185,14 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 						/>
 					</div>
 
-					<UTable :data="data?.items ?? []" :columns="columns" :loading="loading" class="w-full">
+					<!-- Rows keyed by user: by position, a row's open dialog would go on with whoever a reload puts there. -->
+					<UTable
+						:data="data?.items ?? []"
+						:columns="columns"
+						:get-row-id="(user) => String(user.id)"
+						:loading="loading"
+						class="w-full"
+					>
 						<template #username-cell="{ row }">
 							<NuxtLink :to="`/dashboard/admin/users/${row.original.id}`" class="flex items-center gap-2">
 								<Gravatar :email="row.original.email" :alt="row.original.display_name" size="sm" />
@@ -258,7 +273,7 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 				Password sign-in is off: the user signs in with a provider that links their email address.
 			</p>
 			<UFormField
-				v-if="localLogin && passwordMode === 'temporary'"
+				v-if="temporaryPassword"
 				label="Temporary password"
 				name="password"
 				description="15–128 characters. Common passwords are refused. Stops working after 72 hours."
@@ -269,7 +284,7 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="createOpen = false" />
-				<UButton type="submit" label="Create" color="primary" />
+				<UButton type="submit" label="Create" color="primary" loading-auto />
 			</div>
 		</UForm>
 	</DashboardModal>

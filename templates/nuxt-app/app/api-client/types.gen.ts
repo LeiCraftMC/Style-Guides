@@ -200,6 +200,14 @@ export type PostAuthLoginSecondFactorPasskeyOptionsErrors = {
         code: 409;
         message: 'Conflict: The account has no passkey';
     };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
 };
 
 export type PostAuthLoginSecondFactorPasskeyOptionsError = PostAuthLoginSecondFactorPasskeyOptionsErrors[keyof PostAuthLoginSecondFactorPasskeyOptionsErrors];
@@ -272,14 +280,6 @@ export type PostAuthLoginSecondFactorPasskeyErrors = {
         success: false;
         code: 403;
         message: 'The account is disabled / The temporary password has expired';
-    };
-    /**
-     * Too many wrong codes. Try again later.
-     */
-    429: {
-        success: false;
-        code: 429;
-        message: 'Too many wrong codes. Try again later.';
     };
 };
 
@@ -478,28 +478,28 @@ export type PostAuthResetPasswordErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * You are already authenticated / Invalid code / The passkey couldn't be verified
+     * Invalid code / The passkey couldn't be verified
      */
     401: {
         success: false;
         code: 401;
-        message: 'You are already authenticated / Invalid code / The passkey couldn\'t be verified';
+        message: 'Invalid code / The passkey couldn\'t be verified';
     };
     /**
-     * Password sign-in is turned off / The second factor can't be checked right now
+     * You are already authenticated / Password sign-in is turned off / The second factor can't be checked right now
      */
     403: {
         success: false;
         code: 403;
-        message: 'Password sign-in is turned off / The second factor can\'t be checked right now';
+        message: 'You are already authenticated / Password sign-in is turned off / The second factor can\'t be checked right now';
     };
     /**
-     * Too many invalid reset tokens from this client, or wrong second factors for this account. Try again later.
+     * Too many invalid reset tokens from this client, wrong codes for this account, or requests for this link. Try again later.
      */
     429: {
         success: false;
         code: 429;
-        message: 'Too many invalid reset tokens from this client, or wrong second factors for this account. Try again later.';
+        message: 'Too many invalid reset tokens from this client, wrong codes for this account, or requests for this link. Try again later.';
     };
 };
 
@@ -554,20 +554,12 @@ export type PostAuthResetPasswordSecondFactorPasskeyOptionsErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * You are already authenticated
-     */
-    401: {
-        success: false;
-        code: 401;
-        message: 'You are already authenticated';
-    };
-    /**
-     * Password sign-in is turned off
+     * You are already authenticated / Password sign-in is turned off
      */
     403: {
         success: false;
         code: 403;
-        message: 'Password sign-in is turned off';
+        message: 'You are already authenticated / Password sign-in is turned off';
     };
     /**
      * Conflict: The account has no passkey
@@ -578,12 +570,12 @@ export type PostAuthResetPasswordSecondFactorPasskeyOptionsErrors = {
         message: 'Conflict: The account has no passkey';
     };
     /**
-     * Too many invalid reset tokens from this client. Try again later.
+     * Too many invalid reset tokens from this client, or requests for this link. Try again later.
      */
     429: {
         success: false;
         code: 429;
-        message: 'Too many invalid reset tokens from this client. Try again later.';
+        message: 'Too many invalid reset tokens from this client, or requests for this link. Try again later.';
     };
 };
 
@@ -628,12 +620,12 @@ export type PostAuthResetPasswordRequestErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Password sign-in is turned off
+     * You are already authenticated / Password sign-in is turned off
      */
     403: {
         success: false;
         code: 403;
-        message: 'Password sign-in is turned off';
+        message: 'You are already authenticated / Password sign-in is turned off';
     };
 };
 
@@ -681,6 +673,14 @@ export type PostAuthInvitationsInspectErrors = {
         success: false;
         code: 403;
         message: 'Invitations are turned off, like password sign-in';
+    };
+    /**
+     * Conflict: The administrator who sent this invitation can no longer invite
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The administrator who sent this invitation can no longer invite';
     };
     /**
      * Too many invalid invitations. Try again later.
@@ -755,20 +755,20 @@ export type PostAuthInvitationsAcceptErrors = {
         message: 'You are signed in. Sign out to accept the invitation. / Invitations are turned off, like password sign-in';
     };
     /**
-     * Conflict: Username already in use / An account with this email already exists
+     * Conflict: Username already in use / An account with this email already exists / The administrator who sent this invitation can no longer invite
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Username already in use / An account with this email already exists';
+        message: 'Conflict: Username already in use / An account with this email already exists / The administrator who sent this invitation can no longer invite';
     };
     /**
-     * Too many invalid invitations. Try again later.
+     * Too many invalid invitations from this client, or requests for this invitation. Try again later.
      */
     429: {
         success: false;
         code: 429;
-        message: 'Too many invalid invitations. Try again later.';
+        message: 'Too many invalid invitations from this client, or requests for this invitation. Try again later.';
     };
 };
 
@@ -800,13 +800,7 @@ export type PostAuthInvitationsAcceptResponse = PostAuthInvitationsAcceptRespons
 
 export type PostAuthSignupData = {
     body: {
-        username: string;
-        display_name: string;
         email: string;
-        /**
-         * New password for the account: 15–128 characters, not a common password
-         */
-        password: string;
         /**
          * The ALTCHA widget's answer; required while `altcha` in GET /auth/methods is true
          */
@@ -835,14 +829,6 @@ export type PostAuthSignupErrors = {
         message: 'Registration is closed / You are already signed in';
     };
     /**
-     * Conflict: Username already in use
-     */
-    409: {
-        success: false;
-        code: 409;
-        message: 'Conflict: Username already in use';
-    };
-    /**
      * Too many requests. Try again later.
      */
     429: {
@@ -856,12 +842,12 @@ export type PostAuthSignupError = PostAuthSignupErrors[keyof PostAuthSignupError
 
 export type PostAuthSignupResponses = {
     /**
-     * Check your inbox to confirm your email address
+     * Check your inbox to finish your sign-up
      */
     200: {
         success: true;
         code: 200;
-        message: 'Check your inbox to confirm your email address';
+        message: 'Check your inbox to finish your sign-up';
         data: null;
     };
 };
@@ -927,19 +913,19 @@ export type GetAuthSignupAltchaResponses = {
 
 export type GetAuthSignupAltchaResponse = GetAuthSignupAltchaResponses[keyof GetAuthSignupAltchaResponses];
 
-export type PostAuthSignupConfirmData = {
+export type PostAuthSignupInspectData = {
     body: {
         /**
-         * The token from the confirmation link
+         * The token from the sign-up link
          */
         token: string;
     };
     path?: never;
     query?: never;
-    url: '/auth/signup/confirm';
+    url: '/auth/signup/inspect';
 };
 
-export type PostAuthSignupConfirmErrors = {
+export type PostAuthSignupInspectErrors = {
     /**
      * Bad Request: Syntax or validation error in request
      */
@@ -957,12 +943,91 @@ export type PostAuthSignupConfirmErrors = {
         message: 'Registration is closed';
     };
     /**
-     * Conflict: Username already in use / An account with this email already exists
+     * Conflict: An account with this email already exists / This sign-up is already waiting for an administrator
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Username already in use / An account with this email already exists';
+        message: 'Conflict: An account with this email already exists / This sign-up is already waiting for an administrator';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
+    };
+};
+
+export type PostAuthSignupInspectError = PostAuthSignupInspectErrors[keyof PostAuthSignupInspectErrors];
+
+export type PostAuthSignupInspectResponses = {
+    /**
+     * Sign-up found
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Sign-up found';
+        data: {
+            /**
+             * The account will be created with this address
+             */
+            email: string;
+            /**
+             * An administrator decides after the sign-up (mode "approval")
+             */
+            needs_approval: boolean;
+            expires_at: number;
+        };
+    };
+};
+
+export type PostAuthSignupInspectResponse = PostAuthSignupInspectResponses[keyof PostAuthSignupInspectResponses];
+
+export type PostAuthSignupConfirmData = {
+    body: {
+        /**
+         * The token from the sign-up link
+         */
+        token: string;
+        username: string;
+        display_name: string;
+        /**
+         * New password for the account: 15–128 characters, not a common password
+         */
+        password: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/auth/signup/confirm';
+};
+
+export type PostAuthSignupConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Registration is closed / You are signed in. Sign out to finish the sign-up.
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Registration is closed / You are signed in. Sign out to finish the sign-up.';
+    };
+    /**
+     * Conflict: Username already in use / An account with this email already exists / This sign-up is already waiting for an administrator
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Username already in use / An account with this email already exists / This sign-up is already waiting for an administrator';
     };
     /**
      * Too many requests. Try again later.
@@ -986,7 +1051,7 @@ export type PostAuthSignupConfirmResponses = {
         message: 'Sign-up confirmed';
         data: {
             /**
-             * The address is confirmed and an administrator decides next (mode "approval")
+             * An administrator decides next (mode "approval")
              */
             awaiting_approval: boolean;
             /**
@@ -1008,50 +1073,6 @@ export type PostAuthSignupConfirmResponses = {
 };
 
 export type PostAuthSignupConfirmResponse = PostAuthSignupConfirmResponses[keyof PostAuthSignupConfirmResponses];
-
-export type PostAuthSignupResendData = {
-    body: {
-        email: string;
-    };
-    path?: never;
-    query?: never;
-    url: '/auth/signup/resend';
-};
-
-export type PostAuthSignupResendErrors = {
-    /**
-     * Bad Request: Syntax or validation error in request
-     */
-    400: {
-        success: false;
-        code: 400;
-        message: 'Bad Request: Syntax or validation error in request';
-    };
-    /**
-     * Too many requests. Try again later.
-     */
-    429: {
-        success: false;
-        code: 429;
-        message: 'Too many requests. Try again later.';
-    };
-};
-
-export type PostAuthSignupResendError = PostAuthSignupResendErrors[keyof PostAuthSignupResendErrors];
-
-export type PostAuthSignupResendResponses = {
-    /**
-     * If a sign-up is waiting for this address, a new link is on its way
-     */
-    200: {
-        success: true;
-        code: 200;
-        message: 'If a sign-up is waiting for this address, a new link is on its way';
-        data: null;
-    };
-};
-
-export type PostAuthSignupResendResponse = PostAuthSignupResendResponses[keyof PostAuthSignupResendResponses];
 
 export type PostAuthEmailConfirmData = {
     body: {
@@ -1434,48 +1455,6 @@ export type PostAuthOidcByProviderCallbackResponses = {
 
 export type PostAuthOidcByProviderCallbackResponse = PostAuthOidcByProviderCallbackResponses[keyof PostAuthOidcByProviderCallbackResponses];
 
-export type DeleteAccountData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/account';
-};
-
-export type DeleteAccountErrors = {
-    /**
-     * Your Auth Context is not a session
-     */
-    401: {
-        success: false;
-        code: 401;
-        message: 'Your Auth Context is not a session';
-    };
-    /**
-     * You are the last administrator
-     */
-    409: {
-        success: false;
-        code: 409;
-        message: 'You are the last administrator';
-    };
-};
-
-export type DeleteAccountError = DeleteAccountErrors[keyof DeleteAccountErrors];
-
-export type DeleteAccountResponses = {
-    /**
-     * Account deleted successfully
-     */
-    200: {
-        success: true;
-        code: 200;
-        message: 'Account deleted successfully';
-        data: null;
-    };
-};
-
-export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
-
 export type GetAccountData = {
     body?: never;
     path?: never;
@@ -1515,13 +1494,21 @@ export type GetAccountResponses = {
             last_login_at: number | null;
             created_at: number;
             /**
+             * Whether changes that need a confirmation ask for the current password. If not (the account has none, or password sign-in is turned off), a sign-in or second factor from the last 10 minutes confirms them.
+             */
+            asks_current_password: boolean;
+            /**
              * A new address that waits for its confirmation link
              */
             pending_email: string | null;
             /**
-             * The linked provider that sets username, display name and email at every sign-in; they can't be changed here
+             * The linked provider that keeps profile fields in step at every sign-in (`profile_managed_fields`); they can't be changed here
              */
             profile_managed_by: string | null;
+            /**
+             * The fields `profile_managed_by` keeps; empty when no provider does
+             */
+            profile_managed_fields: Array<'username' | 'display_name' | 'email'>;
             /**
              * This session signed in with a temporary password, which has to be changed before anything else
              */
@@ -1546,7 +1533,7 @@ export type PutAccountData = {
         display_name?: string;
         email?: string;
         /**
-         * Current password: needed to change the username or email
+         * Current password: needed to change the username or email while the account asks for it (`asks_current_password`)
          */
         current_password?: string;
     };
@@ -1565,28 +1552,36 @@ export type PutAccountErrors = {
         message: 'Current password is missing or incorrect / Syntax or validation error in request';
     };
     /**
-     * Your Auth Context is not a session
+     * Your Auth Context is not a session / The session ended
      */
     401: {
         success: false;
         code: 401;
-        message: 'Your Auth Context is not a session';
+        message: 'Your Auth Context is not a session / The session ended';
     };
     /**
-     * The profile comes from a linked provider
+     * The profile comes from a linked provider / Sign in again to confirm it's you
      */
     403: {
         success: false;
         code: 403;
-        message: 'The profile comes from a linked provider';
+        message: 'The profile comes from a linked provider / Sign in again to confirm it\'s you';
     };
     /**
-     * Username or email already in use
+     * Username or email already in use / The account was changed meanwhile
      */
     409: {
         success: false;
         code: 409;
-        message: 'Username or email already in use';
+        message: 'Username or email already in use / The account was changed meanwhile';
+    };
+    /**
+     * Too many changes of email address / Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many changes of email address / Too many wrong passwords. Try again later.';
     };
 };
 
@@ -1609,7 +1604,7 @@ export type PutAccountResponse = PutAccountResponses[keyof PutAccountResponses];
 export type PutAccountPasswordData = {
     body: {
         /**
-         * Current password; an account without one sets its first with a recent sign-in
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
         /**
@@ -1632,12 +1627,36 @@ export type PutAccountPasswordErrors = {
         message: 'Current password is incorrect / Syntax or validation error in request';
     };
     /**
-     * Your Auth Context is not a session
+     * Your Auth Context is not a session / The session ended
      */
     401: {
         success: false;
         code: 401;
-        message: 'Your Auth Context is not a session';
+        message: 'Your Auth Context is not a session / The session ended';
+    };
+    /**
+     * Sign in again to confirm it's you
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Sign in again to confirm it\'s you';
+    };
+    /**
+     * The password was changed meanwhile
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'The password was changed meanwhile';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -1645,17 +1664,93 @@ export type PutAccountPasswordError = PutAccountPasswordErrors[keyof PutAccountP
 
 export type PutAccountPasswordResponses = {
     /**
-     * Password changed successfully
+     * Password changed. Your other sessions were signed out; your API keys keep working, so delete any you don't recognize.
      */
     200: {
         success: true;
         code: 200;
-        message: 'Password changed successfully';
-        data: null;
+        message: 'Password changed. Your other sessions were signed out; your API keys keep working, so delete any you don\'t recognize.';
+        data: {
+            /**
+             * This session's new token: the old one stopped working with the change. Use it from now on.
+             */
+            session_token: string;
+        };
     };
 };
 
 export type PutAccountPasswordResponse = PutAccountPasswordResponses[keyof PutAccountPasswordResponses];
+
+export type PostAccountDeleteData = {
+    body?: {
+        /**
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
+         */
+        current_password?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/account/delete';
+};
+
+export type PostAccountDeleteErrors = {
+    /**
+     * Current password is missing or incorrect / Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Current password is missing or incorrect / Syntax or validation error in request';
+    };
+    /**
+     * Your Auth Context is not a session / The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Your Auth Context is not a session / The session ended';
+    };
+    /**
+     * Confirm it's you with your second factor first / Sign in again to confirm it's you
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Confirm it\'s you with your second factor first / Sign in again to confirm it\'s you';
+    };
+    /**
+     * You are the last administrator
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'You are the last administrator';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
+    };
+};
+
+export type PostAccountDeleteError = PostAccountDeleteErrors[keyof PostAccountDeleteErrors];
+
+export type PostAccountDeleteResponses = {
+    /**
+     * Account deleted successfully
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Account deleted successfully';
+        data: null;
+    };
+};
+
+export type PostAccountDeleteResponse = PostAccountDeleteResponses[keyof PostAccountDeleteResponses];
 
 export type GetAccountApikeysData = {
     body?: never;
@@ -1687,7 +1782,6 @@ export type PostAccountApikeysData = {
     body: {
         description: string;
         expires_at: '7d' | '30d' | '90d' | '180d' | '365d' | null;
-        user_disabled?: boolean;
     };
     path?: never;
     query?: never;
@@ -1702,6 +1796,14 @@ export type PostAccountApikeysErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Your Auth Context is not a session / The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Your Auth Context is not a session / The session ended';
     };
     /**
      * Confirm it's you with your second factor first
@@ -2129,7 +2231,7 @@ export type GetAccount2FaResponse = GetAccount2FaResponses[keyof GetAccount2FaRe
 export type PostAccount2FaTotpData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2148,6 +2250,14 @@ export type PostAccount2FaTotpErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Confirm it's you with your second factor first
      */
     403: {
@@ -2162,6 +2272,14 @@ export type PostAccount2FaTotpErrors = {
         success: false;
         code: 409;
         message: 'Conflict: An authenticator app is already set up / The server doesn\'t offer authenticator apps';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -2212,12 +2330,20 @@ export type PostAccount2FaTotpConfirmErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Conflict: No setup started / The server doesn't offer authenticator apps
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
+     * Conflict: No setup started / The setup has expired / The server doesn't offer authenticator apps
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: No setup started / The server doesn\'t offer authenticator apps';
+        message: 'Conflict: No setup started / The setup has expired / The server doesn\'t offer authenticator apps';
     };
     /**
      * Too many wrong codes. Try again later.
@@ -2233,17 +2359,21 @@ export type PostAccount2FaTotpConfirmError = PostAccount2FaTotpConfirmErrors[key
 
 export type PostAccount2FaTotpConfirmResponses = {
     /**
-     * Authenticator app set up
+     * Authenticator app set up (as the first second factor: other sessions signed out, review the API keys)
      */
     200: {
         success: true;
         code: 200;
-        message: 'Authenticator app set up';
+        message: 'Authenticator app set up (as the first second factor: other sessions signed out, review the API keys)';
         data: {
             /**
              * New recovery codes when this is the account's first second factor; shown only now
              */
             recovery_codes: Array<string> | null;
+            /**
+             * This session's new token when this made the account's first second factor: the old token stopped working, so use this one from now on. Otherwise null.
+             */
+            session_token: string | null;
         };
     };
 };
@@ -2253,7 +2383,7 @@ export type PostAccount2FaTotpConfirmResponse = PostAccount2FaTotpConfirmRespons
 export type PostAccount2FaTotpDisableData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2272,6 +2402,14 @@ export type PostAccount2FaTotpDisableErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Confirm it's you with your second factor first
      */
     403: {
@@ -2286,6 +2424,14 @@ export type PostAccount2FaTotpDisableErrors = {
         success: false;
         code: 409;
         message: 'Conflict: No authenticator app is set up / The account must keep a second factor';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -2308,7 +2454,7 @@ export type PostAccount2FaTotpDisableResponse = PostAccount2FaTotpDisableRespons
 export type PostAccount2FaRecoveryCodesData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2327,6 +2473,14 @@ export type PostAccount2FaRecoveryCodesErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Confirm it's you with your second factor first
      */
     403: {
@@ -2341,6 +2495,14 @@ export type PostAccount2FaRecoveryCodesErrors = {
         success: false;
         code: 409;
         message: 'Conflict: The account has no second factor';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -2386,6 +2548,14 @@ export type PostAccount2FaConfirmErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
     };
     /**
      * Conflict: The account has no second factor
@@ -2441,6 +2611,14 @@ export type PostAccount2FaConfirmPasskeyOptionsErrors = {
         success: false;
         code: 409;
         message: 'Conflict: The account has no passkey';
+    };
+    /**
+     * Too many requests. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many requests. Try again later.';
     };
 };
 
@@ -2499,12 +2677,12 @@ export type PostAccount2FaConfirmPasskeyErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Too many wrong codes. Try again later.
+     * Unauthorized: The session ended
      */
-    429: {
+    401: {
         success: false;
-        code: 429;
-        message: 'Too many wrong codes. Try again later.';
+        code: 401;
+        message: 'Unauthorized: The session ended';
     };
 };
 
@@ -2598,6 +2776,14 @@ export type PostAccountPasskeysErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Conflict: This passkey is already added
      */
     409: {
@@ -2611,12 +2797,12 @@ export type PostAccountPasskeysError = PostAccountPasskeysErrors[keyof PostAccou
 
 export type PostAccountPasskeysResponses = {
     /**
-     * Passkey added
+     * Passkey added (as the first second factor: other sessions signed out, review the API keys)
      */
     200: {
         success: true;
         code: 200;
-        message: 'Passkey added';
+        message: 'Passkey added (as the first second factor: other sessions signed out, review the API keys)';
         data: {
             passkey: {
                 /**
@@ -2635,6 +2821,10 @@ export type PostAccountPasskeysResponses = {
              * New recovery codes when this is the account's first second factor; shown only now
              */
             recovery_codes: Array<string> | null;
+            /**
+             * This session's new token when this made the account's first second factor: the old token stopped working, so use this one from now on. Otherwise null.
+             */
+            session_token: string | null;
         };
     };
 };
@@ -2644,7 +2834,7 @@ export type PostAccountPasskeysResponse = PostAccountPasskeysResponses[keyof Pos
 export type PostAccountPasskeysOptionsData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2669,6 +2859,14 @@ export type PostAccountPasskeysOptionsErrors = {
         success: false;
         code: 403;
         message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -2715,6 +2913,14 @@ export type PatchAccountPasskeysByPasskeyIdErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Passkey not found
      */
     404: {
@@ -2755,7 +2961,7 @@ export type PatchAccountPasskeysByPasskeyIdResponse = PatchAccountPasskeysByPass
 export type PostAccountPasskeysByPasskeyIdRemoveData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2774,6 +2980,14 @@ export type PostAccountPasskeysByPasskeyIdRemoveErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
     };
     /**
      * Confirm it's you with your second factor first
@@ -2798,6 +3012,14 @@ export type PostAccountPasskeysByPasskeyIdRemoveErrors = {
         success: false;
         code: 409;
         message: 'Conflict: The account must keep a second factor / It is the account\'s only way to sign in';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -2869,7 +3091,7 @@ export type GetAccountOidcResponse = GetAccountOidcResponses[keyof GetAccountOid
 export type PostAccountOidcByProviderStartData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -2915,6 +3137,14 @@ export type PostAccountOidcByProviderStartErrors = {
         success: false;
         code: 409;
         message: 'Conflict: The account is already linked to this provider';
+    };
+    /**
+     * Too many links started / Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many links started / Too many wrong passwords. Try again later.';
     };
     /**
      * The provider can't be reached
@@ -2982,6 +3212,14 @@ export type PostAccountOidcByProviderCallbackErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * No such provider
      */
     404: {
@@ -3042,7 +3280,7 @@ export type PostAccountOidcByProviderCallbackResponse = PostAccountOidcByProvide
 export type PostAccountOidcByLinkIdRemoveData = {
     body?: {
         /**
-         * Current password; an account without one needs a recent sign-in instead
+         * Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -3061,6 +3299,14 @@ export type PostAccountOidcByLinkIdRemoveErrors = {
         success: false;
         code: 400;
         message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
     };
     /**
      * Confirm it's you with your second factor first
@@ -3086,6 +3332,14 @@ export type PostAccountOidcByLinkIdRemoveErrors = {
         code: 409;
         message: 'Conflict: It is the account\'s only way to sign in';
     };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
+    };
 };
 
 export type PostAccountOidcByLinkIdRemoveError = PostAccountOidcByLinkIdRemoveErrors[keyof PostAccountOidcByLinkIdRemoveErrors];
@@ -3108,7 +3362,7 @@ export type PutAccountOidcSecondFactorData = {
     body: {
         enabled: boolean;
         /**
-         * Needed to turn it off; an account without a password needs a recent sign-in instead
+         * Needed to turn it off, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms
          */
         current_password?: string;
     };
@@ -3127,12 +3381,28 @@ export type PutAccountOidcSecondFactorErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * Unauthorized: The session ended
+     */
+    401: {
+        success: false;
+        code: 401;
+        message: 'Unauthorized: The session ended';
+    };
+    /**
      * Confirm it's you with your second factor first
      */
     403: {
         success: false;
         code: 403;
         message: 'Confirm it\'s you with your second factor first';
+    };
+    /**
+     * Too many wrong passwords. Try again later.
+     */
+    429: {
+        success: false;
+        code: 429;
+        message: 'Too many wrong passwords. Try again later.';
     };
 };
 
@@ -3193,6 +3463,7 @@ export type GetAdminUsersResponses = {
             has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
+            email_set_by_admin: boolean;
             disabled_at: number | null;
             disabled_reason: string | null;
             disabled_by: number | null;
@@ -3233,6 +3504,14 @@ export type PostAdminUsersErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * For an admin: Use a signed-in session for this / Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'For an admin: Use a signed-in session for this / Confirm it\'s you with your second factor first';
+    };
+    /**
      * Conflict: Username already in use / Email already in use
      */
     409: {
@@ -3260,6 +3539,7 @@ export type PostAdminUsersResponses = {
             has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
+            email_set_by_admin: boolean;
             disabled_at: number | null;
             disabled_reason: string | null;
             disabled_by: number | null;
@@ -3340,6 +3620,7 @@ export type GetAdminUsersListResponses = {
                 has_password: boolean;
                 role: 'admin' | 'user';
                 email_verified_at: number | null;
+                email_set_by_admin: boolean;
                 disabled_at: number | null;
                 disabled_reason: string | null;
                 disabled_by: number | null;
@@ -3457,6 +3738,7 @@ export type GetAdminUsersByUserIdResponses = {
             has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
+            email_set_by_admin: boolean;
             disabled_at: number | null;
             disabled_reason: string | null;
             disabled_by: number | null;
@@ -3514,6 +3796,14 @@ export type PutAdminUsersByUserIdErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
+     * For the admin role or a new email address: Use a signed-in session for this / Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'For the admin role or a new email address: Use a signed-in session for this / Confirm it\'s you with your second factor first';
+    };
+    /**
      * User not found
      */
     404: {
@@ -3522,12 +3812,12 @@ export type PutAdminUsersByUserIdErrors = {
         message: 'User not found';
     };
     /**
-     * Conflict: Username or email already in use / Would remove the last active administrator / Can't change your own role
+     * Conflict: Username or email already in use / Would remove the last active administrator / Your own account
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Username or email already in use / Would remove the last active administrator / Can\'t change your own role';
+        message: 'Conflict: Username or email already in use / Would remove the last active administrator / Your own account';
     };
 };
 
@@ -3549,6 +3839,7 @@ export type PutAdminUsersByUserIdResponses = {
             has_password: boolean;
             role: 'admin' | 'user';
             email_verified_at: number | null;
+            email_set_by_admin: boolean;
             disabled_at: number | null;
             disabled_reason: string | null;
             disabled_by: number | null;
@@ -3703,6 +3994,14 @@ export type PostAdminUsersByUserIdSignOutErrors = {
         code: 404;
         message: 'User not found';
     };
+    /**
+     * Conflict: Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: Your own account';
+    };
 };
 
 export type PostAdminUsersByUserIdSignOutError = PostAdminUsersByUserIdSignOutErrors[keyof PostAdminUsersByUserIdSignOutErrors];
@@ -3749,12 +4048,12 @@ export type PostAdminUsersByUserIdPasswordLinkErrors = {
         data: unknown;
     };
     /**
-     * Password sign-in is turned off
+     * Password sign-in is turned off / Use a signed-in session for this / Confirm it's you with your second factor first
      */
     403: {
         success: false;
         code: 403;
-        message: 'Password sign-in is turned off';
+        message: 'Password sign-in is turned off / Use a signed-in session for this / Confirm it\'s you with your second factor first';
     };
     /**
      * User not found
@@ -3824,12 +4123,12 @@ export type PutAdminUsersByUserIdPasswordErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Password sign-in is turned off
+     * Password sign-in is turned off / Use a signed-in session for this / Confirm it's you with your second factor first
      */
     403: {
         success: false;
         code: 403;
-        message: 'Password sign-in is turned off';
+        message: 'Password sign-in is turned off / Use a signed-in session for this / Confirm it\'s you with your second factor first';
     };
     /**
      * User not found
@@ -3884,6 +4183,14 @@ export type PostAdminUsersByUserId2FaResetErrors = {
         data: unknown;
     };
     /**
+     * Use a signed-in session for this / Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Use a signed-in session for this / Confirm it\'s you with your second factor first';
+    };
+    /**
      * User not found
      */
     404: {
@@ -3892,12 +4199,12 @@ export type PostAdminUsersByUserId2FaResetErrors = {
         message: 'User not found';
     };
     /**
-     * Conflict: The user has no second factor / It's your own account
+     * Conflict: The user has no second factor / The account would have no way to sign in / It's your own account
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: The user has no second factor / It\'s your own account';
+        message: 'Conflict: The user has no second factor / The account would have no way to sign in / It\'s your own account';
     };
 };
 
@@ -4078,12 +4385,12 @@ export type PostAdminInvitationsErrors = {
         message: 'Bad Request: Syntax or validation error in request';
     };
     /**
-     * Invitations are turned off, like password sign-in
+     * Invitations are turned off, like password sign-in / For an admin: Use a signed-in session for this / Confirm it's you with your second factor first
      */
     403: {
         success: false;
         code: 403;
-        message: 'Invitations are turned off, like password sign-in';
+        message: 'Invitations are turned off, like password sign-in / For an admin: Use a signed-in session for this / Confirm it\'s you with your second factor first';
     };
     /**
      * Conflict: An account with this email exists / This email already has an open invitation
@@ -4154,12 +4461,12 @@ export type PostAdminInvitationsByInvitationIdResendErrors = {
         data: unknown;
     };
     /**
-     * Invitations are turned off, like password sign-in
+     * Invitations are turned off, like password sign-in / For an admin: Use a signed-in session for this / Confirm it's you with your second factor first
      */
     403: {
         success: false;
         code: 403;
-        message: 'Invitations are turned off, like password sign-in';
+        message: 'Invitations are turned off, like password sign-in / For an admin: Use a signed-in session for this / Confirm it\'s you with your second factor first';
     };
     /**
      * Invitation not found
@@ -4170,12 +4477,12 @@ export type PostAdminInvitationsByInvitationIdResendErrors = {
         message: 'Invitation not found';
     };
     /**
-     * Conflict: The invitation was already accepted
+     * Conflict: The invitation was already accepted / An account with this email exists
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: The invitation was already accepted';
+        message: 'Conflict: The invitation was already accepted / An account with this email exists';
     };
 };
 
@@ -4263,7 +4570,6 @@ export type GetAdminSignupsData = {
     query?: {
         limit?: number;
         offset?: number;
-        status?: 'unconfirmed' | 'awaiting_approval';
     };
     url: '/admin/signups';
 };
@@ -4295,9 +4601,7 @@ export type GetAdminSignupsResponses = {
                 username: string;
                 display_name: string;
                 email: string;
-                status: 'unconfirmed' | 'awaiting_approval';
                 created_at: number;
-                confirmed_at: number | null;
                 expires_at: number;
             }>;
             total: number;
@@ -4326,6 +4630,14 @@ export type PostAdminSignupsBySignupIdApproveErrors = {
         data: unknown;
     };
     /**
+     * Password sign-in is turned off
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Password sign-in is turned off';
+    };
+    /**
      * Sign-up not found
      */
     404: {
@@ -4334,12 +4646,12 @@ export type PostAdminSignupsBySignupIdApproveErrors = {
         message: 'Sign-up not found';
     };
     /**
-     * Conflict: Not confirmed yet / Username already in use / An account with this email already exists
+     * Conflict: Username already in use / An account with this email already exists
      */
     409: {
         success: false;
         code: 409;
-        message: 'Conflict: Not confirmed yet / Username already in use / An account with this email already exists';
+        message: 'Conflict: Username already in use / An account with this email already exists';
     };
 };
 

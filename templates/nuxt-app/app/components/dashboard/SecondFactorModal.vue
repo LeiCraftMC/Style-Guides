@@ -4,7 +4,7 @@
  * by `useSecondFactorConfirmation()` through `useOverlay`; closes with `true` once the API took the
  * code, and with nothing when dismissed.
  */
-import type { SecondFactorMethod } from "~/utils/types";
+import type { SecondFactorMethod } from "~/utils/featureTypes";
 
 const props = defineProps<{
 	totp: boolean;
@@ -49,7 +49,10 @@ async function submit() {
 	loading.value = false;
 
 	if (!res.success) {
-		error.value = res.message;
+		// 429: too many wrong codes for this account ("… Try again in <n>s"). A passkey can't be
+		// guessed, so it still works.
+		const codesBlocked = (res.code as number) === 429 && props.passkey;
+		error.value = codesBlocked ? `${res.message}. Your passkey still works.` : res.message;
 		code.value = "";
 		return;
 	}
@@ -92,6 +95,8 @@ async function submit() {
 					class="w-full"
 				/>
 			</UFormField>
+			<!-- Only a passkey: there is no field to show its errors under. -->
+			<p v-else-if="error" class="text-sm text-error">{{ error }}</p>
 
 			<button
 				v-if="props.totp && props.recoveryCode"

@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Composable, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountData, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DeleteAccountError, DeleteAccountResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccount2FaData, GetAccount2FaResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountOidcData, GetAccountOidcResponse, GetAccountPasskeysData, GetAccountPasskeysResponse, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminSignupsData, GetAdminSignupsError, GetAdminSignupsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthMethodsData, GetAuthMethodsResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, GetAuthSignupAltchaData, GetAuthSignupAltchaError, GetAuthSignupAltchaResponse, PatchAccountPasskeysByPasskeyIdData, PatchAccountPasskeysByPasskeyIdError, PatchAccountPasskeysByPasskeyIdResponse, PostAccount2FaConfirmData, PostAccount2FaConfirmError, PostAccount2FaConfirmPasskeyData, PostAccount2FaConfirmPasskeyError, PostAccount2FaConfirmPasskeyOptionsData, PostAccount2FaConfirmPasskeyOptionsError, PostAccount2FaConfirmPasskeyOptionsResponse, PostAccount2FaConfirmPasskeyResponse, PostAccount2FaConfirmResponse, PostAccount2FaRecoveryCodesData, PostAccount2FaRecoveryCodesError, PostAccount2FaRecoveryCodesResponse, PostAccount2FaTotpConfirmData, PostAccount2FaTotpConfirmError, PostAccount2FaTotpConfirmResponse, PostAccount2FaTotpData, PostAccount2FaTotpDisableData, PostAccount2FaTotpDisableError, PostAccount2FaTotpDisableResponse, PostAccount2FaTotpError, PostAccount2FaTotpResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountEmailVerifyData, PostAccountEmailVerifyError, PostAccountEmailVerifyResponse, PostAccountOidcByLinkIdRemoveData, PostAccountOidcByLinkIdRemoveError, PostAccountOidcByLinkIdRemoveResponse, PostAccountOidcByProviderCallbackData, PostAccountOidcByProviderCallbackError, PostAccountOidcByProviderCallbackResponse, PostAccountOidcByProviderStartData, PostAccountOidcByProviderStartError, PostAccountOidcByProviderStartResponse, PostAccountPasskeysByPasskeyIdRemoveData, PostAccountPasskeysByPasskeyIdRemoveError, PostAccountPasskeysByPasskeyIdRemoveResponse, PostAccountPasskeysData, PostAccountPasskeysError, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsError, PostAccountPasskeysOptionsResponse, PostAccountPasskeysResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveError, PostAdminSignupsBySignupIdApproveResponse, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectError, PostAdminSignupsBySignupIdRejectResponse, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetError, PostAdminUsersByUserId2FaResetResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthEmailConfirmData, PostAuthEmailConfirmError, PostAuthEmailConfirmResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorError, PostAuthLoginSecondFactorPasskeyData, PostAuthLoginSecondFactorPasskeyError, PostAuthLoginSecondFactorPasskeyOptionsData, PostAuthLoginSecondFactorPasskeyOptionsError, PostAuthLoginSecondFactorPasskeyOptionsResponse, PostAuthLoginSecondFactorPasskeyResponse, PostAuthLoginSecondFactorResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthOidcByProviderCallbackData, PostAuthOidcByProviderCallbackError, PostAuthOidcByProviderCallbackResponse, PostAuthOidcByProviderStartData, PostAuthOidcByProviderStartError, PostAuthOidcByProviderStartResponse, PostAuthPasskeyData, PostAuthPasskeyError, PostAuthPasskeyOptionsData, PostAuthPasskeyOptionsError, PostAuthPasskeyOptionsResponse, PostAuthPasskeyResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PostAuthResetPasswordSecondFactorPasskeyOptionsData, PostAuthResetPasswordSecondFactorPasskeyOptionsError, PostAuthResetPasswordSecondFactorPasskeyOptionsResponse, PostAuthSignupConfirmData, PostAuthSignupConfirmError, PostAuthSignupConfirmResponse, PostAuthSignupData, PostAuthSignupError, PostAuthSignupResendData, PostAuthSignupResendError, PostAuthSignupResendResponse, PostAuthSignupResponse, PutAccountData, PutAccountError, PutAccountOidcSecondFactorData, PutAccountOidcSecondFactorError, PutAccountOidcSecondFactorResponse, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
+import type { DeleteAccountApikeysByApiKeyIdData, DeleteAccountApikeysByApiKeyIdError, DeleteAccountApikeysByApiKeyIdResponse, DeleteAccountEmailPendingData, DeleteAccountEmailPendingResponse, DeleteAccountSessionsBySessionIdData, DeleteAccountSessionsBySessionIdError, DeleteAccountSessionsBySessionIdResponse, DeleteAccountSessionsData, DeleteAccountSessionsResponse, DeleteAdminInvitationsByInvitationIdData, DeleteAdminInvitationsByInvitationIdError, DeleteAdminInvitationsByInvitationIdResponse, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdError, DeleteAdminUsersByUserIdResponse, GetAccount2FaData, GetAccount2FaResponse, GetAccountApikeysByApiKeyIdData, GetAccountApikeysByApiKeyIdError, GetAccountApikeysByApiKeyIdResponse, GetAccountApikeysData, GetAccountApikeysResponse, GetAccountData, GetAccountError, GetAccountOidcData, GetAccountOidcResponse, GetAccountPasskeysData, GetAccountPasskeysResponse, GetAccountPreferencesData, GetAccountPreferencesOnboardingData, GetAccountPreferencesOnboardingResponse, GetAccountPreferencesResponse, GetAccountResponse, GetAccountSessionsData, GetAccountSessionsResponse, GetAdminAuditLogData, GetAdminAuditLogError, GetAdminAuditLogResponse, GetAdminInvitationsData, GetAdminInvitationsError, GetAdminInvitationsResponse, GetAdminSignupsData, GetAdminSignupsError, GetAdminSignupsResponse, GetAdminUsersByUserIdData, GetAdminUsersByUserIdError, GetAdminUsersByUserIdResponse, GetAdminUsersData, GetAdminUsersError, GetAdminUsersListData, GetAdminUsersListError, GetAdminUsersListResponse, GetAdminUsersResponse, GetAuthMethodsData, GetAuthMethodsResponse, GetAuthSessionData, GetAuthSessionError, GetAuthSessionResponse, GetAuthSignupAltchaData, GetAuthSignupAltchaError, GetAuthSignupAltchaResponse, PatchAccountPasskeysByPasskeyIdData, PatchAccountPasskeysByPasskeyIdError, PatchAccountPasskeysByPasskeyIdResponse, PostAccount2FaConfirmData, PostAccount2FaConfirmError, PostAccount2FaConfirmPasskeyData, PostAccount2FaConfirmPasskeyError, PostAccount2FaConfirmPasskeyOptionsData, PostAccount2FaConfirmPasskeyOptionsError, PostAccount2FaConfirmPasskeyOptionsResponse, PostAccount2FaConfirmPasskeyResponse, PostAccount2FaConfirmResponse, PostAccount2FaRecoveryCodesData, PostAccount2FaRecoveryCodesError, PostAccount2FaRecoveryCodesResponse, PostAccount2FaTotpConfirmData, PostAccount2FaTotpConfirmError, PostAccount2FaTotpConfirmResponse, PostAccount2FaTotpData, PostAccount2FaTotpDisableData, PostAccount2FaTotpDisableError, PostAccount2FaTotpDisableResponse, PostAccount2FaTotpError, PostAccount2FaTotpResponse, PostAccountApikeysData, PostAccountApikeysError, PostAccountApikeysResponse, PostAccountDeleteData, PostAccountDeleteError, PostAccountDeleteResponse, PostAccountEmailVerifyData, PostAccountEmailVerifyError, PostAccountEmailVerifyResponse, PostAccountOidcByLinkIdRemoveData, PostAccountOidcByLinkIdRemoveError, PostAccountOidcByLinkIdRemoveResponse, PostAccountOidcByProviderCallbackData, PostAccountOidcByProviderCallbackError, PostAccountOidcByProviderCallbackResponse, PostAccountOidcByProviderStartData, PostAccountOidcByProviderStartError, PostAccountOidcByProviderStartResponse, PostAccountPasskeysByPasskeyIdRemoveData, PostAccountPasskeysByPasskeyIdRemoveError, PostAccountPasskeysByPasskeyIdRemoveResponse, PostAccountPasskeysData, PostAccountPasskeysError, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsError, PostAccountPasskeysOptionsResponse, PostAccountPasskeysResponse, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendError, PostAdminInvitationsByInvitationIdResendResponse, PostAdminInvitationsData, PostAdminInvitationsError, PostAdminInvitationsResponse, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveError, PostAdminSignupsBySignupIdApproveResponse, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectError, PostAdminSignupsBySignupIdRejectResponse, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetError, PostAdminUsersByUserId2FaResetResponse, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableError, PostAdminUsersByUserIdDisableResponse, PostAdminUsersByUserIdEnableData, PostAdminUsersByUserIdEnableError, PostAdminUsersByUserIdEnableResponse, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkError, PostAdminUsersByUserIdPasswordLinkResponse, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutError, PostAdminUsersByUserIdSignOutResponse, PostAdminUsersData, PostAdminUsersError, PostAdminUsersResponse, PostAuthEmailConfirmData, PostAuthEmailConfirmError, PostAuthEmailConfirmResponse, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptError, PostAuthInvitationsAcceptResponse, PostAuthInvitationsInspectData, PostAuthInvitationsInspectError, PostAuthInvitationsInspectResponse, PostAuthLoginData, PostAuthLoginError, PostAuthLoginResponse, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorError, PostAuthLoginSecondFactorPasskeyData, PostAuthLoginSecondFactorPasskeyError, PostAuthLoginSecondFactorPasskeyOptionsData, PostAuthLoginSecondFactorPasskeyOptionsError, PostAuthLoginSecondFactorPasskeyOptionsResponse, PostAuthLoginSecondFactorPasskeyResponse, PostAuthLoginSecondFactorResponse, PostAuthLogoutData, PostAuthLogoutError, PostAuthLogoutResponse, PostAuthOidcByProviderCallbackData, PostAuthOidcByProviderCallbackError, PostAuthOidcByProviderCallbackResponse, PostAuthOidcByProviderStartData, PostAuthOidcByProviderStartError, PostAuthOidcByProviderStartResponse, PostAuthPasskeyData, PostAuthPasskeyError, PostAuthPasskeyOptionsData, PostAuthPasskeyOptionsError, PostAuthPasskeyOptionsResponse, PostAuthPasskeyResponse, PostAuthResetPasswordData, PostAuthResetPasswordError, PostAuthResetPasswordRequestData, PostAuthResetPasswordRequestError, PostAuthResetPasswordRequestResponse, PostAuthResetPasswordResponse, PostAuthResetPasswordSecondFactorPasskeyOptionsData, PostAuthResetPasswordSecondFactorPasskeyOptionsError, PostAuthResetPasswordSecondFactorPasskeyOptionsResponse, PostAuthSignupConfirmData, PostAuthSignupConfirmError, PostAuthSignupConfirmResponse, PostAuthSignupData, PostAuthSignupError, PostAuthSignupInspectData, PostAuthSignupInspectError, PostAuthSignupInspectResponse, PostAuthSignupResponse, PutAccountData, PutAccountError, PutAccountOidcSecondFactorData, PutAccountOidcSecondFactorError, PutAccountOidcSecondFactorResponse, PutAccountPasswordData, PutAccountPasswordError, PutAccountPasswordResponse, PutAccountPreferencesOnboardingData, PutAccountPreferencesOnboardingError, PutAccountPreferencesOnboardingResponse, PutAccountResponse, PutAdminUsersByUserIdData, PutAdminUsersByUserIdError, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordError, PutAdminUsersByUserIdPasswordResponse, PutAdminUsersByUserIdResponse } from './types.gen';
 
 export type Options<TComposable extends Composable = '$fetch', TData extends TDataShape = TDataShape, ResT = unknown, DefaultT = undefined> = Options2<TComposable, TData, ResT, DefaultT> & {
     /**
@@ -36,7 +36,7 @@ export const postAuthLogin = <TComposable extends Composable = '$fetch', Default
 /**
  * Second sign-in step
  *
- * Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.
+ * Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors. An account takes 5 wrong codes within 15 minutes, counted together with password resets and confirmations; then its owner gets an email, and only a passkey works until the window ends. A client takes 10.
  */
 export const postAuthLoginSecondFactor = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginSecondFactorResponse = PostAuthLoginSecondFactorResponse>(options: Options<TComposable, PostAuthLoginSecondFactorData, PostAuthLoginSecondFactorResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginSecondFactorResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginSecondFactorResponse | DefaultT, PostAuthLoginSecondFactorError, DefaultT>({
     url: '/auth/login/second-factor',
@@ -64,7 +64,7 @@ export const postAuthLoginSecondFactorPasskeyOptions = <TComposable extends Comp
 /**
  * Second sign-in step with a passkey
  *
- * Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.
+ * Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options. A passkey can't be guessed: it works even when the account's wrong codes are used up, and a failed one counts only against the sign-in.
  */
 export const postAuthLoginSecondFactorPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthLoginSecondFactorPasskeyResponse = PostAuthLoginSecondFactorPasskeyResponse>(options: Options<TComposable, PostAuthLoginSecondFactorPasskeyData, PostAuthLoginSecondFactorPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAuthLoginSecondFactorPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthLoginSecondFactorPasskeyResponse | DefaultT, PostAuthLoginSecondFactorPasskeyError, DefaultT>({
     url: '/auth/login/second-factor/passkey',
@@ -107,7 +107,7 @@ export const postAuthLogout = <TComposable extends Composable = '$fetch', Defaul
 /**
  * Reset your password using a reset token
  *
- * Reset your password using a valid reset token. On an account with a second factor the token alone isn't enough: without `second_factor` the reset answers 202 with the account's methods and changes nothing; repeat it with one of them (a passkey's options come from POST /auth/reset-password/second-factor/passkey/options). An account takes 5 wrong second factors within 15 minutes.
+ * Reset your password using a valid reset token. On an account with a second factor the token alone isn't enough: without `second_factor` the reset answers 202 with the account's methods and changes nothing; repeat it with one of them (a passkey's options come from POST /auth/reset-password/second-factor/passkey/options). An account takes 5 wrong codes within 15 minutes, counted together with sign-ins and confirmations; a passkey isn't counted there and works past that limit. A reset link takes 10 passkey attempts within 15 minutes. A reset the user asked for confirms the account's email address; if nobody had confirmed it before and no admin entered it, the reset also unlinks the account's providers.
  */
 export const postAuthResetPassword = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthResetPasswordResponse = PostAuthResetPasswordResponse>(options: Options<TComposable, PostAuthResetPasswordData, PostAuthResetPasswordResponse, DefaultT>): RequestResult<TComposable, PostAuthResetPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthResetPasswordResponse | DefaultT, PostAuthResetPasswordError, DefaultT>({
     url: '/auth/reset-password',
@@ -163,7 +163,7 @@ export const postAuthInvitationsInspect = <TComposable extends Composable = '$fe
 /**
  * Accept an invitation
  *
- * Create the invited account with the invitation's address (verified by accepting) and role, and sign in. Refused while signed in.
+ * Create the invited account with the invitation's address (verified by accepting) and role, and sign in. Refused while signed in, and when the admin who sent it is no longer an active admin.
  */
 export const postAuthInvitationsAccept = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthInvitationsAcceptResponse = PostAuthInvitationsAcceptResponse>(options: Options<TComposable, PostAuthInvitationsAcceptData, PostAuthInvitationsAcceptResponse, DefaultT>): RequestResult<TComposable, PostAuthInvitationsAcceptResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthInvitationsAcceptResponse | DefaultT, PostAuthInvitationsAcceptError, DefaultT>({
     url: '/auth/invitations/accept',
@@ -177,7 +177,7 @@ export const postAuthInvitationsAccept = <TComposable extends Composable = '$fet
 /**
  * Sign up
  *
- * Ask for an account, when registration is open or needs approval. The answer is the same whether or not the address has an account: a new address gets a confirmation link, a known one a hint to sign in. Usernames are checked openly.
+ * Ask for an account, when registration is open or needs approval. The address gets a link to choose a username and a password (POST /auth/signup/confirm), or, when it has an account, a hint to sign in. The answer is the same in every case. An address gets one mail per 15 minutes; asking again after that sends another link, and the earlier ones keep working.
  */
 export const postAuthSignup = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupResponse = PostAuthSignupResponse>(options: Options<TComposable, PostAuthSignupData, PostAuthSignupResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupResponse | DefaultT, PostAuthSignupError, DefaultT>({
     url: '/auth/signup',
@@ -196,12 +196,12 @@ export const postAuthSignup = <TComposable extends Composable = '$fetch', Defaul
 export const getAuthSignupAltcha = <TComposable extends Composable = '$fetch', DefaultT extends GetAuthSignupAltchaResponse = GetAuthSignupAltchaResponse>(options: Options<TComposable, GetAuthSignupAltchaData, GetAuthSignupAltchaResponse, DefaultT>): RequestResult<TComposable, GetAuthSignupAltchaResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAuthSignupAltchaResponse | DefaultT, GetAuthSignupAltchaError, DefaultT>({ url: '/auth/signup/altcha', ...options });
 
 /**
- * Confirm a sign-up
+ * Inspect a sign-up link
  *
- * Confirm the address of a sign-up with the token from its link. With registration open this creates the account and signs in; with approval, an administrator decides next.
+ * What a sign-up link is for: the address the account gets, and whether an administrator decides afterwards. It changes nothing. POST, so the token stays out of logs.
  */
-export const postAuthSignupConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupConfirmResponse = PostAuthSignupConfirmResponse>(options: Options<TComposable, PostAuthSignupConfirmData, PostAuthSignupConfirmResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupConfirmResponse | DefaultT, PostAuthSignupConfirmError, DefaultT>({
-    url: '/auth/signup/confirm',
+export const postAuthSignupInspect = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupInspectResponse = PostAuthSignupInspectResponse>(options: Options<TComposable, PostAuthSignupInspectData, PostAuthSignupInspectResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupInspectResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupInspectResponse | DefaultT, PostAuthSignupInspectError, DefaultT>({
+    url: '/auth/signup/inspect',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -210,12 +210,12 @@ export const postAuthSignupConfirm = <TComposable extends Composable = '$fetch',
 });
 
 /**
- * Send a confirmation link again
+ * Finish a sign-up
  *
- * Send a new confirmation link for a sign-up that waits for its address. Answers the same whether or not there is one.
+ * Choose a username and a password with the token from the link, which also confirms its address. With registration open this creates the account and signs in; with approval, an administrator decides next. Every other link of the address stops working. Refused while signed in. Usernames are checked openly.
  */
-export const postAuthSignupResend = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupResendResponse = PostAuthSignupResendResponse>(options: Options<TComposable, PostAuthSignupResendData, PostAuthSignupResendResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupResendResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupResendResponse | DefaultT, PostAuthSignupResendError, DefaultT>({
-    url: '/auth/signup/resend',
+export const postAuthSignupConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthSignupConfirmResponse = PostAuthSignupConfirmResponse>(options: Options<TComposable, PostAuthSignupConfirmData, PostAuthSignupConfirmResponse, DefaultT>): RequestResult<TComposable, PostAuthSignupConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthSignupConfirmResponse | DefaultT, PostAuthSignupConfirmError, DefaultT>({
+    url: '/auth/signup/confirm',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -261,14 +261,14 @@ export const postAuthPasskey = <TComposable extends Composable = '$fetch', Defau
 /**
  * Sign in with a provider: start
  *
- * Where to send the browser to sign in at the provider. The provider sends it back to <APP_URL>/oidc/callback/<provider>; finish there with POST /auth/oidc/{provider}/callback within 15 minutes.
+ * Where to send the browser to sign in at the provider. The provider sends it back to <APP_URL>/oidc/callback/<provider>; finish there with POST /auth/oidc/{provider}/callback within 15 minutes. 30 starts per client per minute.
  */
 export const postAuthOidcByProviderStart = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthOidcByProviderStartResponse = PostAuthOidcByProviderStartResponse>(options: Options<TComposable, PostAuthOidcByProviderStartData, PostAuthOidcByProviderStartResponse, DefaultT>): RequestResult<TComposable, PostAuthOidcByProviderStartResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthOidcByProviderStartResponse | DefaultT, PostAuthOidcByProviderStartError, DefaultT>({ url: '/auth/oidc/{provider}/start', ...options });
 
 /**
  * Sign in with a provider: finish
  *
- * Finish the sign-in with the query the provider sent the browser back with. Signs in the linked account; without one, links an account with the same verified email or creates one, where the provider's settings allow it. An account that asks for its second factor after a provider sign-in answers 202, like POST /auth/login.
+ * Finish the sign-in with the query the provider sent the browser back with. Signs in the linked account; without one, links the account with the same email address or creates one, where the provider's settings allow it. Linking by email needs an address the provider verified, and the account's own verified or entered by an admin. An account that asks for its second factor after a provider sign-in answers 202, like POST /auth/login: the role and profile from the provider apply once that step is done.
  */
 export const postAuthOidcByProviderCallback = <TComposable extends Composable = '$fetch', DefaultT extends PostAuthOidcByProviderCallbackResponse = PostAuthOidcByProviderCallbackResponse>(options: Options<TComposable, PostAuthOidcByProviderCallbackData, PostAuthOidcByProviderCallbackResponse, DefaultT>): RequestResult<TComposable, PostAuthOidcByProviderCallbackResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAuthOidcByProviderCallbackResponse | DefaultT, PostAuthOidcByProviderCallbackError, DefaultT>({
     url: '/auth/oidc/{provider}/callback',
@@ -277,17 +277,6 @@ export const postAuthOidcByProviderCallback = <TComposable extends Composable = 
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Delete account
- *
- * Permanently delete the authenticated user's account.
- */
-export const deleteAccount = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAccountResponse = DeleteAccountResponse>(options: Options<TComposable, DeleteAccountData, DeleteAccountResponse, DefaultT>): RequestResult<TComposable, DeleteAccountResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAccountResponse | DefaultT, DeleteAccountError, DefaultT>({
-    security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/account',
-    ...options
 });
 
 /**
@@ -304,7 +293,7 @@ export const getAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Update account information
  *
- * Update information about the authenticated user's account. Changing the username or email needs the current password; other fields don't. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified. While a linked provider keeps the profile (`profile_managed_by`), these fields can't be changed here.
+ * Update information about the authenticated user's account. Changing the username or email needs the current password (while `asks_current_password`, else a sign-in in the last 10 minutes); other fields don't. With email on, a new email address waits until it is confirmed with the link sent to it (the old address gets a notice); without email, it applies right away, unverified. A new address can be asked for 5 times per hour. While a linked provider keeps the profile (`profile_managed_by`), these fields can't be changed here.
  */
 export const putAccount = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountResponse = PutAccountResponse>(options: Options<TComposable, PutAccountData, PutAccountResponse, DefaultT>): RequestResult<TComposable, PutAccountResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountResponse | DefaultT, PutAccountError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -319,11 +308,26 @@ export const putAccount = <TComposable extends Composable = '$fetch', DefaultT e
 /**
  * Change account password
  *
- * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in. Also replaces a temporary password, and cancels a pending change of email address. An account without a password (it signs in with a passkey or a provider) sets its first one with a recent sign-in instead of `current_password`.
+ * Change the password of the authenticated user's account. Signs out every other session of the user; this one stays signed in with a new token (`session_token`): the old one stops working, so a copy someone took is useless. API keys keep working. Also replaces a temporary password, and cancels a pending change of email address. Where the account asks for no password (`asks_current_password`: it has none, or password sign-in is turned off), a sign-in in the last 10 minutes confirms instead of `current_password`.
  */
 export const putAccountPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountPasswordResponse = PutAccountPasswordResponse>(options: Options<TComposable, PutAccountPasswordData, PutAccountPasswordResponse, DefaultT>): RequestResult<TComposable, PutAccountPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountPasswordResponse | DefaultT, PutAccountPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/account/password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete account
+ *
+ * Permanently delete the authenticated user's account, with its sessions, API keys, second factors and settings. Needs the current password (where the account asks for none, `asks_current_password`: a sign-in in the last 10 minutes) and, with a second factor, the second factor confirmed in the last 10 minutes. The account's address gets a notice. Open invitations and password links the user sent as an admin are revoked.
+ */
+export const postAccountDelete = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountDeleteResponse = PostAccountDeleteResponse>(options: Options<TComposable, PostAccountDeleteData, PostAccountDeleteResponse, DefaultT>): RequestResult<TComposable, PostAccountDeleteResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountDeleteResponse | DefaultT, PostAccountDeleteError, DefaultT>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/account/delete',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -485,7 +489,7 @@ export const getAccount2Fa = <TComposable extends Composable = '$fetch', Default
 /**
  * Set up an authenticator app
  *
- * Start setting up TOTP: a new secret, as text and as an otpauth:// URI for a QR code. It takes effect once POST /account/2fa/totp/confirm gets a right code. With another second factor, that one has to be confirmed first.
+ * Start setting up TOTP: a new secret, as text and as an otpauth:// URI for a QR code. It takes effect once POST /account/2fa/totp/confirm gets a right code within 15 minutes. With another second factor, that one has to be confirmed first.
  */
 export const postAccount2FaTotp = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaTotpResponse = PostAccount2FaTotpResponse>(options: Options<TComposable, PostAccount2FaTotpData, PostAccount2FaTotpResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaTotpResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaTotpResponse | DefaultT, PostAccount2FaTotpError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -500,7 +504,7 @@ export const postAccount2FaTotp = <TComposable extends Composable = '$fetch', De
 /**
  * Confirm the authenticator app
  *
- * Turn TOTP on with a code from the app being set up. As the account's first second factor, it also creates recovery codes (shown only in this answer) and signs out the other sessions.
+ * Turn TOTP on with a code from the app being set up, within 15 minutes of starting the setup (then start again). As the account's first second factor, it also creates recovery codes (shown only in this answer), signs out the other sessions and gives this session a new token (`session_token`): the old one stops working. API keys keep working. Wrong codes here don't count against the account's limit of wrong codes; the setup takes 10 within 15 minutes.
  */
 export const postAccount2FaTotpConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaTotpConfirmResponse = PostAccount2FaTotpConfirmResponse>(options: Options<TComposable, PostAccount2FaTotpConfirmData, PostAccount2FaTotpConfirmResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaTotpConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaTotpConfirmResponse | DefaultT, PostAccount2FaTotpConfirmError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -515,7 +519,7 @@ export const postAccount2FaTotpConfirm = <TComposable extends Composable = '$fet
 /**
  * Remove the authenticator app
  *
- * Turn TOTP off (or cancel a setup). Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one. Without a second factor left, the recovery codes go too.
+ * Turn TOTP off (or cancel a setup). Needs the second factor confirmed in the last 10 minutes and the current password (while `asks_current_password`). An account that must use a second factor keeps its last one. Without a second factor left, the recovery codes go too.
  */
 export const postAccount2FaTotpDisable = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaTotpDisableResponse = PostAccount2FaTotpDisableResponse>(options: Options<TComposable, PostAccount2FaTotpDisableData, PostAccount2FaTotpDisableResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaTotpDisableResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaTotpDisableResponse | DefaultT, PostAccount2FaTotpDisableError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -530,7 +534,7 @@ export const postAccount2FaTotpDisable = <TComposable extends Composable = '$fet
 /**
  * New recovery codes
  *
- * Replace the account's recovery codes; the old ones stop working. Needs the current password and the second factor confirmed in the last 10 minutes. The codes are shown only in this answer.
+ * Replace the account's recovery codes; the old ones stop working. Needs the second factor confirmed in the last 10 minutes and the current password (while `asks_current_password`). The codes are shown only in this answer.
  */
 export const postAccount2FaRecoveryCodes = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaRecoveryCodesResponse = PostAccount2FaRecoveryCodesResponse>(options: Options<TComposable, PostAccount2FaRecoveryCodesData, PostAccount2FaRecoveryCodesResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaRecoveryCodesResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaRecoveryCodesResponse | DefaultT, PostAccount2FaRecoveryCodesError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -545,7 +549,7 @@ export const postAccount2FaRecoveryCodes = <TComposable extends Composable = '$f
 /**
  * Confirm the second factor
  *
- * Prove the second factor again for sensitive actions (changing second factors, creating API keys, deleting the account), which need it within the last 10 minutes.
+ * Prove the second factor again for sensitive actions (changing second factors, creating API keys, deleting the account), which need it within the last 10 minutes. An account takes 5 wrong codes within 15 minutes, counted together with sign-ins and password resets; then only a passkey works (POST /account/2fa/confirm/passkey) until the window ends.
  */
 export const postAccount2FaConfirm = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaConfirmResponse = PostAccount2FaConfirmResponse>(options: Options<TComposable, PostAccount2FaConfirmData, PostAccount2FaConfirmResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaConfirmResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaConfirmResponse | DefaultT, PostAccount2FaConfirmError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -571,7 +575,7 @@ export const postAccount2FaConfirmPasskeyOptions = <TComposable extends Composab
 /**
  * Confirm with a passkey
  *
- * Prove the second factor again with a passkey, with what startAuthentication() returned for the options of POST /account/2fa/confirm/passkey/options.
+ * Prove the second factor again with a passkey, with what startAuthentication() returned for the options of POST /account/2fa/confirm/passkey/options. A passkey can't be guessed: it isn't counted, and it works when the account's wrong codes are used up.
  */
 export const postAccount2FaConfirmPasskey = <TComposable extends Composable = '$fetch', DefaultT extends PostAccount2FaConfirmPasskeyResponse = PostAccount2FaConfirmPasskeyResponse>(options: Options<TComposable, PostAccount2FaConfirmPasskeyData, PostAccount2FaConfirmPasskeyResponse, DefaultT>): RequestResult<TComposable, PostAccount2FaConfirmPasskeyResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccount2FaConfirmPasskeyResponse | DefaultT, PostAccount2FaConfirmPasskeyError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -597,7 +601,7 @@ export const getAccountPasskeys = <TComposable extends Composable = '$fetch', De
 /**
  * Add a passkey
  *
- * Store the passkey startRegistration() made for the options of POST /account/passkeys/options. As the account's first second factor, it also creates recovery codes (shown only in this answer) and signs out the other sessions.
+ * Store the passkey startRegistration() made for the options of POST /account/passkeys/options. As the account's first second factor, it also creates recovery codes (shown only in this answer), signs out the other sessions and gives this session a new token (`session_token`): the old one stops working. API keys keep working.
  */
 export const postAccountPasskeys = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysResponse = PostAccountPasskeysResponse>(options: Options<TComposable, PostAccountPasskeysData, PostAccountPasskeysResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysResponse | DefaultT, PostAccountPasskeysError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -612,7 +616,7 @@ export const postAccountPasskeys = <TComposable extends Composable = '$fetch', D
 /**
  * Add a passkey: options
  *
- * Options for navigator.credentials.create(); answer with POST /account/passkeys within 5 minutes. Needs the current password, and an existing second factor confirmed in the last 10 minutes.
+ * Options for navigator.credentials.create(); answer with POST /account/passkeys within 5 minutes. Needs an existing second factor confirmed in the last 10 minutes, and the current password (while `asks_current_password`).
  */
 export const postAccountPasskeysOptions = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysOptionsResponse = PostAccountPasskeysOptionsResponse>(options: Options<TComposable, PostAccountPasskeysOptionsData, PostAccountPasskeysOptionsResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysOptionsResponse | DefaultT, PostAccountPasskeysOptionsError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -642,7 +646,7 @@ export const patchAccountPasskeysByPasskeyId = <TComposable extends Composable =
 /**
  * Remove a passkey
  *
- * Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one, and an account without a password keeps a way to sign in. Without a second factor left, the recovery codes go too.
+ * Needs the second factor confirmed in the last 10 minutes and the current password (while `asks_current_password`). An account that must use a second factor keeps its last one, and an account without a password keeps a way to sign in. Without a second factor left, the recovery codes go too.
  */
 export const postAccountPasskeysByPasskeyIdRemove = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountPasskeysByPasskeyIdRemoveResponse = PostAccountPasskeysByPasskeyIdRemoveResponse>(options: Options<TComposable, PostAccountPasskeysByPasskeyIdRemoveData, PostAccountPasskeysByPasskeyIdRemoveResponse, DefaultT>): RequestResult<TComposable, PostAccountPasskeysByPasskeyIdRemoveResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountPasskeysByPasskeyIdRemoveResponse | DefaultT, PostAccountPasskeysByPasskeyIdRemoveError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -668,7 +672,7 @@ export const getAccountOidc = <TComposable extends Composable = '$fetch', Defaul
 /**
  * Link a provider: start
  *
- * Where to send the browser to sign in at the provider, to link that identity to this account. Finish with POST /account/oidc/{provider}/callback in this session. Needs the current password, and an existing second factor confirmed in the last 10 minutes.
+ * Where to send the browser to sign in at the provider, to link that identity to this account. Finish with POST /account/oidc/{provider}/callback in this session within 15 minutes. Needs an existing second factor confirmed in the last 10 minutes, and the current password (while `asks_current_password`). 10 starts per session per minute; a session keeps its 5 newest.
  */
 export const postAccountOidcByProviderStart = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountOidcByProviderStartResponse = PostAccountOidcByProviderStartResponse>(options: Options<TComposable, PostAccountOidcByProviderStartData, PostAccountOidcByProviderStartResponse, DefaultT>): RequestResult<TComposable, PostAccountOidcByProviderStartResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountOidcByProviderStartResponse | DefaultT, PostAccountOidcByProviderStartError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -683,7 +687,7 @@ export const postAccountOidcByProviderStart = <TComposable extends Composable = 
 /**
  * Link a provider: finish
  *
- * Link the identity the provider signed in, with the query it sent the browser back with. With the provider's `syncProfile`, the username, display name and email become the provider's.
+ * Link the identity the provider signed in, with the query it sent the browser back with. With the provider's `syncProfile`, the display name and email become the provider's (with `syncUsername` the username too), and the old address is told.
  */
 export const postAccountOidcByProviderCallback = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountOidcByProviderCallbackResponse = PostAccountOidcByProviderCallbackResponse>(options: Options<TComposable, PostAccountOidcByProviderCallbackData, PostAccountOidcByProviderCallbackResponse, DefaultT>): RequestResult<TComposable, PostAccountOidcByProviderCallbackResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountOidcByProviderCallbackResponse | DefaultT, PostAccountOidcByProviderCallbackError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -698,7 +702,7 @@ export const postAccountOidcByProviderCallback = <TComposable extends Composable
 /**
  * Unlink a provider
  *
- * Needs the current password, and the second factor confirmed in the last 10 minutes. The account must keep a way to sign in: a password, a passkey or another provider.
+ * Needs the second factor confirmed in the last 10 minutes, and the current password (while `asks_current_password`). The account must keep a way to sign in: a password, a passkey or another provider.
  */
 export const postAccountOidcByLinkIdRemove = <TComposable extends Composable = '$fetch', DefaultT extends PostAccountOidcByLinkIdRemoveResponse = PostAccountOidcByLinkIdRemoveResponse>(options: Options<TComposable, PostAccountOidcByLinkIdRemoveData, PostAccountOidcByLinkIdRemoveResponse, DefaultT>): RequestResult<TComposable, PostAccountOidcByLinkIdRemoveResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAccountOidcByLinkIdRemoveResponse | DefaultT, PostAccountOidcByLinkIdRemoveError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -713,7 +717,7 @@ export const postAccountOidcByLinkIdRemove = <TComposable extends Composable = '
 /**
  * Second factor after a provider sign-in
  *
- * Whether a sign-in with a provider also asks for the account's own second factor. Turning it off needs the current password and the second factor confirmed in the last 10 minutes.
+ * Whether a sign-in with a provider also asks for the account's own second factor. Turning it off needs the second factor confirmed in the last 10 minutes, and the current password (while `asks_current_password`).
  */
 export const putAccountOidcSecondFactor = <TComposable extends Composable = '$fetch', DefaultT extends PutAccountOidcSecondFactorResponse = PutAccountOidcSecondFactorResponse>(options: Options<TComposable, PutAccountOidcSecondFactorData, PutAccountOidcSecondFactorResponse, DefaultT>): RequestResult<TComposable, PutAccountOidcSecondFactorResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAccountOidcSecondFactorResponse | DefaultT, PutAccountOidcSecondFactorError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -741,7 +745,7 @@ export const getAdminUsers = <TComposable extends Composable = '$fetch', Default
 /**
  * Create user
  *
- * Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in. With password sign-in turned off, the account gets neither: the user signs in with a provider that links them by email.
+ * Create a user account. Without a password the user gets a link to choose one (emailed, or returned when email is off); with one, it is a temporary password that has to be changed at the first sign-in. With password sign-in turned off, the account gets neither: the user signs in with a provider that links them by email. Creating an admin needs a signed-in session (not an API key) and, when the acting admin has a second factor, one confirmed in the last 10 minutes.
  */
 export const postAdminUsers = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersResponse = PostAdminUsersResponse>(options: Options<TComposable, PostAdminUsersData, PostAdminUsersResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersResponse | DefaultT, PostAdminUsersError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -767,7 +771,7 @@ export const getAdminUsersList = <TComposable extends Composable = '$fetch', Def
 /**
  * Delete user
  *
- * Permanently remove a user account and all of its associated data.
+ * Permanently remove a user account and all of its associated data. The open invitations and password links an admin sent are revoked.
  */
 export const deleteAdminUsersByUserId = <TComposable extends Composable = '$fetch', DefaultT extends DeleteAdminUsersByUserIdResponse = DeleteAdminUsersByUserIdResponse>(options: Options<TComposable, DeleteAdminUsersByUserIdData, DeleteAdminUsersByUserIdResponse, DefaultT>): RequestResult<TComposable, DeleteAdminUsersByUserIdResponse | DefaultT, DefaultT> => (options.client ?? client).delete<TComposable, DeleteAdminUsersByUserIdResponse | DefaultT, DeleteAdminUsersByUserIdError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -789,7 +793,7 @@ export const getAdminUsersByUserId = <TComposable extends Composable = '$fetch',
 /**
  * Update user
  *
- * Modify profile fields or role for a user account.
+ * Modify profile fields or role for a user account. Making the user an admin or changing the email address needs a signed-in session (not an API key) and, when the acting admin has a second factor, one confirmed in the last 10 minutes. Not for the acting admin's own account: admins change theirs in their account settings. Demoting an admin revokes the open invitations and password links they sent.
  */
 export const putAdminUsersByUserId = <TComposable extends Composable = '$fetch', DefaultT extends PutAdminUsersByUserIdResponse = PutAdminUsersByUserIdResponse>(options: Options<TComposable, PutAdminUsersByUserIdData, PutAdminUsersByUserIdResponse, DefaultT>): RequestResult<TComposable, PutAdminUsersByUserIdResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAdminUsersByUserIdResponse | DefaultT, PutAdminUsersByUserIdError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -804,7 +808,7 @@ export const putAdminUsersByUserId = <TComposable extends Composable = '$fetch',
 /**
  * Disable user
  *
- * Disable an account: it can't sign in, its sessions end, its API keys are refused (but kept), and its open password links are deleted.
+ * Disable an account: it can't sign in, its sessions end, its API keys are refused (but kept), and its open password links are deleted. The open invitations and password links an admin sent are revoked.
  */
 export const postAdminUsersByUserIdDisable = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdDisableResponse = PostAdminUsersByUserIdDisableResponse>(options: Options<TComposable, PostAdminUsersByUserIdDisableData, PostAdminUsersByUserIdDisableResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdDisableResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdDisableResponse | DefaultT, PostAdminUsersByUserIdDisableError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -830,7 +834,7 @@ export const postAdminUsersByUserIdEnable = <TComposable extends Composable = '$
 /**
  * Sign user out everywhere
  *
- * End all sessions of a user, and with `include_api_keys` delete their API keys. A pending change of the user's email address is cancelled too.
+ * End all sessions of a user, and with `include_api_keys` delete their API keys. A pending change of the user's email address is cancelled too. Not for the acting admin's own account.
  */
 export const postAdminUsersByUserIdSignOut = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdSignOutResponse = PostAdminUsersByUserIdSignOutResponse>(options: Options<TComposable, PostAdminUsersByUserIdSignOutData, PostAdminUsersByUserIdSignOutResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdSignOutResponse | DefaultT, PostAdminUsersByUserIdSignOutError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -845,7 +849,7 @@ export const postAdminUsersByUserIdSignOut = <TComposable extends Composable = '
 /**
  * Send a password link
  *
- * Send the user a link to choose a new password (valid 72 hours), replacing their open links. When it can't be emailed, the response carries the link to pass on. The current password keeps working until the link is used.
+ * Send the user a link to choose a new password (valid 72 hours), replacing their open links. When it can't be emailed, the response carries the link to pass on. The current password keeps working until the link is used. Needs a signed-in session (not an API key) and, when the admin has a second factor, one confirmed in the last 10 minutes: the link can come back to the admin.
  */
 export const postAdminUsersByUserIdPasswordLink = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserIdPasswordLinkResponse = PostAdminUsersByUserIdPasswordLinkResponse>(options: Options<TComposable, PostAdminUsersByUserIdPasswordLinkData, PostAdminUsersByUserIdPasswordLinkResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserIdPasswordLinkResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserIdPasswordLinkResponse | DefaultT, PostAdminUsersByUserIdPasswordLinkError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -856,7 +860,7 @@ export const postAdminUsersByUserIdPasswordLink = <TComposable extends Composabl
 /**
  * Set a temporary password
  *
- * Set a temporary password: the user has to change it at the next sign-in, and it stops working after 72 hours. Ends the user's sessions and deletes their API keys and open password links. Prefer POST /admin/users/{userId}/password-link, which lets the user choose.
+ * Set a temporary password: the user has to change it at the next sign-in, and it stops working after 72 hours. Ends the user's sessions and deletes their API keys and open password links. Needs a signed-in session (not an API key) and, when the admin has a second factor, one confirmed in the last 10 minutes. Prefer POST /admin/users/{userId}/password-link, which lets the user choose.
  */
 export const putAdminUsersByUserIdPassword = <TComposable extends Composable = '$fetch', DefaultT extends PutAdminUsersByUserIdPasswordResponse = PutAdminUsersByUserIdPasswordResponse>(options: Options<TComposable, PutAdminUsersByUserIdPasswordData, PutAdminUsersByUserIdPasswordResponse, DefaultT>): RequestResult<TComposable, PutAdminUsersByUserIdPasswordResponse | DefaultT, DefaultT> => (options.client ?? client).put<TComposable, PutAdminUsersByUserIdPasswordResponse | DefaultT, PutAdminUsersByUserIdPasswordError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -871,7 +875,7 @@ export const putAdminUsersByUserIdPassword = <TComposable extends Composable = '
 /**
  * Reset two-factor authentication
  *
- * Remove all of a user's second factors (authenticator app, passkeys) and recovery codes, for one who lost them, and end their sessions. Not for the acting admin's own account.
+ * Remove all of a user's second factors (authenticator app, passkeys) and recovery codes, for one who lost them, and end their sessions. Refused when a passkey is the account's last way to sign in: it has no usable password, and no provider is linked or links it by email. Set a temporary password first (a password link asks for the lost second factor). Needs a signed-in session (not an API key) and, when the admin has a second factor, one confirmed in the last 10 minutes. Not for the acting admin's own account.
  */
 export const postAdminUsersByUserId2FaReset = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminUsersByUserId2FaResetResponse = PostAdminUsersByUserId2FaResetResponse>(options: Options<TComposable, PostAdminUsersByUserId2FaResetData, PostAdminUsersByUserId2FaResetResponse, DefaultT>): RequestResult<TComposable, PostAdminUsersByUserId2FaResetResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminUsersByUserId2FaResetResponse | DefaultT, PostAdminUsersByUserId2FaResetError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -904,7 +908,7 @@ export const getAdminInvitations = <TComposable extends Composable = '$fetch', D
 /**
  * Invite someone
  *
- * Invite an email address to create an account with the given role. The invitation is emailed, or, when it can't be, its link comes back in `delivery` to pass on.
+ * Invite an email address to create an account with the given role. The invitation is emailed, or, when it can't be, its link comes back in `delivery` to pass on. Inviting an admin needs a signed-in session (not an API key) and, when the acting admin has a second factor, one confirmed in the last 10 minutes.
  */
 export const postAdminInvitations = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminInvitationsResponse = PostAdminInvitationsResponse>(options: Options<TComposable, PostAdminInvitationsData, PostAdminInvitationsResponse, DefaultT>): RequestResult<TComposable, PostAdminInvitationsResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminInvitationsResponse | DefaultT, PostAdminInvitationsError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -919,7 +923,7 @@ export const postAdminInvitations = <TComposable extends Composable = '$fetch', 
 /**
  * Send an invitation again
  *
- * Send the invitation again with a new link, valid as long as the admin first chose; the old link stops working. Works for expired invitations too.
+ * Send the invitation again with a new link, valid as long as the admin first chose; the old link stops working. Works for expired invitations too, not for an address that has an account by now. The admin who sends it again becomes its inviter (`invited_by`). An admin's invitation needs the same confirmation as inviting one.
  */
 export const postAdminInvitationsByInvitationIdResend = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminInvitationsByInvitationIdResendResponse = PostAdminInvitationsByInvitationIdResendResponse>(options: Options<TComposable, PostAdminInvitationsByInvitationIdResendData, PostAdminInvitationsByInvitationIdResendResponse, DefaultT>): RequestResult<TComposable, PostAdminInvitationsByInvitationIdResendResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminInvitationsByInvitationIdResendResponse | DefaultT, PostAdminInvitationsByInvitationIdResendError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -941,7 +945,7 @@ export const deleteAdminInvitationsByInvitationId = <TComposable extends Composa
 /**
  * List sign-ups
  *
- * Sign-ups that aren't accounts yet: waiting for their address to be confirmed, or confirmed and waiting for approval (registration mode "approval").
+ * Sign-ups that wait for a decision (registration mode "approval"), newest first. Their address is confirmed: `created_at` says when.
  */
 export const getAdminSignups = <TComposable extends Composable = '$fetch', DefaultT extends GetAdminSignupsResponse = GetAdminSignupsResponse>(options: Options<TComposable, GetAdminSignupsData, GetAdminSignupsResponse, DefaultT>): RequestResult<TComposable, GetAdminSignupsResponse | DefaultT, DefaultT> => (options.client ?? client).get<TComposable, GetAdminSignupsResponse | DefaultT, GetAdminSignupsError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -952,7 +956,7 @@ export const getAdminSignups = <TComposable extends Composable = '$fetch', Defau
 /**
  * Approve a sign-up
  *
- * Create the account of a confirmed sign-up (its address counts as verified) and tell the person by email.
+ * Create the account of a sign-up (its address counts as verified) and tell the person by email.
  */
 export const postAdminSignupsBySignupIdApprove = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminSignupsBySignupIdApproveResponse = PostAdminSignupsBySignupIdApproveResponse>(options: Options<TComposable, PostAdminSignupsBySignupIdApproveData, PostAdminSignupsBySignupIdApproveResponse, DefaultT>): RequestResult<TComposable, PostAdminSignupsBySignupIdApproveResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminSignupsBySignupIdApproveResponse | DefaultT, PostAdminSignupsBySignupIdApproveError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -963,7 +967,7 @@ export const postAdminSignupsBySignupIdApprove = <TComposable extends Composable
 /**
  * Reject a sign-up
  *
- * Delete a sign-up. A confirmed one waiting for approval is told by email; an unconfirmed one isn't (its address was never proven).
+ * Delete a sign-up and tell the person by email.
  */
 export const postAdminSignupsBySignupIdReject = <TComposable extends Composable = '$fetch', DefaultT extends PostAdminSignupsBySignupIdRejectResponse = PostAdminSignupsBySignupIdRejectResponse>(options: Options<TComposable, PostAdminSignupsBySignupIdRejectData, PostAdminSignupsBySignupIdRejectResponse, DefaultT>): RequestResult<TComposable, PostAdminSignupsBySignupIdRejectResponse | DefaultT, DefaultT> => (options.client ?? client).post<TComposable, PostAdminSignupsBySignupIdRejectResponse | DefaultT, PostAdminSignupsBySignupIdRejectError, DefaultT>({
     security: [{ scheme: 'bearer', type: 'http' }],

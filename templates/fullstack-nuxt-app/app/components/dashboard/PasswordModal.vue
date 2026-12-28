@@ -3,7 +3,7 @@
  * DashboardPasswordModal — asks for the current password before a change that needs it. Opened by
  * `useCurrentPassword()` through `useOverlay`. `run` gets the password and returns whether the
  * modal may close: after a wrong one it stays open. Closes with `true` once `run` succeeded, and
- * with nothing when dismissed.
+ * with nothing when dismissed, which it can't be while `run` is on its way: the change goes on.
  */
 const props = defineProps<{
 	title: string;
@@ -27,7 +27,13 @@ async function submit() {
 </script>
 
 <template>
-	<DashboardModal v-model:open="open" :title="props.title" icon="i-lucide-lock">
+	<DashboardModal
+		v-model:open="open"
+		:title="props.title"
+		icon="i-lucide-lock"
+		:dismissible="!loading"
+		:close="!loading"
+	>
 		<form class="space-y-4" @submit.prevent="submit">
 			<UFormField label="Current password" required>
 				<UInput
@@ -39,7 +45,13 @@ async function submit() {
 				/>
 			</UFormField>
 			<div class="flex justify-end gap-2 pt-2">
-				<UButton label="Cancel" color="neutral" variant="ghost" @click="emit('close')" />
+				<UButton
+					label="Cancel"
+					color="neutral"
+					variant="ghost"
+					:disabled="loading"
+					@click="emit('close')"
+				/>
 				<UButton type="submit" label="Continue" color="primary" :loading="loading" />
 			</div>
 		</form>

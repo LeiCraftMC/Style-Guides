@@ -27,21 +27,22 @@ const expiryOptions = [
 
 const creating = ref(false);
 // With a second factor, creating a key needs it confirmed: the key signs in without one.
-const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
+const { withConfirmation } = useSecondFactorConfirmation();
 const createdKey = ref<PostAccountApikeysResponses["200"]["data"] | null>(null);
 const revealToken = ref(false);
 
 async function onCreate() {
-	if (!(await ensureSecondFactor())) return;
 	creating.value = true;
 
-	const result = await useAPI((api) =>
-		api.postAccountApikeys({
-			body: {
-				description: formState.value.description,
-				expires_at: formState.value.expires_at,
-			},
-		}),
+	const result = await withConfirmation(() =>
+		useAPI((api) =>
+			api.postAccountApikeys({
+				body: {
+					description: formState.value.description,
+					expires_at: formState.value.expires_at,
+				},
+			}),
+		),
 	);
 
 	creating.value = false;

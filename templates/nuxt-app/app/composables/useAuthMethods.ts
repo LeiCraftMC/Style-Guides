@@ -3,7 +3,7 @@
  * registration mode in effect, whether email works, passkeys and external providers. Public, so
  * it never redirects to the login page. `data` is `null` while loading or if it couldn't be loaded.
  */
-import type { AuthMethods } from "~/utils/types";
+import type { AuthMethods } from "~/utils/featureTypes";
 
 // One handler for every caller: calls with the same key share their data.
 async function fetchAuthMethods(): Promise<AuthMethods | null> {

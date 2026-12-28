@@ -24,7 +24,11 @@ export abstract class BasicAbstractStore<T> {
 		this.state = useState<T | null>(this.storeKey, () => null);
 	}
 
-	protected abstract fetchData(): Promise<T | null>;
+	/**
+	 * Load the state: `null` when there is nothing to hold, `undefined` when that couldn't be found out
+	 * (the API is down, say). `refresh()` keeps the current state then.
+	 */
+	protected abstract fetchData(): Promise<T | null | undefined>;
 
 	protected useRaw(): Ref<T | null> {
 		return this.state;
@@ -39,7 +43,7 @@ export abstract class BasicAbstractStore<T> {
 
 	async refresh() {
 		const data = await this.fetchData();
-		this.useRaw().value = data;
+		if (data !== undefined) this.useRaw().value = data;
 	}
 
 	async refreshIfNeeded() {

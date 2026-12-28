@@ -3,8 +3,8 @@
 import * as z from 'zod';
 
 export const zPostAuthLoginBody = z.object({
-    username: z.string(),
-    password: z.string()
+    username: z.string().max(256),
+    password: z.string().max(1024)
 });
 
 export const zPostAuthLoginResponse = z.union([
@@ -161,7 +161,7 @@ export const zPostAuthLogoutResponse = z.object({
 });
 
 export const zPostAuthResetPasswordBody = z.object({
-    reset_token: z.string().min(1),
+    reset_token: z.string().min(1).max(512),
     new_password: z.string().min(15).max(128),
     second_factor: z.union([
         z.object({
@@ -210,7 +210,7 @@ export const zPostAuthResetPasswordResponse = z.union([
 ]);
 
 export const zPostAuthResetPasswordSecondFactorPasskeyOptionsBody = z.object({
-    reset_token: z.string().min(1)
+    reset_token: z.string().min(1).max(512)
 });
 
 /**
@@ -226,7 +226,7 @@ export const zPostAuthResetPasswordSecondFactorPasskeyOptionsResponse = z.object
 });
 
 export const zPostAuthResetPasswordRequestBody = z.object({
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
 });
 
 /**
@@ -283,20 +283,17 @@ export const zPostAuthInvitationsAcceptResponse = z.object({
 });
 
 export const zPostAuthSignupBody = z.object({
-    username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
-    display_name: z.string().min(1).max(64),
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
-    password: z.string().min(15).max(128),
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     altcha: z.string().max(4096).optional()
 });
 
 /**
- * Check your inbox to confirm your email address
+ * Check your inbox to finish your sign-up
  */
 export const zPostAuthSignupResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Check your inbox to confirm your email address'),
+    message: z.literal('Check your inbox to finish your sign-up'),
     data: z.null()
 });
 
@@ -329,8 +326,29 @@ export const zGetAuthSignupAltchaResponse = z.object({
     })
 });
 
-export const zPostAuthSignupConfirmBody = z.object({
+export const zPostAuthSignupInspectBody = z.object({
     token: z.string().min(1).max(256)
+});
+
+/**
+ * Sign-up found
+ */
+export const zPostAuthSignupInspectResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Sign-up found'),
+    data: z.object({
+        email: z.string(),
+        needs_approval: z.boolean(),
+        expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
+    })
+});
+
+export const zPostAuthSignupConfirmBody = z.object({
+    token: z.string().min(1).max(256),
+    username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
+    display_name: z.string().min(1).max(64),
+    password: z.string().min(15).max(128)
 });
 
 /**
@@ -351,20 +369,6 @@ export const zPostAuthSignupConfirmResponse = z.object({
             token: z.string()
         }).nullable()
     })
-});
-
-export const zPostAuthSignupResendBody = z.object({
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
-});
-
-/**
- * If a sign-up is waiting for this address, a new link is on its way
- */
-export const zPostAuthSignupResendResponse = z.object({
-    success: z.literal(true),
-    code: z.literal(200),
-    message: z.literal('If a sign-up is waiting for this address, a new link is on its way'),
-    data: z.null()
 });
 
 export const zPostAuthEmailConfirmBody = z.object({
@@ -484,16 +488,6 @@ export const zPostAuthOidcByProviderCallbackResponse = z.union([
 ]);
 
 /**
- * Account deleted successfully
- */
-export const zDeleteAccountResponse = z.object({
-    success: z.literal(true),
-    code: z.literal(200),
-    message: z.literal('Account deleted successfully'),
-    data: z.null()
-});
-
-/**
  * Account information retrieved successfully
  */
 export const zGetAccountResponse = z.object({
@@ -510,8 +504,14 @@ export const zGetAccountResponse = z.object({
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         last_login_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
+        asks_current_password: z.boolean().default(true),
         pending_email: z.string().nullable().default(null),
         profile_managed_by: z.string().nullable().default(null),
+        profile_managed_fields: z.array(z.enum([
+            'username',
+            'display_name',
+            'email'
+        ])).default([]),
         password_change_required: z.boolean().default(false),
         second_factor_setup_required: z.boolean().default(false),
         onboarding_completed: z.boolean().optional()
@@ -520,9 +520,9 @@ export const zGetAccountResponse = z.object({
 
 export const zPutAccountBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/).optional(),
-    display_name: z.string().optional(),
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
-    current_password: z.string().min(1).optional()
+    display_name: z.string().min(1).max(64).optional(),
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -536,17 +536,33 @@ export const zPutAccountResponse = z.object({
 });
 
 export const zPutAccountPasswordBody = z.object({
-    current_password: z.string().optional(),
+    current_password: z.string().max(1024).optional(),
     new_password: z.string().min(15).max(128)
 });
 
 /**
- * Password changed successfully
+ * Password changed. Your other sessions were signed out; your API keys keep working, so delete any you don't recognize.
  */
 export const zPutAccountPasswordResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Password changed successfully'),
+    message: z.literal('Password changed. Your other sessions were signed out; your API keys keep working, so delete any you don\'t recognize.'),
+    data: z.object({
+        session_token: z.string()
+    })
+});
+
+export const zPostAccountDeleteBody = z.object({
+    current_password: z.string().min(1).max(1024).optional()
+});
+
+/**
+ * Account deleted successfully
+ */
+export const zPostAccountDeleteResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Account deleted successfully'),
     data: z.null()
 });
 
@@ -573,8 +589,7 @@ export const zPostAccountApikeysBody = z.object({
         z.literal('90d'),
         z.literal('180d'),
         z.literal('365d')
-    ]).nullable(),
-    user_disabled: z.boolean().optional()
+    ]).nullable()
 });
 
 /**
@@ -748,7 +763,7 @@ export const zGetAccount2FaResponse = z.object({
 });
 
 export const zPostAccount2FaTotpBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -769,19 +784,20 @@ export const zPostAccount2FaTotpConfirmBody = z.object({
 });
 
 /**
- * Authenticator app set up
+ * Authenticator app set up (as the first second factor: other sessions signed out, review the API keys)
  */
 export const zPostAccount2FaTotpConfirmResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Authenticator app set up'),
+    message: z.literal('Authenticator app set up (as the first second factor: other sessions signed out, review the API keys)'),
     data: z.object({
-        recovery_codes: z.array(z.string()).nullable()
+        recovery_codes: z.array(z.string()).nullable(),
+        session_token: z.string().nullable()
     })
 });
 
 export const zPostAccount2FaTotpDisableBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -795,7 +811,7 @@ export const zPostAccount2FaTotpDisableResponse = z.object({
 });
 
 export const zPostAccount2FaRecoveryCodesBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -898,12 +914,12 @@ export const zPostAccountPasskeysBody = z.object({
 });
 
 /**
- * Passkey added
+ * Passkey added (as the first second factor: other sessions signed out, review the API keys)
  */
 export const zPostAccountPasskeysResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
-    message: z.literal('Passkey added'),
+    message: z.literal('Passkey added (as the first second factor: other sessions signed out, review the API keys)'),
     data: z.object({
         passkey: z.object({
             id: z.string(),
@@ -912,12 +928,13 @@ export const zPostAccountPasskeysResponse = z.object({
             last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             backed_up: z.boolean()
         }),
-        recovery_codes: z.array(z.string()).nullable()
+        recovery_codes: z.array(z.string()).nullable(),
+        session_token: z.string().nullable()
     })
 });
 
 export const zPostAccountPasskeysOptionsBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -957,7 +974,7 @@ export const zPatchAccountPasskeysByPasskeyIdResponse = z.object({
 });
 
 export const zPostAccountPasskeysByPasskeyIdRemoveBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 export const zPostAccountPasskeysByPasskeyIdRemovePath = z.object({
@@ -998,7 +1015,7 @@ export const zGetAccountOidcResponse = z.object({
 });
 
 export const zPostAccountOidcByProviderStartBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 export const zPostAccountOidcByProviderStartPath = z.object({
@@ -1045,7 +1062,7 @@ export const zPostAccountOidcByProviderCallbackResponse = z.object({
 });
 
 export const zPostAccountOidcByLinkIdRemoveBody = z.object({
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 export const zPostAccountOidcByLinkIdRemovePath = z.object({
@@ -1064,7 +1081,7 @@ export const zPostAccountOidcByLinkIdRemoveResponse = z.object({
 
 export const zPutAccountOidcSecondFactorBody = z.object({
     enabled: z.boolean(),
-    current_password: z.string().min(1).optional()
+    current_password: z.string().min(1).max(1024).optional()
 });
 
 /**
@@ -1099,6 +1116,7 @@ export const zGetAdminUsersResponse = z.object({
         has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        email_set_by_admin: z.boolean(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_reason: z.string().nullable(),
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1113,7 +1131,7 @@ export const zGetAdminUsersResponse = z.object({
 export const zPostAdminUsersBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/),
     display_name: z.string().min(1).max(64),
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     role: z.enum(['admin', 'user']).optional(),
     password: z.string().min(15).max(128).optional()
 });
@@ -1133,6 +1151,7 @@ export const zPostAdminUsersResponse = z.object({
         has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        email_set_by_admin: z.boolean(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_reason: z.string().nullable(),
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1180,6 +1199,7 @@ export const zGetAdminUsersListResponse = z.object({
             has_password: z.boolean(),
             role: z.enum(['admin', 'user']),
             email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+            email_set_by_admin: z.boolean(),
             disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             disabled_reason: z.string().nullable(),
             disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1226,6 +1246,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
         has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        email_set_by_admin: z.boolean(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_reason: z.string().nullable(),
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1253,7 +1274,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
 export const zPutAdminUsersByUserIdBody = z.object({
     username: z.string().min(5).max(40).regex(/^(?!.*[.-]{2})(?!.*--)(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]{3,38}[a-z0-9_])?$/).optional(),
     display_name: z.string().min(1).max(64).optional(),
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/).optional(),
     role: z.enum(['admin', 'user']).optional()
 });
 
@@ -1276,6 +1297,7 @@ export const zPutAdminUsersByUserIdResponse = z.object({
         has_password: z.boolean(),
         role: z.enum(['admin', 'user']),
         email_verified_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
+        email_set_by_admin: z.boolean(),
         disabled_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
         disabled_reason: z.string().nullable(),
         disabled_by: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
@@ -1490,7 +1512,7 @@ export const zGetAdminInvitationsResponse = z.object({
 });
 
 export const zPostAdminInvitationsBody = z.object({
-    email: z.email().regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/),
     role: z.enum(['admin', 'user']).optional().default('user'),
     valid_for_days: z.int().gte(1).lte(30).optional().default(7)
 });
@@ -1558,8 +1580,7 @@ export const zDeleteAdminInvitationsByInvitationIdResponse = z.object({
 
 export const zGetAdminSignupsQuery = z.object({
     limit: z.int().gte(1).lte(100).optional().default(25),
-    offset: z.int().gte(0).lte(9007199254740991).optional().default(0),
-    status: z.enum(['unconfirmed', 'awaiting_approval']).optional()
+    offset: z.int().gte(0).lte(9007199254740991).optional().default(0)
 });
 
 /**
@@ -1575,9 +1596,7 @@ export const zGetAdminSignupsResponse = z.object({
             username: z.string(),
             display_name: z.string(),
             email: z.string(),
-            status: z.enum(['unconfirmed', 'awaiting_approval']),
             created_at: z.int().gte(-9007199254740991).lte(9007199254740991),
-            confirmed_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable(),
             expires_at: z.int().gte(-9007199254740991).lte(9007199254740991)
         })),
         total: z.int().gte(-9007199254740991).lte(9007199254740991)

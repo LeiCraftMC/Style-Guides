@@ -1,6 +1,11 @@
 /// <reference types="bun-types/test.d.ts" />
 import { describe, expect, test } from "bun:test";
-import { zPostAdminUsersBody } from "../app/api-client/zod.gen";
+import * as z from "zod";
+import {
+	zPostAdminUsersBody,
+	zPostAuthInvitationsAcceptBody,
+	zPostAuthSignupConfirmBody,
+} from "../app/api-client/zod.gen";
 import { displayNameRule, usernameRule } from "../app/utils/accountRules";
 
 // The API's username rule, as the generated client has it.
@@ -55,5 +60,13 @@ describe("displayNameRule", () => {
 		expect(displayNameRule.safeParse("   ").success).toBe(false);
 		expect(displayNameRule.parse(" Alice ")).toBe("Alice");
 		expect(displayNameRule.safeParse("a".repeat(65)).success).toBe(false);
+	});
+});
+
+describe("AuthNewAccountForm", () => {
+	test("serves a sign-up and an invitation: the API has the same rules for both", () => {
+		expect(z.toJSONSchema(zPostAuthInvitationsAcceptBody)).toEqual(
+			z.toJSONSchema(zPostAuthSignupConfirmBody),
+		);
 	});
 });

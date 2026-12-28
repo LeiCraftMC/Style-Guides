@@ -6,7 +6,8 @@
  */
 import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
-import type { LoginSession, PendingSignIn, SecondFactorMethod } from "~/utils/types";
+import type { PendingSignIn, SecondFactorMethod } from "~/utils/featureTypes";
+import type { LoginSession } from "~/utils/types";
 
 const props = defineProps<{ pending: PendingSignIn; restartLabel: string }>();
 const emit = defineEmits<{
@@ -39,8 +40,33 @@ function fail(message: string) {
 	});
 }
 
+// The account has a passkey, and this browser can use it.
+const passkeyOffered = computed(
+	() => props.pending.methods.includes("passkey") && passkeysSupported.value,
+);
+
+const texts = computed(() => {
+	if (!codeMethods.value.length) {
+		return {
+			title: "Use Your Passkey",
+			description: passkeyOffered.value
+				? "Your account has a second factor. Confirm with your passkey to sign in."
+				: "Your account's passkey can't be used in this browser. Sign in with one that supports passkeys, or ask an administrator.",
+		};
+	}
+	return method.value === "totp"
+		? {
+				title: "Two-Factor Authentication",
+				description: "Enter the 6-digit code from your authenticator app.",
+			}
+		: {
+				title: "Use a Recovery Code",
+				description: "Enter one of your recovery codes. Each works once.",
+			};
+});
+
 const providers = computed(() =>
-	props.pending.methods.includes("passkey") && passkeysSupported.value
+	passkeyOffered.value
 		? [
 				{
 					label: "Use a passkey",
@@ -55,8 +81,13 @@ const providers = computed(() =>
 
 async function usePasskey() {
 	const outcome = await passkeys.secondFactor(props.pending.token);
-	if (outcome.status === "done") emit("done", outcome.data, false);
-	else if (outcome.status === "failed") fail(outcome.message);
+	if (outcome.status === "done") {
+		emit("done", outcome.data, false);
+	} else if (outcome.status === "failed") {
+		fail(outcome.message);
+		// 400: the sign-in expired or used up its attempts; it starts over.
+		if (outcome.code === 400) emit("restart");
+	}
 }
 
 const fields = computed<AuthFormField[]>(() =>
@@ -90,7 +121,10 @@ async function onSubmit(payload: FormSubmitEvent<{ code: string | string[] }>) {
 	loading.value = false;
 
 	if (!result.success) {
-		fail(result.message);
+		// 429: too many wrong codes for this account or this client ("… Try again in <n>s"). A
+		// passkey can't be guessed, so it still works.
+		const codesBlocked = (result.code as number) === 429 && passkeyOffered.value;
+		fail(codesBlocked ? `${result.message}. Your passkey still works.` : result.message);
 		// 400: the sign-in expired or used up its attempts; it starts over.
 		if ((result.code as number) === 400) emit("restart");
 		return;
@@ -103,12 +137,8 @@ async function onSubmit(payload: FormSubmitEvent<{ code: string | string[] }>) {
 	<UAuthForm
 		:key="method"
 		:schema="schema"
-		:title="method === 'totp' ? 'Two-Factor Authentication' : 'Use a Recovery Code'"
-		:description="
-			method === 'totp'
-				? 'Enter the 6-digit code from your authenticator app.'
-				: 'Enter one of your recovery codes. Each works once.'
-		"
+		:title="texts.title"
+		:description="texts.description"
 		icon="i-lucide-shield-check"
 		:fields="codeMethods.length ? fields : []"
 		:providers="providers"

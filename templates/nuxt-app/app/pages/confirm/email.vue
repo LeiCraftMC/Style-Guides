@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * Confirm an email address: `/confirm/email?token=…` from the email sent for a new address or to
- * verify the current one. The token is enough, so it works signed in or not, on any device. It
- * confirms on a click, not on load, so a mail scanner that opens the link doesn't use it up.
+ * Confirm an email address: `/confirm/email#token=…` from the email sent for a new address or to
+ * verify the current one (docs/10 › Links with a token). The token is enough, so it works signed
+ * in or not, on any device. It confirms on a click, not on load, so a mail scanner that opens the
+ * link doesn't use it up.
  */
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 
@@ -15,24 +16,33 @@ useSeoMeta({
 	description: "Confirm your email address",
 });
 
-const route = useRoute();
-const token = typeof route.query.token === "string" ? route.query.token : "";
+// Read once the page is mounted: the server never sees the fragment.
+const { token, ready } = useLinkToken();
 
+const toast = useToast();
 const userStore = useUserInfoStore();
 const signedIn = Boolean(useAppCookies().sessionToken.get().value);
 
-const problem = ref<string | null>(token ? null : "This link has no confirmation in it.");
+// What the API refused, if it did.
+const refusal = ref<string | null>(null);
+const problem = computed(() =>
+	// Reloaded, say: the token leaves the address once it is read.
+	ready.value && !token.value ? "This page needs the link from your email." : refusal.value,
+);
 const confirmed = ref(false);
 const loading = ref(false);
 
 async function confirm() {
-	if (loading.value) return;
+	const linkToken = token.value;
+	if (!linkToken || loading.value) return;
 	loading.value = true;
-	const res = await useAPI((api) => api.postAuthEmailConfirm({ body: { token } }), true);
+	const res = await useAPI((api) => api.postAuthEmailConfirm({ body: { token: linkToken } }), true);
 	loading.value = false;
 
 	if (!res.success) {
-		problem.value = res.message;
+		// Anything but a refusal says nothing about the link: the button stays for another try.
+		if (isLinkRefusal(res.code as number)) refusal.value = res.message;
+		else toast.add({ title: "Could not confirm", description: res.message, color: "error" });
 		return;
 	}
 
@@ -49,16 +59,23 @@ async function confirm() {
 			<h1 class="mt-2 text-2xl font-semibold text-white">Confirm your email address</h1>
 		</div>
 
-		<template v-if="problem">
+		<!-- Until the link is read in the browser: the server can't know the token. -->
+		<div v-if="!ready" class="flex flex-col items-center gap-3 py-2 text-slate-300">
+			<UIcon name="i-lucide-loader-circle" class="size-8 animate-spin" />
+			<p>Opening your link…</p>
+		</div>
+
+		<template v-else-if="problem">
 			<UAlert
 				color="error"
 				variant="soft"
 				icon="i-lucide-alert-circle"
-				title="This link can't be used"
+				:title="token ? 'This link can\'t be used' : 'Open the link again'"
 				:description="problem"
 			/>
 			<p class="text-center text-sm text-slate-400">
-				You can ask for a new link in your account settings.
+				{{ token ? "You can" : "If it doesn't work anymore, you can" }} ask for a new link in your
+				account settings.
 			</p>
 		</template>
 

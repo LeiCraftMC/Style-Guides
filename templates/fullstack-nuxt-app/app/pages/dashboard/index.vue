@@ -27,12 +27,12 @@ const { data: apiKeys, loading: loadingApiKeys } = await useAPILazyAsyncData(
 	},
 );
 
-const { data: users, loading: loadingUsers } = await useAPILazyAsyncData(
-	"dashboard-admin-users",
+const { data: userCount, loading: loadingUserCount } = await useAPILazyAsyncData(
+	"dashboard-user-count",
 	async () => {
-		if (!isAdmin.value) return [];
-		const res = await useAPI((api) => api.getAdminUsers({}));
-		return res.success ? res.data : [];
+		if (!isAdmin.value) return 0;
+		const res = await useAPI((api) => api.getAdminUsersList({ query: { limit: 1 } }));
+		return res.success ? res.data.total : 0;
 	},
 );
 
@@ -55,8 +55,8 @@ const stats = computed(() => [
 		? [
 				{
 					label: "Users",
-					value: users.value?.length ?? 0,
-					loading: loadingUsers.value,
+					value: userCount.value ?? 0,
+					loading: loadingUserCount.value,
 					icon: "i-lucide-users",
 					iconColor: "amber" as const,
 				},

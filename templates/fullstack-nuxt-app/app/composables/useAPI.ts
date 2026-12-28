@@ -3,9 +3,10 @@
  *
  * On the server it calls the SDK with a client of its own that carries the session cookie's token;
  * on the client it reads the session cookie, applies it to the generated client via
- * `updateAPIClient`, redirects to `/auth/login` on a missing or 401 token, and always returns the
- * backend's `{ success, code, message, data }` envelope (errors are normalized into the envelope,
- * never thrown). Callers branch on `result.success`. See docs/07-state-and-data.md.
+ * `updateAPIClient`, redirects to `/auth/login` on a missing or 401 token (a 401 also drops the
+ * session cookies, "Remember me" included, unless they hold another token by then), and always
+ * returns the backend's `{ success, code, message, data }` envelope (errors are normalized into the
+ * envelope, never thrown). Callers branch on `result.success`. See docs/07-state-and-data.md.
  */
 import { createClient, createConfig } from "@/api-client/client";
 import * as baseAPIClient from "@/api-client/sdk.gen";
@@ -143,26 +144,34 @@ export async function useAPI<TReturn>(
 	try {
 		if (import.meta.server) {
 			const sessionToken = useAppCookies().sessionToken.get().value;
-			return await handler(createRequestAPIClient(sessionToken ?? null));
+			return answered(await handler(createRequestAPIClient(sessionToken ?? null)));
 		} else if (import.meta.client) {
-			const sessionToken = useAppCookies().sessionToken.get();
+			const cookies = useAppCookies();
+			const readToken = () => cookies.sessionToken.get().value || null;
+			const sentToken = readToken();
 
-			if (sessionToken.value) {
-				updateAPIClient(sessionToken.value);
-			} else {
-				updateAPIClient(null);
-				if (!disableAuthRedirect) {
-					await navigateTo(`/auth/login?url=${encodeURIComponent(useRoute().fullPath)}`);
-				}
+			updateAPIClient(sentToken);
+			if (!sentToken && !disableAuthRedirect) {
+				await navigateTo(loginPathFor(useRoute().fullPath));
 			}
 
-			const result = await handler(baseAPIClient);
+			const result = answered(await handler(baseAPIClient));
 
-			if ((result as any)?.success === false && (result as any)?.code === 401) {
+			// Only while the cookie holds the token this request was sent with: a password change or a
+			// first second factor replaces it, also from another tab (docs/10 › Session rotation), and
+			// a late 401 for the old one must not end the session.
+			if (
+				(result as any)?.success === false &&
+				(result as any)?.code === 401 &&
+				readToken() === sentToken
+			) {
 				updateAPIClient(null);
-				sessionToken.value = null;
-				if (!disableAuthRedirect) {
-					await navigateTo(`/auth/login?url=${encodeURIComponent(useRoute().fullPath)}`);
+				await cookies.sessionToken.set(null);
+				// "Remember me" belonged to the session that just ended.
+				await cookies.sessionRemember.set(null);
+				// Without a token it went to the login before the request.
+				if (sentToken && !disableAuthRedirect) {
+					await navigateTo(loginPathFor(useRoute().fullPath));
 				}
 			}
 			return result;
@@ -177,6 +186,12 @@ export async function useAPI<TReturn>(
 			data: null,
 		} as const;
 	}
+}
+
+/** A proxy that can't reach the API may answer with an empty body: an error like any other, then. */
+function answered<TReturn>(result: TReturn): TReturn {
+	if (result === undefined || result === null) throw new Error("The API didn't answer.");
+	return result;
 }
 
 /**

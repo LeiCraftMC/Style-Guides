@@ -1,5 +1,8 @@
 /**
- * auth.global.ts — session-aware route guard.
+ * auth.global.ts — session-aware route guard. `routeGuardRedirect` (`app/utils/routeGuard.ts`)
+ * decides where a navigation goes; this loads the user it needs and drops a token the API no
+ * longer takes (a 401). When the account can't be loaded for another reason (the API is down, say),
+ * the session stays, and a protected page answers with a 503 error page.
  *
  * Tune the constants below per project:
  * - `/auth/*` is for signed-out users; a valid session is sent on to `HOME_ROUTE`.
@@ -12,13 +15,21 @@
  *   (`second_factor_setup_required`, from `AUTH_REQUIRE_2FA`).
  * - `ONBOARDING_ROUTE` needs a session; with `REQUIRE_ONBOARDING`, signed-in users who haven't
  *   completed it (`onboarding_completed` from `GET /account`) are sent there before any other
- *   protected page, with that page in `?url=` to continue to.
- * - Everything else (landing page, marketing pages) is public.
+ *   protected page, with that page in `?url=` to continue to. A restricted session (the two routes
+ *   above) goes to its route first.
+ * - Everything else (landing page, marketing pages) is public, and so, whatever is set here, are the
+ *   pages that emailed links and providers open (`/invitation`, `/confirm/*`, `/oidc/callback/*`).
  *
  * Login-only app without a public landing page: `PROTECTED_PREFIXES = ["/"]`, `HOME_ROUTE = "/"`.
  * See docs/10-auth.md.
  */
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import {
+	type RouteGuardSettings,
+	type RouteGuardUser,
+	routeAccess,
+	routeGuardRedirect,
+} from "~/utils/routeGuard";
 
 const HOME_ROUTE = "/dashboard";
 const PROTECTED_PREFIXES = ["/dashboard"];
@@ -29,64 +40,52 @@ const PASSWORD_CHANGE_ROUTE = "/dashboard/settings/security";
 const SECOND_FACTOR_SETUP_ROUTE = "/dashboard/settings/security";
 const REQUIRE_ONBOARDING = true;
 
-function hasPrefix(path: string, prefixes: string[]) {
-	return prefixes.some(
-		(prefix) => prefix === "/" || path === prefix || path.startsWith(`${prefix}/`),
-	);
-}
+const SETTINGS: RouteGuardSettings = {
+	homeRoute: HOME_ROUTE,
+	protectedPrefixes: PROTECTED_PREFIXES,
+	adminPrefixes: ADMIN_PREFIXES,
+	publicRoutes: PUBLIC_ROUTES,
+	onboardingRoute: ONBOARDING_ROUTE,
+	passwordChangeRoute: PASSWORD_CHANGE_ROUTE,
+	secondFactorSetupRoute: SECOND_FACTOR_SETUP_ROUTE,
+	requireOnboarding: REQUIRE_ONBOARDING,
+};
 
 export default defineNuxtRouteMiddleware(async (to) => {
-	const sessionToken = useAppCookies().sessionToken;
-	const token = sessionToken.get().value;
+	const cookies = useAppCookies();
 	const store = useUserInfoStore();
 
-	if (hasPrefix(to.path, ["/auth"])) {
-		if (!token) return;
-		if (store.isValid(await store.use())) return navigateTo(HOME_ROUTE);
-
-		// Token exists but is invalid or expired: clear it and stay on the auth page.
-		sessionToken.set(null);
-		return;
+	// With a session cookie, load the user here, once, so the layout and the page don't both
+	// request it at the same time (on public pages too, for the header).
+	let user: RouteGuardUser | null = null;
+	const access = routeAccess(to.path, SETTINGS);
+	const token = cookies.sessionToken.get().value;
+	if (!token) {
+		// The session ended (in another tab, say): the header must not go on showing its user.
+		await store.clear();
+	} else {
+		const loaded = await store.use();
+		if (store.isValid(loaded)) {
+			user = loaded.value;
+		} else if (store.loadFailed.value) {
+			if (access === "protected") {
+				return abortNavigation(
+					createError({
+						statusCode: 503,
+						statusMessage: "Service Unavailable",
+						message: "Your account couldn't be loaded. You are still signed in: try again in a moment.",
+						fatal: true,
+					}),
+				);
+			}
+		} else if (access !== "public" && cookies.sessionToken.get().value === token) {
+			// The API doesn't take the token (expired, or ended elsewhere): drop it, unless the session
+			// got a new one meanwhile.
+			await cookies.sessionToken.set(null);
+			await cookies.sessionRemember.set(null);
+		}
 	}
 
-	if (
-		!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE]) ||
-		SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)
-	) {
-		// Public page. With a session, load the user here, once, so the layout and the page don't
-		// both request it at the same time.
-		if (token) await store.use();
-		return;
-	}
-
-	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
-	if (!token) return navigateTo(loginRoute);
-
-	const user = await store.use();
-	if (!store.isValid(user)) {
-		sessionToken.set(null);
-		return navigateTo(loginRoute);
-	}
-
-	if (user.value.password_change_required) {
-		if (to.path !== PASSWORD_CHANGE_ROUTE) return navigateTo(PASSWORD_CHANGE_ROUTE);
-	} else if (user.value.second_factor_setup_required && to.path !== SECOND_FACTOR_SETUP_ROUTE) {
-		return navigateTo(SECOND_FACTOR_SETUP_ROUTE);
-	}
-
-	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
-	// page marks onboarding complete when the user finishes or skips it. Only an explicit `false`
-	// gates: a backend that doesn't send the flag (older, or unreadable preference) skips the gate
-	// instead of sending every user to `/welcome`.
-	if (
-		REQUIRE_ONBOARDING &&
-		to.path !== ONBOARDING_ROUTE &&
-		user.value.onboarding_completed === false
-	) {
-		return navigateTo({ path: ONBOARDING_ROUTE, query: { url: to.fullPath } });
-	}
-
-	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
-		return navigateTo(HOME_ROUTE);
-	}
+	const redirect = routeGuardRedirect(to, user, SETTINGS);
+	if (redirect !== null) return navigateTo(redirect);
 });

@@ -4,7 +4,7 @@
  * With `userId`, only entries by or about that user (the user detail page's activity tab).
  */
 import type { TableColumn } from "@nuxt/ui";
-import type { AuditLogEntry, AuditLogQuery } from "~/utils/types";
+import type { AuditLogEntry, AuditLogQuery } from "~/utils/featureTypes";
 
 const props = defineProps<{
 	userId?: number;
@@ -60,13 +60,18 @@ function buildQuery(before: number | null): AuditLogQuery {
 const entries = ref<AuditLogEntry[]>([]);
 const nextCursor = ref<number | null>(null);
 const loading = ref(false);
+// Counts the loads: an answer that arrives after a newer load started is dropped, so a slow page for
+// an old filter can't replace or extend the entries of the current one.
+let latestLoad = 0;
 
 /** Load the first page, or with `more` the page after the entries shown. */
 async function load(more = false) {
+	const cursor = more ? nextCursor.value : null;
+	if (more && cursor === null) return;
+	const thisLoad = ++latestLoad;
 	loading.value = true;
-	const res = await useAPI((api) =>
-		api.getAdminAuditLog({ query: buildQuery(more ? nextCursor.value : null) }),
-	);
+	const res = await useAPI((api) => api.getAdminAuditLog({ query: buildQuery(cursor) }));
+	if (thisLoad !== latestLoad) return;
 	loading.value = false;
 
 	if (!res.success) {
@@ -77,7 +82,16 @@ async function load(more = false) {
 	nextCursor.value = res.data.next_cursor;
 }
 
-watch(filters, () => load(), { deep: true });
+// Another filter starts again at its first page: the shown entries and the cursor were the old one's.
+watch(
+	[filters, () => props.userId],
+	() => {
+		entries.value = [];
+		nextCursor.value = null;
+		load();
+	},
+	{ deep: true },
+);
 onMounted(() => load());
 
 function actorLabel(entry: AuditLogEntry) {

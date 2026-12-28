@@ -13,10 +13,11 @@ const links = computed<NavigationMenuItem[]>(() => [
 
 const profileLabel = computed(() => user.value?.display_name || user.value?.username || "Profile");
 
+// Back to this page after signing in, unless it only works with the link that opened it.
 const loginRoute = computed(() =>
-	route.path.startsWith("/auth")
+	route.path.startsWith("/auth") || isLinkPage(route.path)
 		? "/auth/login"
-		: `/auth/login?url=${encodeURIComponent(route.fullPath)}`,
+		: loginPathFor(route.fullPath),
 );
 </script>
 

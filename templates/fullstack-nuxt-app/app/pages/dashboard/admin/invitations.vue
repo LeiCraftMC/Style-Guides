@@ -2,7 +2,7 @@
 import type { FormSubmitEvent, TableColumn } from "@nuxt/ui";
 import type { z } from "zod";
 import { zPostAdminInvitationsBody } from "~/api-client/zod.gen";
-import type { Invitation, InvitationDelivery, InvitationListQuery } from "~/utils/types";
+import type { Invitation, InvitationDelivery, InvitationListQuery } from "~/utils/featureTypes";
 
 // Admin-only: `auth.global.ts` redirects non-admins away from /dashboard/admin/*.
 definePageMeta({
@@ -18,6 +18,9 @@ const toast = useToast();
 // Invited accounts sign in with a password, so invitations are off without password sign-in.
 const { data: authMethods } = await useAuthMethods();
 const localLogin = computed(() => authMethods.value?.local_login !== false);
+// Inviting an admin, also again, needs the acting admin's second factor confirmed (docs/10 › Account
+// states and user management): asked for when the API wants it, over the open form.
+const { withConfirmation } = useSecondFactorConfirmation();
 
 const columns: TableColumn<Invitation>[] = [
 	{ accessorKey: "email", header: "Email" },
@@ -58,6 +61,7 @@ const { data, loading, refresh } = await useAPILazyAsyncData("admin-invitations"
 });
 
 watch(query, () => refresh(), { deep: true });
+usePageInRange(data, page, PAGE_SIZE);
 
 // The link, when an invitation couldn't be emailed.
 const linkOpen = ref(false);
@@ -95,7 +99,9 @@ const validityOptions = [1, 3, 7, 14, 30].map((days) => ({
 }));
 
 async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
-	const res = await useAPI((api) => api.postAdminInvitations({ body: event.data }));
+	const res = await withConfirmation(() =>
+		useAPI((api) => api.postAdminInvitations({ body: event.data })),
+	);
 	if (!res.success) {
 		toast.add({ title: "Invitation failed", description: res.message, color: "error" });
 		return;
@@ -107,8 +113,10 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 }
 
 async function resend(invitation: Invitation) {
-	const res = await useAPI((api) =>
-		api.postAdminInvitationsByInvitationIdResend({ path: { invitationId: invitation.id } }),
+	const res = await withConfirmation(() =>
+		useAPI((api) =>
+			api.postAdminInvitationsByInvitationIdResend({ path: { invitationId: invitation.id } }),
+		),
 	);
 	if (!res.success) {
 		toast.add({ title: "Sending failed", description: res.message, color: "error" });
@@ -228,6 +236,7 @@ async function onRevoke() {
 										size="xs"
 										variant="ghost"
 										color="neutral"
+										loading-auto
 										@click="resend(row.original)"
 									/>
 									<UButton
@@ -279,7 +288,7 @@ async function onRevoke() {
 
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="createOpen = false" />
-				<UButton type="submit" label="Send invitation" color="primary" />
+				<UButton type="submit" label="Send invitation" color="primary" loading-auto />
 			</div>
 		</UForm>
 	</DashboardModal>

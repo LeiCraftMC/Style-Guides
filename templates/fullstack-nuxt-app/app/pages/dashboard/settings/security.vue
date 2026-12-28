@@ -3,7 +3,7 @@ import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { zPutAccountPasswordBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
-import type { AccountSession } from "~/utils/types";
+import type { AccountSession } from "~/utils/featureTypes";
 
 const toast = useToast();
 
@@ -18,15 +18,19 @@ const secondFactorSetupRequired = computed(
 	() => !passwordChangeRequired.value && user.value?.second_factor_setup_required === true,
 );
 const restricted = computed(() => passwordChangeRequired.value || secondFactorSetupRequired.value);
-// An account that signs in with a passkey or a provider may have no password yet: it sets one
-// without the current one, after a recent sign-in (docs/10 › Accounts without a password).
+// An account that signs in with a passkey or a provider may have no password yet: it sets one.
 const hasPassword = computed(() => user.value?.has_password !== false);
-// Without password sign-in (AUTH_LOCAL_LOGIN) a password only confirms changes; an account without
-// one doesn't need one.
+// Whether changes ask for the current password. If not (there is none, or password sign-in is off),
+// a recent sign-in confirms them (docs/10 › Accounts without a password).
+const asksPassword = computed(() => user.value?.asks_current_password !== false);
+// Without password sign-in (AUTH_LOCAL_LOGIN) a password does nothing: an account without one
+// doesn't need one.
 const { data: authMethods } = await useAuthMethods();
 const localLogin = computed(() => authMethods.value?.local_login !== false);
 
-const { ensure: ensureSecondFactor } = useSecondFactorConfirmation();
+const { ensure: ensureSecondFactor, withConfirmation } = useSecondFactorConfirmation();
+const { ask: askPassword } = useCurrentPassword();
+const { replaceSessionToken, signOut, signInAgainAction } = useSignIn();
 
 const passwordSchema = z.object({
 	current_password: z.string().optional(),
@@ -45,7 +49,7 @@ const password = reactive<Partial<PasswordSchema>>({
 
 function validate(state: Partial<PasswordSchema>): FormError[] {
 	const errors: FormError[] = [];
-	if (hasPassword.value && !state.current_password) {
+	if (asksPassword.value && !state.current_password) {
 		errors.push({ name: "current_password", message: "Current Password is required" });
 	}
 	if (
@@ -70,20 +74,13 @@ function validate(state: Partial<PasswordSchema>): FormError[] {
 
 const passwordLoading = ref(false);
 
-/** Drop the local session after the server invalidated it. */
-async function endSession(redirectTo: string) {
-	await useUserInfoStore().clear();
-	useAppCookies().sessionToken.set(null);
-	await navigateTo(redirectTo);
-}
-
 async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 	passwordLoading.value = true;
 
 	const result = await useAPI((api) =>
 		api.putAccountPassword({
 			body: {
-				current_password: hasPassword.value ? event.data.current_password : undefined,
+				current_password: asksPassword.value ? event.data.current_password : undefined,
 				new_password: event.data.new_password,
 			},
 		}),
@@ -92,10 +89,16 @@ async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 	passwordLoading.value = false;
 
 	if (result.success) {
+		// This session got a new token, and the old one stopped working: keep it before anything
+		// else asks the API (docs/10 › Session rotation).
+		if (result.data.session_token) await replaceSessionToken(result.data.session_token);
 		const wasRequired = passwordChangeRequired.value;
 		toast.add({
 			title: "Password updated",
-			description: "Your other sessions were signed out; this one stays signed in.",
+			// The temporary password deleted the API keys already.
+			description: wasRequired
+				? "Your own password replaced the temporary one."
+				: "Your other sessions were signed out; this one stays signed in. Your API keys keep working: review them under API Keys.",
 			icon: "i-lucide-check",
 			color: "success",
 		});
@@ -116,6 +119,7 @@ async function onPasswordSubmit(event: FormSubmitEvent<PasswordSchema>) {
 			description: result.message || "An error occurred while updating your password.",
 			icon: "i-lucide-alert-circle",
 			color: "error",
+			actions: signInAgainAction(result.message),
 		});
 	}
 }
@@ -184,19 +188,12 @@ async function openDeleteAccount() {
 	if (await ensureSecondFactor()) deleteConfirmOpen.value = true;
 }
 
+/**
+ * Once "DELETE" is typed: the current password, or where none is asked for a recent sign-in, then
+ * the deletion. Cancelling the password prompt closes the confirmation too.
+ */
 async function onDeleteAccount() {
-	const result = await useAPI((api) => api.deleteAccount({}));
-
-	if (!result.success) {
-		toast.add({
-			title: "Error",
-			description: result.message || "An error occurred while deleting your account.",
-			icon: "i-lucide-alert-circle",
-			color: "error",
-		});
-		// Throwing keeps the delete modal open (see DashboardDeleteModal).
-		throw new Error(result.message);
-	}
+	if (!(await askPassword("Delete your account", deleteAccount))) return;
 
 	toast.add({
 		title: "Account deleted",
@@ -204,7 +201,26 @@ async function onDeleteAccount() {
 		icon: "i-lucide-check",
 		color: "success",
 	});
-	await endSession("/");
+	// The API ended the sessions with the account.
+	await signOut({ callApi: false });
+	await navigateTo("/");
+}
+
+async function deleteAccount(currentPassword: string | undefined) {
+	// `{}` without a password: the body is always sent.
+	const result = await withConfirmation(() =>
+		useAPI((api) => api.postAccountDelete({ body: { current_password: currentPassword } })),
+	);
+	if (result.success) return true;
+
+	toast.add({
+		title: "Could not delete your account",
+		description: result.message || "An error occurred while deleting your account.",
+		icon: "i-lucide-alert-circle",
+		color: "error",
+		actions: signInAgainAction(result.message),
+	});
+	return false;
 }
 </script>
 
@@ -237,7 +253,7 @@ async function onDeleteAccount() {
 			:title="hasPassword ? 'Change Password' : 'Set a Password'"
 			:description="
 				!localLogin
-					? 'Your password confirms changes to your account; signing in with it is turned off.'
+					? 'Signing in with a password is turned off, so yours isn\'t used at the moment.'
 					: hasPassword
 						? 'Update your password to keep your account secure'
 						: 'Your account has no password yet. Set one to also sign in with it.'
@@ -252,7 +268,7 @@ async function onDeleteAccount() {
 				@submit="onPasswordSubmit"
 			>
 				<UFormField
-					v-if="hasPassword"
+					v-if="asksPassword"
 					name="current_password"
 					label="Current Password"
 					description="Enter your current password to verify."
@@ -345,6 +361,7 @@ async function onDeleteAccount() {
 						color="neutral"
 						variant="soft"
 						size="sm"
+						loading-auto
 						@click="signOutSession(session)"
 					/>
 				</div>
@@ -357,6 +374,7 @@ async function onDeleteAccount() {
 					color="neutral"
 					variant="soft"
 					:disabled="otherSessions.length === 0"
+					loading-auto
 					@click="signOutOtherSessions"
 				/>
 			</div>

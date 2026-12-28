@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { AuthFormField, FormSubmitEvent } from "@nuxt/ui";
+import { useEventListener } from "@vueuse/core";
 import * as z from "zod";
+import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { PasskeyOutcome } from "~/composables/usePasskeys";
-import type { LoginSession, PendingSignIn } from "~/utils/types";
+import type { PendingSignIn } from "~/utils/featureTypes";
+import type { LoginSession } from "~/utils/types";
 
 definePageMeta({
 	layout: "auth",
@@ -42,7 +45,7 @@ const passwordFields: AuthFormField[] = [
 		type: "text",
 		label: "Username",
 		placeholder: "Enter your username",
-		// "webauthn": the browser also offers the user's passkeys here (see `onMounted`).
+		// "webauthn": the browser also offers the user's passkeys here (`offerAutofill`).
 		autocomplete: "username webauthn",
 		required: true,
 	},
@@ -80,32 +83,49 @@ async function onPasskeyOutcome(outcome: PasskeyOutcome<LoginSession>) {
 	if (outcome.status === "done") {
 		await finish(outcome.data, { remember: rememberChecked(), redirect: redirectUrl });
 	} else if (outcome.status === "failed") {
-		fail(outcome.message);
+		await fail(outcome.message);
 	}
 }
 
-function fail(message: string) {
-	toast.add({
-		title: "Sign-in Failed",
-		description: message,
-		icon: "i-lucide-alert-circle",
-		color: "error",
-	});
+async function fail(message: string, title = "Sign-in Failed") {
+	// Another tab signed in meanwhile, and the API refuses a second sign-in: go on as that user.
+	const userStore = useUserInfoStore();
+	if (userStore.isValid(await userStore.use())) {
+		await navigateTo(redirectUrl, { replace: true });
+		return;
+	}
+	toast.add({ title, description: message, icon: "i-lucide-alert-circle", color: "error" });
+}
+
+/** Offer the passkeys in the username field until one signs in, or another prompt replaces it. */
+async function offerAutofill() {
+	if (!(await passkeys.isAutofillSupported())) return;
+	const outcome = await passkeys.signInByAutofill();
+	await onPasskeyOutcome(outcome);
+	if (outcome.status === "failed") await offerAutofill();
+}
+
+async function signInWithPasskey() {
+	const outcome = await passkeys.signIn();
+	await onPasskeyOutcome(outcome);
+	// The button's prompt replaced the autofill.
+	if (outcome.status !== "done") void offerAutofill();
 }
 
 onBeforeUnmount(() => passkeys.cancel());
 
-onMounted(async () => {
+onMounted(() => {
 	passkeysSupported.value = passkeys.isSupported();
-	// Waits until the user picks a passkey in the username field; a button press cancels it.
-	if (await passkeys.isAutofillSupported()) {
-		await onPasskeyOutcome(await passkeys.signIn(true));
-	}
+	void offerAutofill();
 });
 
 // Providers (docs/10 › Sign-in with a provider): the browser goes there and comes back to
 // /oidc/callback/<provider>, which finishes the sign-in.
 const startingProvider = ref<string | null>(null);
+// Going back from there can show this page as it was left, with the button still waiting.
+useEventListener("pageshow", () => {
+	startingProvider.value = null;
+});
 
 async function signInWithProvider(provider: string) {
 	startingProvider.value = provider;
@@ -115,7 +135,7 @@ async function signInWithProvider(provider: string) {
 	});
 	if (failure !== null) {
 		startingProvider.value = null;
-		fail(failure);
+		await fail(failure);
 	}
 }
 
@@ -127,7 +147,7 @@ const signInButtons = computed(() => [
 					icon: "i-lucide-key-round",
 					color: "neutral" as const,
 					variant: "subtle" as const,
-					onClick: async () => onPasskeyOutcome(await passkeys.signIn()),
+					onClick: signInWithPasskey,
 				},
 			]
 		: []),
@@ -156,14 +176,9 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 
 	if (!result.success) {
 		const invalidCredentials = (result.code as number) === 401;
-		toast.add({
-			title: invalidCredentials ? "Invalid Username or Password" : "Login Failed",
-			description: invalidCredentials
-				? "Please check your credentials and try again."
-				: result.message || "An error occurred during login. Please try again later.",
-			icon: "i-lucide-alert-circle",
-			color: "error",
-		});
+		await (invalidCredentials
+			? fail("Please check your credentials and try again.", "Invalid Username or Password")
+			: fail(result.message || "An error occurred during login. Please try again later."));
 		return;
 	}
 
@@ -181,6 +196,11 @@ const pending = ref<PendingSignIn | null>(null);
 
 async function onSecondFactor(session: LoginSession, usedRecoveryCode: boolean) {
 	await finish(session, { remember: remember.value, redirect: redirectUrl, usedRecoveryCode });
+}
+
+function backToPassword() {
+	pending.value = null;
+	void offerAutofill();
 }
 </script>
 
@@ -227,6 +247,6 @@ async function onSecondFactor(session: LoginSession, usedRecoveryCode: boolean) 
 		:pending="pending"
 		restart-label="Back to the password"
 		@done="onSecondFactor"
-		@restart="pending = null"
+		@restart="backToPassword"
 	/>
 </template>

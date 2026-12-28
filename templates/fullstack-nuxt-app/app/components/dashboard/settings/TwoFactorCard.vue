@@ -3,15 +3,17 @@
  * The two-factor section of the security settings (docs/10 › Two-factor authentication,
  * › Passkeys): passkeys, the authenticator app, and the recovery codes. Each change needs the
  * current password, and an existing second factor confirmed first (`useCurrentPassword`). Emits
- * `changed` after the account's second factors changed.
+ * `changed` after the account's second factors changed, once new recovery codes are put away.
  */
 import { renderSVG } from "uqr";
-import type { AccountPasskey, TwoFactorStatus } from "~/utils/types";
+import type { AccountPasskey, TwoFactorStatus } from "~/utils/featureTypes";
 
 const emit = defineEmits<{ changed: [] }>();
 
 const toast = useToast();
 const { ask: askPassword } = useCurrentPassword();
+const { withConfirmation } = useSecondFactorConfirmation();
+const { replaceSessionToken, signInAgainAction } = useSignIn();
 const passkeys = usePasskeys();
 
 const { data: status, refresh: refreshStatus } = await useAPILazyAsyncData<TwoFactorStatus | null>(
@@ -49,7 +51,41 @@ async function refresh() {
 }
 
 function fail(title: string, message: string) {
-	toast.add({ title, description: message, icon: "i-lucide-alert-circle", color: "error" });
+	toast.add({
+		title,
+		description: message,
+		icon: "i-lucide-alert-circle",
+		color: "error",
+		actions: signInAgainAction(message),
+	});
+}
+
+/**
+ * After a passkey or the authenticator app was added. The account's first second factor also
+ * signs out the other sessions, gives this one a new token (the old one stops working, so it is
+ * kept before anything else asks the API), and creates recovery codes. The page hears of the change
+ * only once the codes are put away: it may move on then (a required setup goes to the dashboard),
+ * which would close their dialog.
+ */
+async function secondFactorAdded(
+	title: string,
+	added: { session_token?: string | null; recovery_codes?: string[] | null },
+) {
+	if (added.session_token) await replaceSessionToken(added.session_token);
+	toast.add({
+		title,
+		// API keys don't use the second factor, so they keep working.
+		description: added.session_token
+			? "Your other sessions were signed out; this one stays signed in. Your API keys keep working: review them under API Keys."
+			: undefined,
+		icon: "i-lucide-check",
+		color: "success",
+	});
+	// Before anything is loaded: a slow answer must not cost the user the codes.
+	const codesPutAway = added.recovery_codes && showRecoveryCodes(added.recovery_codes);
+	await refresh();
+	await codesPutAway;
+	emit("changed");
 }
 
 // --- Passkeys ---
@@ -57,27 +93,28 @@ function fail(title: string, message: string) {
 function addPasskey() {
 	return askPassword("Add a passkey", async (password) => {
 		// A name to tell it apart later; it can be changed.
-		const outcome = await passkeys.add(password, describeUserAgent(navigator.userAgent));
+		const name = describeUserAgent(navigator.userAgent);
+		const outcome = await withConfirmation(() => passkeys.add(password, name));
 		if (outcome.status === "cancelled") return false;
 		if (outcome.status === "failed") {
 			fail("Could not add the passkey", outcome.message);
 			return false;
 		}
-		toast.add({ title: "Passkey added", icon: "i-lucide-check", color: "success" });
-		if (outcome.data.recovery_codes) recoveryCodes.value = outcome.data.recovery_codes;
-		await refresh();
-		emit("changed");
+		// Not awaited: the password prompt closes now, and the recovery codes follow.
+		void secondFactorAdded("Passkey added", outcome.data);
 		return true;
 	});
 }
 
 function removePasskey(passkey: AccountPasskey) {
 	return askPassword(`Remove "${passkey.name}"`, async (password) => {
-		const res = await useAPI((api) =>
-			api.postAccountPasskeysByPasskeyIdRemove({
-				path: { passkeyId: passkey.id },
-				body: { current_password: password },
-			}),
+		const res = await withConfirmation(() =>
+			useAPI((api) =>
+				api.postAccountPasskeysByPasskeyIdRemove({
+					path: { passkeyId: passkey.id },
+					body: { current_password: password },
+				}),
+			),
 		);
 		if (!res.success) {
 			fail("Could not remove the passkey", res.message);
@@ -122,8 +159,8 @@ async function submitRename() {
 
 function setUpTotp() {
 	return askPassword("Set up an authenticator app", async (password) => {
-		const res = await useAPI((api) =>
-			api.postAccount2FaTotp({ body: { current_password: password } }),
+		const res = await withConfirmation(() =>
+			useAPI((api) => api.postAccount2FaTotp({ body: { current_password: password } })),
 		);
 		if (!res.success) {
 			fail("Setup failed", res.message);
@@ -138,8 +175,8 @@ function setUpTotp() {
 
 function removeTotp() {
 	return askPassword("Remove the authenticator app", async (password) => {
-		const res = await useAPI((api) =>
-			api.postAccount2FaTotpDisable({ body: { current_password: password } }),
+		const res = await withConfirmation(() =>
+			useAPI((api) => api.postAccount2FaTotpDisable({ body: { current_password: password } })),
 		);
 		if (!res.success) {
 			fail("Could not remove the app", res.message);
@@ -175,23 +212,27 @@ async function confirmSetup() {
 	);
 	setupLoading.value = false;
 	if (!res.success) {
+		// 409: the setup expired (after 15 minutes) or is gone. Its QR code is no use anymore: the
+		// setup starts again from "Set up".
+		if ((res.code as number) === 409) {
+			setup.value = null;
+			fail("Setup failed", res.message);
+			return;
+		}
 		setupError.value = res.message;
 		return;
 	}
 
 	setup.value = null;
-	toast.add({ title: "Authenticator app set up", icon: "i-lucide-check", color: "success" });
-	if (res.data.recovery_codes) recoveryCodes.value = res.data.recovery_codes;
-	await refresh();
-	emit("changed");
+	await secondFactorAdded("Authenticator app set up", res.data);
 }
 
 // --- Recovery codes, shown once after they are created ---
 
 function renewRecoveryCodes() {
 	return askPassword("New recovery codes", async (password) => {
-		const res = await useAPI((api) =>
-			api.postAccount2FaRecoveryCodes({ body: { current_password: password } }),
+		const res = await withConfirmation(() =>
+			useAPI((api) => api.postAccount2FaRecoveryCodes({ body: { current_password: password } })),
 		);
 		if (!res.success) {
 			fail("Could not create new codes", res.message);
@@ -204,16 +245,40 @@ function renewRecoveryCodes() {
 }
 
 const recoveryCodes = ref<string[] | null>(null);
+// Resolves the promise of `showRecoveryCodes` once the dialog is closed.
+let recoveryCodesClosed: (() => void) | null = null;
 const recoveryCodesOpen = computed({
 	get: () => recoveryCodes.value !== null,
 	set: (open) => {
-		if (!open) recoveryCodes.value = null;
+		if (open) return;
+		recoveryCodes.value = null;
+		recoveryCodesClosed?.();
+		recoveryCodesClosed = null;
 	},
 });
 
+/** Show new recovery codes; resolves once the user closed the dialog. */
+function showRecoveryCodes(codes: string[]) {
+	recoveryCodes.value = codes;
+	return new Promise<void>((resolve) => {
+		recoveryCodesClosed = resolve;
+	});
+}
+
 async function copyRecoveryCodes() {
-	await navigator.clipboard.writeText(recoveryCodes.value?.join("\n") ?? "");
-	toast.add({ title: "Recovery codes copied", color: "success" });
+	try {
+		// Browsers offer the clipboard only to secure pages: it is missing on plain HTTP.
+		await navigator.clipboard.writeText(recoveryCodes.value?.join("\n") ?? "");
+		toast.add({ title: "Recovery codes copied", color: "success" });
+	} catch {
+		toast.add({
+			title: "Could not copy the codes",
+			description:
+				"This page can't use the clipboard (it needs HTTPS). Download the codes or write them down.",
+			icon: "i-lucide-alert-circle",
+			color: "error",
+		});
+	}
 }
 
 function downloadRecoveryCodes() {
@@ -223,7 +288,8 @@ function downloadRecoveryCodes() {
 	link.href = url;
 	link.download = "recovery-codes.txt";
 	link.click();
-	URL.revokeObjectURL(url);
+	// The download starts after `click()` returns; revoking the URL right away can cancel it.
+	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 </script>
 
@@ -373,7 +439,14 @@ function downloadRecoveryCodes() {
 		</div>
 	</DashboardModal>
 
-	<DashboardModal v-model:open="recoveryCodesOpen" title="Your recovery codes" icon="i-lucide-life-buoy">
+	<!-- Shown only once: a click outside or Escape must not close it before they are saved. -->
+	<DashboardModal
+		v-model:open="recoveryCodesOpen"
+		title="Your recovery codes"
+		icon="i-lucide-life-buoy"
+		:dismissible="false"
+		:close="false"
+	>
 		<div class="space-y-4">
 			<UAlert
 				color="warning"

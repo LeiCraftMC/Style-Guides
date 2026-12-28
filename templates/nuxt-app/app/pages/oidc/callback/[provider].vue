@@ -6,7 +6,8 @@
  * comes back signed in.
  */
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
-import type { LoginSession, PendingSignIn } from "~/utils/types";
+import type { PendingSignIn } from "~/utils/featureTypes";
+import type { LoginSession } from "~/utils/types";
 
 definePageMeta({
 	layout: "auth",
@@ -18,9 +19,10 @@ useSeoMeta({
 });
 
 const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const oidc = useOIDC();
-const { finish } = useSignIn();
+const { finish, signOut } = useSignIn();
 const userStore = useUserInfoStore();
 
 const provider = String(route.params.provider);
@@ -31,13 +33,19 @@ const pending = ref<PendingSignIn | null>(null);
 const options = { remember: false, redirect: "/dashboard" };
 
 onMounted(async () => {
+	// The provider's answer as it came; the API checks it.
 	const query = window.location.search;
-	// The code in the query works once: a reload mustn't send it again.
-	window.history.replaceState(window.history.state, "", window.location.pathname);
+	// Its code works once and must not end up in another address: not in this history entry (a
+	// reload would send it again) and not in a login link's `?url=`. Through the router, which would
+	// otherwise write the old address back at its next navigation; the API calls below don't
+	// redirect on a 401 either.
+	await router.replace({ path: route.path, query: {}, hash: "" });
 
 	const flow = oidc.takeFlow(provider);
 	if (!flow) {
-		error.value = "This sign-in has expired or was started in another tab. Start again.";
+		// Signed in, only a link can have been on its way.
+		if (userStore.isValid(await userStore.use())) purpose.value = "link";
+		error.value = "This has expired or was started in another tab. Start again.";
 		return;
 	}
 	purpose.value = flow.purpose;
@@ -45,9 +53,22 @@ onMounted(async () => {
 	const body = { query, binding: flow.binding };
 
 	if (flow.purpose === "link") {
-		const res = await useAPI((api) =>
-			api.postAccountOidcByProviderCallback({ path: { provider }, body }),
+		const res = await useAPI(
+			(api) => api.postAccountOidcByProviderCallback({ path: { provider }, body }),
+			true,
 		);
+		if ((res.code as number) === 401) {
+			// The session ended while the browser was at the provider: sign in, then link again.
+			await signOut({ callApi: false });
+			toast.add({
+				title: "Your session ended",
+				description: "Sign in again, then link the provider once more.",
+				icon: "i-lucide-log-in",
+				color: "warning",
+			});
+			await navigateTo({ path: "/auth/login", query: { url: flow.redirect } }, { replace: true });
+			return;
+		}
 		if (!res.success) {
 			error.value = res.message;
 			return;
@@ -60,13 +81,14 @@ onMounted(async () => {
 			icon: "i-lucide-check",
 			color: "success",
 		});
-		await navigateTo(flow.redirect);
+		// Instead of this page: it has nothing left to do when the visitor goes back to it.
+		await navigateTo(flow.redirect, { replace: true });
 		return;
 	}
 
 	// Signed in meanwhile, e.g. in another tab: nothing left to do.
 	if (userStore.isValid(await userStore.use())) {
-		await navigateTo(flow.redirect);
+		await navigateTo(flow.redirect, { replace: true });
 		return;
 	}
 

@@ -6,11 +6,13 @@
  * factor first (`useCurrentPassword`). Shown only where the server has providers.
  */
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
-import type { OIDCLink, OIDCSettings } from "~/utils/types";
+import type { OIDCLink, OIDCSettings } from "~/utils/featureTypes";
 
 const toast = useToast();
 const oidc = useOIDC();
 const { ask: askPassword } = useCurrentPassword();
+const { withConfirmation } = useSecondFactorConfirmation();
+const { signInAgainAction } = useSignIn();
 const userStore = useUserInfoStore();
 
 const { data: authMethods } = await useAuthMethods();
@@ -39,13 +41,19 @@ const unlinked = computed(() =>
 );
 
 function fail(title: string, message: string) {
-	toast.add({ title, description: message, icon: "i-lucide-alert-circle", color: "error" });
+	toast.add({
+		title,
+		description: message,
+		icon: "i-lucide-alert-circle",
+		color: "error",
+		actions: signInAgainAction(message),
+	});
 }
 
 function link(provider: { id: string; name: string }) {
 	return askPassword(`Link ${provider.name}`, async (password) => {
 		// On success the browser leaves for the provider, and comes back to /oidc/callback.
-		const failure = await oidc.link(provider.id, password);
+		const failure = await withConfirmation(() => oidc.link(provider.id, password));
 		if (failure !== null) fail("Could not link the provider", failure);
 		return failure === null;
 	});
@@ -53,11 +61,13 @@ function link(provider: { id: string; name: string }) {
 
 function unlink(entry: OIDCLink) {
 	return askPassword(`Unlink ${entry.name}`, async (password) => {
-		const res = await useAPI((api) =>
-			api.postAccountOidcByLinkIdRemove({
-				path: { linkId: entry.id },
-				body: { current_password: password },
-			}),
+		const res = await withConfirmation(() =>
+			useAPI((api) =>
+				api.postAccountOidcByLinkIdRemove({
+					path: { linkId: entry.id },
+					body: { current_password: password },
+				}),
+			),
 		);
 		if (!res.success) {
 			fail("Could not unlink the provider", res.message);
@@ -70,8 +80,10 @@ function unlink(entry: OIDCLink) {
 }
 
 async function saveSecondFactor(enabled: boolean, password?: string) {
-	const res = await useAPI((api) =>
-		api.putAccountOidcSecondFactor({ body: { enabled, current_password: password } }),
+	const res = await withConfirmation(() =>
+		useAPI((api) =>
+			api.putAccountOidcSecondFactor({ body: { enabled, current_password: password } }),
+		),
 	);
 	if (!res.success) {
 		fail("Could not save the setting", res.message);

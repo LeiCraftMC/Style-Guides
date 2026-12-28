@@ -1,15 +1,10 @@
 <script setup lang="ts">
 /**
- * Accept an admin's invitation: `/invitation?token=…` from the invitation email. The token goes to
- * the API in POST bodies only. A signed-in visitor is told to sign out first instead of being sent
- * away.
+ * Accept an admin's invitation: `/invitation#token=…` from the invitation email (docs/10 › Links
+ * with a token). The token goes to the API in POST bodies only. A signed-in visitor is told to sign
+ * out first (`AuthNewAccountForm`) instead of being sent away.
  */
-import type { FormError, FormSubmitEvent } from "@nuxt/ui";
-import * as z from "zod";
-import { zPostAuthInvitationsAcceptBody } from "~/api-client/zod.gen";
-import { useOnboardingStore } from "~/composables/stores/useOnboardingStore";
-import { useUserInfoStore } from "~/composables/stores/useUserStore";
-import type { InvitationInfo } from "~/utils/types";
+import type { InvitationInfo, NewAccount } from "~/utils/featureTypes";
 
 definePageMeta({
 	layout: "auth",
@@ -20,93 +15,75 @@ useSeoMeta({
 	description: "Accept your invitation",
 });
 
-const route = useRoute();
 const toast = useToast();
-const token = typeof route.query.token === "string" ? route.query.token : "";
-
-const userStore = useUserInfoStore();
-const sessionToken = useAppCookies().sessionToken.get();
-// On a public page the route guard has already loaded the user of a session.
-const user = sessionToken.value ? await userStore.use() : null;
-const signedInAs = computed(() => (user && userStore.isValid(user) ? user.value.username : null));
+const { finish } = useSignIn();
+// Read once the page is mounted: the server never sees the fragment.
+const link = useLinkToken();
 
 const info = ref<InvitationInfo | null>(null);
-const problem = ref<string | null>(null);
+/** Why there is no form: a hint tells what to do about it, and `retry` offers to check again. */
+const problem = ref<{ title: string; message: string; hint?: string; retry?: boolean } | null>(
+	null,
+);
+// Also while the link is read, so the page never shows a problem before it knows.
 const checking = ref(true);
 
-onMounted(async () => {
+const ASK_TO_RESEND = "Ask the person who invited you to send it again.";
+
+async function check() {
+	const token = link.token.value;
 	if (!token) {
-		problem.value = "This link has no invitation in it.";
+		// Reloaded, say: the token leaves the address once it is read.
+		problem.value = {
+			title: "This page needs your invitation link",
+			message: "Open the link again.",
+			hint: `Doesn't it work anymore? ${ASK_TO_RESEND}`,
+		};
 		checking.value = false;
 		return;
 	}
+
+	checking.value = true;
 	const res = await useAPI((api) => api.postAuthInvitationsInspect({ body: { token } }), true);
 	checking.value = false;
-	if (!res.success) {
-		problem.value = res.message;
+	if (res.success) {
+		info.value = res.data;
 		return;
 	}
-	info.value = res.data;
-});
 
-// The API's password rule from the generated client; it also refuses common passwords.
-const schema = z.object({
-	username: usernameRule,
-	display_name: displayNameRule,
-	password: zPostAuthInvitationsAcceptBody.shape.password,
-	confirm_password: z.string("Confirm your password").min(1, "Confirm your password"),
-});
-type Schema = z.output<typeof schema>;
-
-const form = reactive<Partial<Schema>>({
-	username: undefined,
-	display_name: undefined,
-	password: undefined,
-	confirm_password: undefined,
-});
-
-function validate(state: Partial<Schema>): FormError[] {
-	return state.password && state.confirm_password && state.password !== state.confirm_password
-		? [{ name: "confirm_password", message: "Passwords do not match" }]
-		: [];
+	const code = res.code as number;
+	problem.value = isLinkRefusal(code)
+		? {
+				title: "This invitation can't be used",
+				message: res.message,
+				// 400: unknown, used or expired. The other refusals say what to do instead.
+				hint: code === 400 ? ASK_TO_RESEND : undefined,
+			}
+		: { title: "Your invitation couldn't be checked", message: res.message, retry: true };
 }
+
+watch(link.ready, () => check(), { once: true });
 
 const loading = ref(false);
 
-async function onSubmit(event: FormSubmitEvent<Schema>) {
+async function onSubmit(account: NewAccount) {
+	const token = link.token.value;
+	if (!token || loading.value) return;
 	loading.value = true;
-	const res = await useAPI(
-		(api) =>
-			api.postAuthInvitationsAccept({
-				body: {
-					token,
-					username: event.data.username,
-					display_name: event.data.display_name,
-					password: event.data.password,
-				},
-			}),
-		true,
-	);
-	loading.value = false;
-
-	if (!res.success) {
-		toast.add({ title: "Could not accept", description: res.message, color: "error" });
-		return;
+	try {
+		const res = await useAPI(
+			(api) => api.postAuthInvitationsAccept({ body: { token, ...account } }),
+			true,
+		);
+		if (!res.success) {
+			toast.add({ title: "Could not accept", description: res.message, color: "error" });
+			return;
+		}
+		// The new account signs in like any other: a second factor its role needs comes first.
+		await finish(res.data, { remember: false, redirect: "/dashboard", newAccount: true });
+	} finally {
+		loading.value = false;
 	}
-
-	updateAPIClient(res.data.token);
-	await useAppCookies().sessionToken.set(res.data.token);
-	await userStore.refresh();
-	await useOnboardingStore().clear();
-
-	toast.add({ title: "Welcome!", description: "Your account is ready.", color: "success" });
-	await navigateTo("/dashboard");
-}
-
-async function signOut() {
-	await useAPI((api) => api.postAuthLogout({}), true);
-	await userStore.clear();
-	useAppCookies().sessionToken.set(null);
 }
 </script>
 
@@ -119,57 +96,25 @@ async function signOut() {
 
 		<div v-if="checking" class="text-center text-slate-400">Checking your invitation…</div>
 
-		<template v-else-if="problem">
-			<UAlert
-				color="error"
-				variant="soft"
-				icon="i-lucide-alert-circle"
-				title="This invitation can't be used"
-				:description="problem"
-			/>
-			<p class="text-center text-sm text-slate-400">
-				Ask the person who invited you to send it again.
-			</p>
-		</template>
-
 		<template v-else-if="info">
 			<p class="text-center text-slate-300">
 				{{ info.invited_by ?? "An administrator" }} invited <strong>{{ info.email }}</strong> to create an
 				account<template v-if="info.role === 'admin'"> as an administrator</template>.
 			</p>
 
-			<div v-if="signedInAs" class="space-y-4">
-				<UAlert
-					color="warning"
-					variant="soft"
-					icon="i-lucide-user"
-					:title="`You are signed in as ${signedInAs}`"
-					description="Sign out to accept this invitation with a new account."
-				/>
-				<UButton label="Sign out" color="neutral" variant="soft" block @click="signOut" />
-			</div>
+			<AuthNewAccountForm submit-label="Create account" :loading="loading" @submit="onSubmit" />
+		</template>
 
-			<UForm v-else :schema="schema" :state="form" :validate="validate" class="space-y-4" @submit="onSubmit">
-				<UFormField label="Username" name="username" required>
-					<UInput v-model="form.username" autocomplete="username" class="w-full" />
-				</UFormField>
-				<UFormField label="Display name" name="display_name" required>
-					<UInput v-model="form.display_name" autocomplete="name" class="w-full" />
-				</UFormField>
-				<UFormField
-					label="Password"
-					name="password"
-					description="15–128 characters. Common passwords are refused."
-					required
-				>
-					<UInput v-model="form.password" type="password" autocomplete="new-password" class="w-full" />
-				</UFormField>
-				<UFormField label="Confirm password" name="confirm_password" required>
-					<UInput v-model="form.confirm_password" type="password" autocomplete="new-password" class="w-full" />
-				</UFormField>
-
-				<UButton type="submit" label="Create account" color="primary" block :loading="loading" />
-			</UForm>
+		<template v-else-if="problem">
+			<UAlert
+				color="error"
+				variant="soft"
+				icon="i-lucide-alert-circle"
+				:title="problem.title"
+				:description="problem.message"
+			/>
+			<p v-if="problem.hint" class="text-center text-sm text-slate-400">{{ problem.hint }}</p>
+			<UButton v-if="problem.retry" label="Try again" color="neutral" variant="soft" block @click="check" />
 		</template>
 	</div>
 </template>

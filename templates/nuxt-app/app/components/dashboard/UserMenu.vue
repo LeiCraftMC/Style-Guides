@@ -7,6 +7,7 @@ defineProps<{
 }>();
 
 const toast = useToast();
+const { signOut } = useSignIn();
 
 const userInfoStore = useUserInfoStore();
 const userInfo = await userInfoStore.use();
@@ -24,13 +25,10 @@ const user = computed(() => {
 });
 
 async function logout() {
-	const result = await useAPI((api) => api.postAuthLogout({}), true);
+	// The local session goes either way; the toast says whether the server confirmed it.
+	const confirmed = await signOut();
 
-	// Clear local state regardless of the API result.
-	await userInfoStore.clear();
-	useAppCookies().sessionToken.set(null);
-
-	if (!result.success) {
+	if (!confirmed) {
 		toast.add({
 			title: "Logged out",
 			description: "Your local session was cleared, but the server logout failed.",

@@ -13,12 +13,12 @@ useSeoMeta({
 	description: "Reset your password",
 });
 
-const route = useRoute();
 const toast = useToast();
 const passkeys = usePasskeys();
 
-// The emailed link is `{APP_URL}/auth/reset-password?token=…` (see docs/10-auth.md).
-const resetToken = route.query.token?.toString() ?? "";
+// The emailed link is `{APP_URL}/auth/reset-password#token=…`; the token is read once the page is
+// mounted (docs/10 › Links with a token).
+const { token: resetToken, ready } = useLinkToken();
 
 type SecondFactorProof = NonNullable<PostAuthResetPasswordData["body"]["second_factor"]>;
 type SecondFactorMethod =
@@ -74,12 +74,14 @@ function fail(message: string) {
 }
 
 async function reset(password: string, secondFactor?: SecondFactorProof) {
+	const token = resetToken.value;
+	if (!token) return;
 	loading.value = true;
 
 	const result = await useAPI(
 		(api) =>
 			api.postAuthResetPassword({
-				body: { reset_token: resetToken, new_password: password, second_factor: secondFactor },
+				body: { reset_token: token, new_password: password, second_factor: secondFactor },
 			}),
 		true,
 	);
@@ -87,7 +89,14 @@ async function reset(password: string, secondFactor?: SecondFactorProof) {
 	loading.value = false;
 
 	if (!result.success) {
-		fail(result.message);
+		// 429 after a typed code: too many wrong codes for this account ("… Try again in <n>s"). A
+		// passkey can't be guessed, so it still works.
+		const codesBlocked =
+			(result.code as number) === 429 &&
+			secondFactor !== undefined &&
+			secondFactor.method !== "passkey" &&
+			passkeyOffered.value;
+		fail(codesBlocked ? `${result.message}. Your passkey still works.` : result.message);
 		return;
 	}
 	if (result.code === 202) {
@@ -179,8 +188,8 @@ async function onCode(payload: FormSubmitEvent<z.output<typeof codeSchema>>) {
 }
 
 async function usePasskey() {
-	if (!pending.value) return;
-	const outcome = await passkeys.passwordReset(resetToken);
+	if (!pending.value || !resetToken.value) return;
+	const outcome = await passkeys.passwordReset(resetToken.value);
 	if (outcome.status === "done") {
 		await reset(pending.value.password, { method: "passkey", response: outcome.data });
 	} else if (outcome.status === "failed") {
@@ -190,8 +199,14 @@ async function usePasskey() {
 </script>
 
 <template>
+	<!-- Until the link is read in the browser: the server can't know the token. -->
+	<div v-if="!ready" class="flex flex-col items-center gap-3 py-6 text-slate-300">
+		<UIcon name="i-lucide-loader-circle" class="size-8 animate-spin" />
+		<p>Opening your link…</p>
+	</div>
+
 	<UAuthForm
-		v-if="resetToken && !pending"
+		v-else-if="resetToken && !pending"
 		:schema="schema"
 		:validate="validate"
 		title="Reset Password"
@@ -235,8 +250,8 @@ async function usePasskey() {
 
 	<div v-else class="space-y-4 text-center">
 		<p>
-			Invalid or missing reset token. Please check your reset link or request a new password
-			reset.
+			This page needs your reset link. Open the link again, or request a new password reset if it
+			doesn't work anymore.
 		</p>
 		<NuxtLink to="/auth/forgot-password" class="text-primary hover:underline">
 			Request a new password reset

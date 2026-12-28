@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * Sign-ups that aren't accounts yet: waiting for their address to be confirmed, or (registration
- * "approval") confirmed and waiting for an admin. Approving creates the account; both decisions
- * are emailed to a confirmed sign-up. See docs/10-auth.md › Registration.
+ * Sign-ups that wait for an admin (registration "approval"): their address is confirmed, but they
+ * aren't accounts yet. Approving creates the account; the person hears of either decision by email.
+ * See docs/10-auth.md › Registration.
  */
 import type { TableColumn } from "@nuxt/ui";
-import type { Signup, SignupListQuery } from "~/utils/types";
+import type { Signup, SignupListQuery } from "~/utils/featureTypes";
 
 // Admin-only: `auth.global.ts` redirects non-admins away from /dashboard/admin/*.
 definePageMeta({
@@ -14,7 +14,7 @@ definePageMeta({
 
 useSeoMeta({
 	title: "Sign-ups | ProjectName",
-	description: "Sign-ups that wait for their address or an approval",
+	description: "Sign-ups that wait for your decision",
 });
 
 const toast = useToast();
@@ -23,34 +23,17 @@ const { data: authMethods } = await useAuthMethods();
 const columns: TableColumn<Signup>[] = [
 	{ accessorKey: "username", header: "User" },
 	{ accessorKey: "email", header: "Email" },
-	{ accessorKey: "status", header: "Status" },
 	{ accessorKey: "created_at", header: "Signed up" },
 	{ accessorKey: "expires_at", header: "Expires" },
 	{ id: "actions", header: "" },
 ];
 
-const statusLabels = {
-	unconfirmed: "Address unconfirmed",
-	awaiting_approval: "Awaiting approval",
-} as const;
-
-const statusColors = {
-	unconfirmed: "neutral",
-	awaiting_approval: "primary",
-} as const;
-
 const PAGE_SIZE = 25;
-const status = ref<"all" | Signup["status"]>("all");
 const page = ref(1);
-
-watch(status, () => {
-	page.value = 1;
-});
 
 const query = computed<SignupListQuery>(() => ({
 	limit: PAGE_SIZE,
 	offset: (page.value - 1) * PAGE_SIZE,
-	status: status.value === "all" ? undefined : status.value,
 }));
 
 const { data, loading, refresh } = await useAPILazyAsyncData("admin-signups", async () => {
@@ -63,6 +46,7 @@ const { data, loading, refresh } = await useAPILazyAsyncData("admin-signups", as
 });
 
 watch(query, () => refresh(), { deep: true });
+usePageInRange(data, page, PAGE_SIZE);
 
 async function approve(signup: Signup) {
 	const res = await useAPI((api) =>
@@ -70,6 +54,8 @@ async function approve(signup: Signup) {
 	);
 	if (!res.success) {
 		toast.add({ title: "Approving failed", description: res.message, color: "error" });
+		// 404: another admin decided it meanwhile, or it expired.
+		if ((res.code as number) === 404) await refresh();
 		return;
 	}
 	toast.add({
@@ -91,10 +77,9 @@ function openReject(signup: Signup) {
 
 const rejectWarning = computed(() => {
 	const target = rejectTarget.value;
-	if (!target) return "";
-	return target.status === "awaiting_approval"
+	return target
 		? `The sign-up of "${target.username}" is deleted, and ${target.email} is told by email.`
-		: `The sign-up of "${target.username}" is deleted; its confirmation link stops working.`;
+		: "";
 });
 
 async function onReject() {
@@ -105,6 +90,8 @@ async function onReject() {
 	);
 	if (!res.success) {
 		toast.add({ title: "Rejecting failed", description: res.message, color: "error" });
+		// 404: another admin decided it meanwhile, or it expired. Nothing is left to reject.
+		if ((res.code as number) === 404) return refresh();
 		// Throwing keeps the modal open (see DashboardDeleteModal).
 		throw new Error(res.message);
 	}
@@ -119,7 +106,7 @@ async function onReject() {
 			<DashboardPageHeader
 				title="Sign-ups"
 				icon="i-lucide-user-plus"
-				description="Sign-ups that wait for their address or an approval"
+				description="Sign-ups that wait for your decision"
 			/>
 		</template>
 
@@ -136,15 +123,6 @@ async function onReject() {
 					/>
 
 					<div class="flex flex-wrap items-center gap-2">
-						<USelect
-							v-model="status"
-							:items="[
-								{ label: 'All', value: 'all' },
-								{ label: 'Awaiting approval', value: 'awaiting_approval' },
-								{ label: 'Address unconfirmed', value: 'unconfirmed' },
-							]"
-							class="w-52"
-						/>
 						<UButton
 							icon="i-lucide-refresh-cw"
 							variant="ghost"
@@ -163,12 +141,6 @@ async function onReject() {
 							</div>
 						</template>
 
-						<template #status-cell="{ row }">
-							<UBadge :color="statusColors[row.original.status]" variant="soft">
-								{{ statusLabels[row.original.status] }}
-							</UBadge>
-						</template>
-
 						<template #created_at-cell="{ row }">
 							<span class="text-sm text-slate-400">{{ formatDate(row.original.created_at) }}</span>
 						</template>
@@ -180,12 +152,12 @@ async function onReject() {
 						<template #actions-cell="{ row }">
 							<div class="flex justify-end gap-1">
 								<UButton
-									v-if="row.original.status === 'awaiting_approval'"
 									label="Approve"
 									icon="i-lucide-check"
 									size="xs"
 									variant="ghost"
 									color="success"
+									loading-auto
 									@click="approve(row.original)"
 								/>
 								<UButton

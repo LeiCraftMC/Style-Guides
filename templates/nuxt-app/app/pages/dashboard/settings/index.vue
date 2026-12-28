@@ -2,8 +2,10 @@
 import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import type { UserInfo } from "~/utils/types";
 
 const toast = useToast();
+const { signInAgainAction } = useSignIn();
 
 const userInfoStore = useUserInfoStore();
 const userInfo = await userInfoStore.use();
@@ -16,14 +18,15 @@ if (!userInfoStore.isValid(userInfo)) {
 const { data: authMethods } = await useAuthMethods();
 const emailEnabled = computed(() => authMethods.value?.email === true);
 
-const profileSchema = z.object({
+const fullProfileSchema = z.object({
 	username: usernameRule,
 	display_name: displayNameRule,
 	email: z.email("Invalid email").trim(),
 	current_password: z.string().optional(),
 });
 
-type ProfileSchema = z.output<typeof profileSchema>;
+type ProfileSchema = z.output<typeof fullProfileSchema>;
+type ProfileField = UserInfo["profile_managed_fields"][number];
 
 const profile = reactive<Partial<ProfileSchema>>({
 	username: userInfo.value.username,
@@ -32,17 +35,43 @@ const profile = reactive<Partial<ProfileSchema>>({
 	current_password: "",
 });
 
-// A linked provider keeps username, display name and email (docs/10 › Sign-in with a provider):
-// they change there, and follow at the next sign-in.
-const managedBy = computed(() => userInfo.value.profile_managed_by ?? null);
+// A linked provider may keep some fields in step (docs/10 › Sign-in with a provider): those change
+// there and follow at the next sign-in; the others change here.
+const managedBy = computed(() => userInfo.value.profile_managed_by);
+const lockedFields = computed(() => userInfo.value.profile_managed_fields);
+const isLocked = (field: ProfileField) => lockedFields.value.includes(field);
 
-// Only a new username or email needs the password (docs/17 #49); an account without one confirms
-// with a recent sign-in instead, so there is nothing to ask.
+const FIELD_NAMES: Record<ProfileField, string> = {
+	username: "username",
+	display_name: "display name",
+	email: "email address",
+};
+const FIELDS = Object.keys(FIELD_NAMES) as ProfileField[];
+const everythingLocked = computed(() => FIELDS.every(isLocked));
+/** "Display name and email address", in the form's order. */
+const lockedList = computed(() => {
+	const list = new Intl.ListFormat("en-US", { type: "conjunction" }).format(
+		FIELDS.filter(isLocked).map((field) => FIELD_NAMES[field]),
+	);
+	return list.charAt(0).toUpperCase() + list.slice(1);
+});
+
+// Locked fields are neither checked nor sent: a value the provider set must not block the others.
+const profileSchema = computed(() => {
+	const locked: { [Field in ProfileField]?: true } = {};
+	for (const field of lockedFields.value) locked[field] = true;
+	return fullProfileSchema.omit(locked);
+});
+
+// Only a new username or email needs the password (docs/17 #49). Where the API asks for none (the
+// account has none, or password sign-in is off), a recent sign-in confirms instead. A locked field
+// isn't sent: it never asks for it.
 const passwordNeeded = computed(
 	() =>
-		userInfo.value.has_password &&
-		(profile.username?.trim() !== userInfo.value.username ||
-			profile.email?.trim().toLowerCase() !== userInfo.value.email.toLowerCase()),
+		userInfo.value.asks_current_password &&
+		((!isLocked("username") && profile.username?.trim() !== userInfo.value.username) ||
+			(!isLocked("email") &&
+				profile.email?.trim().toLowerCase() !== userInfo.value.email.toLowerCase())),
 );
 
 function validate(state: Partial<ProfileSchema>): FormError[] {
@@ -53,16 +82,17 @@ function validate(state: Partial<ProfileSchema>): FormError[] {
 
 const loading = ref(false);
 
-async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
+async function onSubmit(event: FormSubmitEvent<Partial<ProfileSchema>>) {
 	loading.value = true;
 
+	// Only what the user edited: the account may have changed elsewhere since this page loaded it (a
+	// new address confirmed in another tab, say). The schema leaves locked fields out.
+	const { current_password, ...fields } = event.data;
 	const result = await useAPI((api) =>
 		api.putAccount({
 			body: {
-				username: event.data.username,
-				display_name: event.data.display_name,
-				email: event.data.email,
-				current_password: passwordNeeded.value ? event.data.current_password : undefined,
+				...changedFields(fields, userInfo.value ?? {}),
+				current_password: passwordNeeded.value ? current_password : undefined,
 			},
 		}),
 	);
@@ -71,8 +101,10 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 
 	if (result.success) {
 		await userInfoStore.refresh();
-		// A new address may wait for its link; the field shows the one the account has.
-		if (userInfoStore.isValid(userInfo)) profile.email = userInfo.value.email;
+		// The form shows the account as it is now: a new address may wait for its link.
+		if (userInfoStore.isValid(userInfo)) {
+			for (const field of FIELDS) profile[field] = userInfo.value[field];
+		}
 		profile.current_password = "";
 
 		toast.add({
@@ -87,7 +119,24 @@ async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
 			description: result.message || "An error occurred while updating your profile.",
 			icon: "i-lucide-alert-circle",
 			color: "error",
+			actions: signInAgainAction(result.message),
 		});
+		if ([400, 409].includes(result.code as number)) await reloadProfile();
+	}
+}
+
+/**
+ * Load the account again after a refusal: it may have changed meanwhile (409), or ask for a password
+ * by now (400). The fields the user didn't edit follow it, so saving again doesn't put an old value
+ * back.
+ */
+async function reloadProfile() {
+	const before = userInfo.value;
+	await userInfoStore.refresh();
+	const now = userInfo.value;
+	if (!before || !now) return;
+	for (const field of FIELDS) {
+		if (profile[field] === before[field]) profile[field] = now[field];
 	}
 }
 
@@ -162,12 +211,12 @@ async function cancelEmailChange() {
 				class="mb-4"
 			/>
 			<UAlert
-				v-if="managedBy"
+				v-if="managedBy && lockedFields.length"
 				color="info"
 				variant="soft"
 				icon="i-lucide-log-in"
 				:title="`Your profile comes from ${managedBy}`"
-				:description="`Change your username, display name and email at ${managedBy}: they update here at your next sign-in.`"
+				:description="`${lockedList} can only be changed at ${managedBy}; changes there show here after your next sign-in.`"
 				class="mb-4"
 			/>
 
@@ -176,7 +225,6 @@ async function cancelEmailChange() {
 				:schema="profileSchema"
 				:state="profile"
 				:validate="validate"
-				:disabled="managedBy !== null"
 				class="divide-y divide-slate-800"
 				@submit="onSubmit"
 			>
@@ -188,7 +236,12 @@ async function cancelEmailChange() {
 					class="flex items-start justify-between gap-4 py-4 first:pt-0 last:pb-0 max-sm:flex-col"
 					:ui="{ root: 'w-full sm:w-auto', container: 'w-full sm:w-auto' }"
 				>
-					<UInput v-model="profile.username" placeholder="Enter username" class="w-full sm:w-96" />
+					<UInput
+						v-model="profile.username"
+						placeholder="Enter username"
+						:disabled="isLocked('username')"
+						class="w-full sm:w-96"
+					/>
 				</UFormField>
 
 				<UFormField
@@ -202,6 +255,7 @@ async function cancelEmailChange() {
 					<UInput
 						v-model="profile.display_name"
 						placeholder="Enter display name"
+						:disabled="isLocked('display_name')"
 						class="w-full sm:w-96"
 					/>
 				</UFormField>
@@ -218,6 +272,7 @@ async function cancelEmailChange() {
 						v-model="profile.email"
 						type="email"
 						placeholder="Enter email"
+						:disabled="isLocked('email')"
 						class="w-full sm:w-96"
 					/>
 					<template #help>
@@ -259,7 +314,7 @@ async function cancelEmailChange() {
 					/>
 				</UFormField>
 
-				<div v-if="!managedBy" class="pt-4">
+				<div v-if="!everythingLocked" class="pt-4">
 					<UButton
 						label="Save Changes"
 						color="primary"
