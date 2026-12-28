@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
  * Single-series line + area chart of a 0..max metric over time (docs/15 › Charts), inline SVG, no
- * library. Hover or the arrow keys move a crosshair that snaps to the nearest sample; long gaps
- * (the source was down, no samples yet) break the line instead of interpolating across them.
+ * library. Hover or the arrow keys move a crosshair that snaps to the nearest sample, and keyboard
+ * focus alone shows the latest one; long gaps (the source was down, no samples yet) break the line
+ * instead of interpolating across them, and a sample alone between gaps is a dot.
  */
 const props = withDefaults(
 	defineProps<{
@@ -31,7 +32,16 @@ const VIEW_WIDTH = 1000;
 const VIEW_HEIGHT = 100;
 
 const plot = useTemplateRef<HTMLDivElement>("plot");
+// The sample under the pointer or picked with the keys.
 const activeIndex = ref<number | null>(null);
+// Keyboard focus on the plot: shows the readout of the latest sample until a key picks another.
+const focused = ref(false);
+// Times are formatted in the browser's time zone, which the server doesn't know: they appear once
+// the chart is mounted, so the server's HTML and the first render in the browser are the same.
+const mounted = ref(false);
+onMounted(() => {
+	mounted.value = true;
+});
 
 const domain = computed(() => {
 	const first = props.points[0]?.timestamp ?? Date.now();
@@ -46,16 +56,24 @@ function xOf(timestamp: number) {
 	return ((timestamp - from) / (to - from)) * VIEW_WIDTH;
 }
 
+/** Whether `x` is in the time window. The SVG clips its lines there; what is HTML must check. */
+function isVisible(x: number) {
+	return x >= 0 && x <= VIEW_WIDTH;
+}
+
 function yOf(value: number) {
 	const clamped = Math.min(Math.max(value, 0), props.max);
-	return VIEW_HEIGHT - (clamped / props.max) * VIEW_HEIGHT;
+	// `max` is 0 where it comes from data that is all zero.
+	return VIEW_HEIGHT - (clamped / (props.max || 1)) * VIEW_HEIGHT;
 }
 
 /** Runs of consecutive samples, split at nulls and at gaps longer than 3× the median interval. */
 const segments = computed(() => {
+	// Repeated timestamps aren't intervals: counted, they could make the median 0 and the gaps vanish.
 	const deltas = props.points
 		.slice(1)
 		.map((p, i) => p.timestamp - (props.points[i]?.timestamp ?? p.timestamp))
+		.filter((delta) => delta > 0)
 		.sort((a, b) => a - b);
 	const median = deltas[Math.floor(deltas.length / 2)] ?? 0;
 	const maxGap = median > 0 ? median * 3 : Number.POSITIVE_INFINITY;
@@ -99,8 +117,25 @@ const areaPath = computed(() =>
 		.join(""),
 );
 
+/** Samples alone in their run, between gaps: a line needs two points, so these are dots. */
+const dots = computed(() =>
+	segments.value.flatMap((segment) =>
+		segment.length === 1 && segment[0] && isVisible(segment[0].x)
+			? [{ left: (segment[0].x / VIEW_WIDTH) * 100, top: (segment[0].y / VIEW_HEIGHT) * 100 }]
+			: [],
+	),
+);
+
+/** The samples in the time window: what the table and the accessible name tell. */
+const visiblePoints = computed(() =>
+	props.points.filter((point) => isVisible(xOf(point.timestamp))),
+);
+
+/** Those that have a value: what the pointer and the keys pick from. */
 const definedIndexes = computed(() =>
-	props.points.flatMap((point, index) => (point.value === null ? [] : [index])),
+	props.points.flatMap((point, index) =>
+		point.value === null || !isVisible(xOf(point.timestamp)) ? [] : [index],
+	),
 );
 
 /** The hovered sample, or else the latest one as the end marker. */
@@ -108,12 +143,20 @@ const marker = computed(() => {
 	const index = activeIndex.value ?? definedIndexes.value[definedIndexes.value.length - 1];
 	const point = index === undefined ? undefined : props.points[index];
 	if (!point || point.value === null) return null;
+	const x = xOf(point.timestamp);
+	// The window can move on while a sample is picked.
+	if (!isVisible(x)) return null;
 	return {
 		point,
-		left: (xOf(point.timestamp) / VIEW_WIDTH) * 100,
+		left: (x / VIEW_WIDTH) * 100,
 		top: (yOf(point.value) / VIEW_HEIGHT) * 100,
 	};
 });
+
+/** The crosshair and the readout: for a picked sample, or the latest one while focused. */
+const showReadout = computed(
+	() => (activeIndex.value !== null || focused.value) && marker.value !== null,
+);
 
 function formatValue(value: number | null) {
 	if (value === null) return "-";
@@ -121,7 +164,7 @@ function formatValue(value: number | null) {
 }
 
 function formatTime(timestamp: number) {
-	return new Date(timestamp).toLocaleString("en-US", props.timeFormat);
+	return mounted.value ? new Date(timestamp).toLocaleString("en-US", props.timeFormat) : "";
 }
 
 function onPointerMove(event: PointerEvent) {
@@ -143,7 +186,20 @@ function onPointerMove(event: PointerEvent) {
 	activeIndex.value = nearest;
 }
 
+function onFocus(event: FocusEvent) {
+	// Keyboard focus only: a click focuses the plot too, and the pointer shows its own readout.
+	focused.value = event.target instanceof HTMLElement && event.target.matches(":focus-visible");
+}
+
+function onBlur() {
+	focused.value = false;
+	activeIndex.value = null;
+}
+
 function onKeydown(event: KeyboardEvent) {
+	// With a modifier the keys are the browser's: Alt+Left goes back, Ctrl+Home scrolls to the top.
+	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
 	const indexes = definedIndexes.value;
 	if (indexes.length === 0) return;
 
@@ -162,9 +218,18 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 const summary = computed(() => {
-	const values = props.points.flatMap((p) => (p.value === null ? [] : [p.value]));
-	if (values.length === 0) return `${props.label}: no data`;
-	return `${props.label}: latest ${formatValue(values[values.length - 1] ?? null)}, min ${formatValue(Math.min(...values))}, max ${formatValue(Math.max(...values))}`;
+	// One pass, not Math.min(...values): spreading a long series overflows the call stack.
+	let latest: number | null = null;
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	for (const point of visiblePoints.value) {
+		if (point.value === null) continue;
+		latest = point.value;
+		min = Math.min(min, point.value);
+		max = Math.max(max, point.value);
+	}
+	if (latest === null) return `${props.label}: no data`;
+	return `${props.label}: latest ${formatValue(latest)}, min ${formatValue(min)}, max ${formatValue(max)}`;
 });
 </script>
 
@@ -189,7 +254,8 @@ const summary = computed(() => {
 				@pointermove="onPointerMove"
 				@pointerleave="activeIndex = null"
 				@keydown="onKeydown"
-				@blur="activeIndex = null"
+				@focus="onFocus"
+				@blur="onBlur"
 			>
 				<svg
 					class="absolute inset-0 h-full w-full"
@@ -219,7 +285,7 @@ const summary = computed(() => {
 						vector-effect="non-scaling-stroke"
 					/>
 					<line
-						v-if="activeIndex !== null && marker"
+						v-if="showReadout && marker"
 						:x1="(marker.left / 100) * VIEW_WIDTH"
 						:x2="(marker.left / 100) * VIEW_WIDTH"
 						y1="0"
@@ -231,13 +297,20 @@ const summary = computed(() => {
 				</svg>
 
 				<span
+					v-for="(dot, index) in dots"
+					:key="index"
+					class="pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-400"
+					:style="{ left: `${dot.left}%`, top: `${dot.top}%` }"
+				/>
+
+				<span
 					v-if="marker"
 					class="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-400 ring-2 ring-slate-950"
 					:style="{ left: `${marker.left}%`, top: `${marker.top}%` }"
 				/>
 
 				<div
-					v-if="activeIndex !== null && marker"
+					v-if="showReadout && marker"
 					class="pointer-events-none absolute z-10 whitespace-nowrap rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs shadow-lg"
 					:style="{
 						left: `${marker.left}%`,
@@ -261,7 +334,7 @@ const summary = computed(() => {
 			</div>
 		</div>
 
-		<div class="mt-1 ml-12 flex justify-between text-xs text-slate-500" aria-hidden="true">
+		<div class="mt-1 ml-12 flex h-4 justify-between text-xs text-slate-500" aria-hidden="true">
 			<span>{{ formatTime(domain.from) }}</span>
 			<span>{{ formatTime(domain.to) }}</span>
 		</div>
@@ -275,7 +348,8 @@ const summary = computed(() => {
 				</tr>
 			</thead>
 			<tbody>
-				<tr v-for="point in points" :key="point.timestamp">
+				<!-- By position: two samples may share a timestamp. -->
+				<tr v-for="(point, index) in visiblePoints" :key="index">
 					<td>{{ formatTime(point.timestamp) }}</td>
 					<td>{{ formatValue(point.value) }}</td>
 				</tr>
