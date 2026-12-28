@@ -1,13 +1,15 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import { DB } from "../../../../../../db";
+import type { DrizzleDB } from "../../../../../../db/utils";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
-import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
+import { getClientIP, getClientKey } from "../../../../../utils/clientIP";
 import { Invitations } from "../../../../../utils/invitations";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
+import { Registration } from "../../../../../utils/registration";
 import { UserDataPolicies } from "../../../../../utils/shared-models/accountData";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
@@ -17,14 +19,14 @@ import { InvitationsModel } from "./model";
 // Unknown or expired tokens per client (IPv6 by /64). Tokens are 32 random bytes, so this doesn't
 // stop guessing (nothing needs to); it keeps one client from hammering the endpoints.
 const failuresByClient = new RateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
+// Password hashes per invitation: one uses it up, so more only come from requests at once.
+const hashesByInvitation = new RateLimiter({ windowMs: 15 * 60 * 1000, max: 5 });
 
 const INVALID_MESSAGE = "This invitation is invalid or has expired";
-
-/** The client's rate-limit key, or null without a known address (then the limit is skipped). */
-function clientKeyOf(c: Context) {
-	const ip = getClientIP(c);
-	return ip === null ? null : getClientRateLimitKey(ip);
-}
+const TAKEN_MESSAGES = {
+	username: "Username already in use",
+	email: "An account with this email already exists",
+};
 
 function tooManyFailures(c: Context, clientKey: string | null) {
 	if (clientKey === null || !failuresByClient.isLimited(clientKey)) return null;
@@ -34,6 +36,28 @@ function tooManyFailures(c: Context, clientKey: string | null) {
 		c,
 		`Too many invalid invitations. Try again in ${retrySeconds}s`,
 	);
+}
+
+/** The answer to accepting an invitation whose admin can no longer invite; audited as denied. */
+function inviterGone(c: Context, invitation: DB.Models.Invitation) {
+	AuditLog.recordFailure(c, {
+		action: "invitation.accept",
+		outcome: "denied",
+		target: { type: "invitation", id: invitation.id, label: invitation.email },
+		details: { reason: "inviter_not_admin" },
+	});
+	return APIResponse.conflict(c, Invitations.INVITER_GONE_MESSAGE);
+}
+
+/** Which of `username` and `email` (lower-cased) an account has already, or `null`. */
+function takenField(username: string, email: string, tx: DrizzleDB = DB.instance()) {
+	const { users } = DB.Tables;
+	const isTaken = (condition: SQL) =>
+		tx.select({ id: users.id }).from(users).where(condition).get() !== undefined;
+
+	if (isTaken(eq(users.username, username))) return "username";
+	if (isTaken(eq(sql`lower(${users.email})`, email))) return "email";
+	return null;
 }
 
 export const router = new Hono().basePath("/invitations");
@@ -59,6 +83,9 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Invitation found", InvitationsModel.Inspect.Response),
 			APIResponseSpec.forbidden("Invitations are turned off, like password sign-in"),
+			APIResponseSpec.conflict(
+				"Conflict: The administrator who sent this invitation can no longer invite",
+			),
 			APIResponseSpec.tooManyRequests("Too many invalid invitations. Try again later."),
 		),
 	}),
@@ -67,7 +94,7 @@ router.post(
 
 	async (c) => {
 		const { token } = c.req.valid("json");
-		const clientKey = clientKeyOf(c);
+		const clientKey = getClientKey(c);
 		const limited = tooManyFailures(c, clientKey);
 		if (limited) return limited;
 
@@ -75,6 +102,10 @@ router.post(
 		if (!invitation?.email) {
 			if (clientKey !== null) failuresByClient.hit(clientKey);
 			return APIResponse.badRequest(c, INVALID_MESSAGE);
+		}
+		// Said before the form is filled in, not only when it is sent.
+		if (!Invitations.inviterCanInvite(invitation)) {
+			return APIResponse.conflict(c, Invitations.INVITER_GONE_MESSAGE);
 		}
 
 		const invitedBy = invitation.invited_by
@@ -100,7 +131,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Accept an invitation",
 		description:
-			"Create the invited account with the invitation's address (verified by accepting) and role, and sign in. Refused while signed in.",
+			"Create the invited account with the invitation's address (verified by accepting) and role, and sign in. Refused while signed in, and when the admin who sent it is no longer an active admin.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -109,9 +140,11 @@ router.post(
 				"You are signed in. Sign out to accept the invitation. / Invitations are turned off, like password sign-in",
 			),
 			APIResponseSpec.conflict(
-				"Conflict: Username already in use / An account with this email already exists",
+				"Conflict: Username already in use / An account with this email already exists / The administrator who sent this invitation can no longer invite",
 			),
-			APIResponseSpec.tooManyRequests("Too many invalid invitations. Try again later."),
+			APIResponseSpec.tooManyRequests(
+				"Too many invalid invitations from this client, or requests for this invitation. Try again later.",
+			),
 		),
 	}),
 
@@ -123,12 +156,14 @@ router.post(
 		}
 
 		const body = c.req.valid("json");
-		const clientKey = clientKeyOf(c);
+		const clientKey = getClientKey(c);
 		const limited = tooManyFailures(c, clientKey);
 		if (limited) return limited;
 
-		// The token first: an unknown one costs no password hash.
-		if (!Invitations.findOpen(body.token)) {
+		// Everything that can refuse comes before the password hash, which is slow on purpose. The
+		// token first.
+		const found = Invitations.findOpen(body.token);
+		if (!found?.email) {
 			if (clientKey !== null) failuresByClient.hit(clientKey);
 			AuditLog.recordFailure(c, {
 				action: "invitation.accept",
@@ -136,32 +171,33 @@ router.post(
 			});
 			return APIResponse.badRequest(c, INVALID_MESSAGE);
 		}
-
+		// The role is granted by the admin who invited: they must still be one.
+		if (!Invitations.inviterCanInvite(found)) return inviterGone(c, found);
 		if (UserDataPolicies.isCommonPassword(body.password)) {
 			return APIResponse.badRequest(c, UserDataPolicies.COMMON_PASSWORD_MESSAGE);
 		}
+		const taken = takenField(body.username, found.email);
+		if (taken) return APIResponse.conflict(c, TAKEN_MESSAGES[taken]);
 
-		// Hashed before the transaction, which must not await; the invitation is checked again inside.
+		const invitationKey = String(found.id);
+		if (!hashesByInvitation.tryHit(invitationKey)) {
+			const retrySeconds = hashesByInvitation.retryAfterSeconds(invitationKey);
+			c.header("Retry-After", retrySeconds.toString());
+			return APIResponse.tooManyRequests(c, `Too many requests. Try again in ${retrySeconds}s`);
+		}
+
+		// Hashed before the transaction, which must not await; the rest is checked again inside.
 		const passwordHash = await Bun.password.hash(body.password);
 
 		const outcome = DB.transaction((tx) => {
 			const now = Date.now();
 			const invitation = Invitations.findOpen(body.token, tx, now);
 			if (!invitation?.email) return { refused: "invalid" } as const;
-
-			const usernameTaken = tx
-				.select({ id: DB.Tables.users.id })
-				.from(DB.Tables.users)
-				.where(eq(DB.Tables.users.username, body.username))
-				.get();
-			if (usernameTaken) return { refused: "username" } as const;
-
-			const emailTaken = tx
-				.select({ id: DB.Tables.users.id })
-				.from(DB.Tables.users)
-				.where(eq(sql`lower(${DB.Tables.users.email})`, invitation.email))
-				.get();
-			if (emailTaken) return { refused: "email" } as const;
+			if (!Invitations.inviterCanInvite(invitation, tx)) {
+				return { refused: "inviter", invitation } as const;
+			}
+			const taken = takenField(body.username, invitation.email, tx);
+			if (taken) return { refused: taken } as const;
 
 			const user = tx
 				.insert(DB.Tables.users)
@@ -171,12 +207,16 @@ router.post(
 					email: invitation.email,
 					password_hash: passwordHash,
 					role: invitation.role,
-					// Accepting proves control of the address the invitation was sent to.
-					email_verified_at: now,
+					// Accepting proves the address only if the link was mailed to it; otherwise the admin
+					// who typed it passed the link on.
+					email_verified_at: invitation.emailed_at === null ? null : now,
+					email_set_by_admin: invitation.emailed_at === null,
 					last_login_at: now,
 				})
 				.returning()
 				.get();
+
+			Registration.dropSignup(invitation.email, tx);
 
 			tx
 				.update(DB.Tables.invitations)
@@ -210,10 +250,11 @@ router.post(
 		switch (outcome.refused) {
 			case "invalid":
 				return APIResponse.badRequest(c, INVALID_MESSAGE);
+			case "inviter":
+				return inviterGone(c, outcome.invitation);
 			case "username":
-				return APIResponse.conflict(c, "Username already in use");
 			case "email":
-				return APIResponse.conflict(c, "An account with this email already exists");
+				return APIResponse.conflict(c, TAKEN_MESSAGES[outcome.refused]);
 		}
 
 		return APIResponse.success(

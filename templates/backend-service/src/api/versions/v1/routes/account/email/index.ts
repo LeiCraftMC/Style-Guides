@@ -9,6 +9,7 @@ import { RateLimiter } from "../../../../../utils/rateLimiter";
 import { Registration } from "../../../../../utils/registration";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { DOCS_TAGS } from "../../../docs";
+import { currentUser } from "../currentPassword";
 
 // One verification mail per account per window.
 const verificationMailsByUser = new RateLimiter({ windowMs: 15 * 60 * 1000, max: 1 });
@@ -39,14 +40,7 @@ router.post(
 			return APIResponse.conflict(c, "Email is not configured, so addresses can't be verified");
 		}
 
-		const user = DB.instance()
-			.select()
-			.from(DB.Tables.users)
-			.where(eq(DB.Tables.users.id, authContext.user_id))
-			.get();
-		if (!user) {
-			throw new Error("User not found but session exists");
-		}
+		const user = currentUser(c);
 		if (user.email_verified_at !== null) {
 			return APIResponse.conflict(c, "Your email address is already verified");
 		}

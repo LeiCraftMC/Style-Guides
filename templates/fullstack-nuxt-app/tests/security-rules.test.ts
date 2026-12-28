@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -11,6 +11,7 @@ import { hashResetToken } from "../server/lib/api/versions/v1/routes/auth/reset-
 import { DB } from "../server/lib/db";
 import { makeAPIRequest } from "./helpers/api";
 import { createMemoryTransport } from "./helpers/memory-transport";
+import { countStatuses, post } from "./helpers/second-factor";
 import { type SeededSession, seedSession, seedUser } from "./helpers/seed";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -117,6 +118,29 @@ describe("Password reset links", () => {
 			{ method: "POST", body: { username: user.username, password: "a fresh setup passphrase" } },
 			200,
 		);
+	});
+
+	test("a link used many times at once works once, with few password hashes", async () => {
+		const user = await seedUser("user");
+		const resetToken = insertResetLink(user.id, "reset");
+
+		const hash = spyOn(Bun.password, "hash");
+		try {
+			const counts = await countStatuses(
+				Array.from({ length: 12 }, (_, i) =>
+					post("/v1/auth/reset-password", {
+						reset_token: resetToken,
+						new_password: `a fresh passphrase, number ${i}`,
+					}),
+				),
+			);
+			// Five are hashed; the first of them uses the link up.
+			expect(counts).toEqual({ 200: 1, 400: 4, 429: 7 });
+			expect(hash).toHaveBeenCalledTimes(5);
+		} finally {
+			hash.mockRestore();
+		}
+		expect(resetLinksOf(user.id)).toHaveLength(0);
 	});
 
 	test("invalid tokens are limited per client, not per token", async () => {
@@ -400,6 +424,39 @@ describe("Sessions", () => {
 
 		await getSession(session.token, 200);
 		expect(row.get()?.expires_at).toBe(expiresAt);
+	});
+});
+
+describe("The public auth paths", () => {
+	/** The status for `path`, a route or not, with `authorization` as the header. */
+	const statusOf = async (path: string, authorization: string) =>
+		(await API.getApp().request(path, { headers: { Authorization: authorization } })).status;
+
+	test("ignore a token that doesn't work, and so does everything below them", async () => {
+		for (const authorization of ["Bearer expired", "Basic dXNlcjpwYXNz"]) {
+			expect(await statusOf("/v1/auth/methods", authorization)).toBe(200);
+			expect(await statusOf("/v1/auth/methods/", authorization)).not.toBe(401);
+			// No such routes: the request got past the check.
+			expect(await statusOf("/v1/auth/login/history", authorization)).toBe(404);
+		}
+	});
+
+	test("match whole segments: a route whose name only starts like one needs a token", async () => {
+		for (const path of ["/v1/auth/login-history", "/v1/auth/methods2", "/v1/auth/oidc.json"]) {
+			expect(await statusOf(path, "Bearer expired")).toBe(401);
+			expect(await statusOf(path, "Basic dXNlcjpwYXNz")).toBe(401);
+		}
+		expect(await statusOf("/v1/auth", "Bearer expired")).toBe(401);
+	});
+
+	test("so a session with a temporary password can't use such a route either", async () => {
+		const user = await seedUser("user");
+		const session = await seedSession(user.id);
+		sessionRow(session).set({ password_change_required: true });
+		const authorization = `Bearer ${session.token}`;
+
+		expect(await statusOf("/v1/auth/methods", authorization)).toBe(200);
+		expect(await statusOf("/v1/auth/methods2", authorization)).toBe(403);
 	});
 });
 

@@ -4,7 +4,7 @@ import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
 import { Logger } from "../../utils/logger";
 import { AuthHandler } from "./authHandler";
-import { getClientIP, getClientRateLimitKey } from "./clientIP";
+import { getClientIP, getClientKey } from "./clientIP";
 import { RateLimiter } from "./rateLimiter";
 
 /**
@@ -15,11 +15,12 @@ import { RateLimiter } from "./rateLimiter";
  * - `record(c, event, tx)` inside the change's `DB.transaction`: the entry commits or rolls back
  *   with the change, and a failed write undoes the change.
  * - `recordFailure(c, event)` for refused or failed attempts (a wrong password, a rate limit),
- *   outside any transaction. It never throws and records at most `FAILURES_PER_CLIENT` entries
- *   per client per `FAILURE_WINDOW_MS`.
+ *   outside any transaction. It never throws. A client that keeps failing can't fill the table:
+ *   past `FAILURES_PER_CLIENT` within `FAILURE_WINDOW_MS`, only new kinds of failure are written.
  *
- * Every entry is also logged as one JSON line once it has committed, without IP address and user
- * agent: a copy outside the database.
+ * Every entry is also logged as one JSON line once it has committed, with ids, codes and types
+ * only: a copy outside the database that holds no personal data. A failure that isn't written is
+ * logged the same way, without an entry id.
  */
 export namespace AuditLog {
 	/** Every action the log knows, as `<resource>.<verb>`. */
@@ -55,6 +56,7 @@ export namespace AuditLog {
 		"user.enable",
 		"user.sign_out",
 		"user.password_link",
+		"user.password_link_revoke",
 		"user.password_set",
 		"user.two_factor_reset",
 		"user.delete",
@@ -64,6 +66,7 @@ export namespace AuditLog {
 		"invitation.accept",
 		"signup.approve",
 		"signup.reject",
+		"audit.failures_suppressed",
 	] as const;
 	export type Action = (typeof ACTIONS)[number];
 
@@ -119,51 +122,89 @@ export namespace AuditLog {
 	export const USER_AGENT_MAX_LENGTH = 512;
 
 	export const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+	/** Failures written per client and window, whatever they are. */
 	export const FAILURES_PER_CLIENT = 20;
+	/** Past that, how many more are written, each the first of its kind (actor, action, target). */
+	export const EXTRA_KINDS_PER_CLIENT = 50;
 
 	const failures = new RateLimiter({ windowMs: FAILURE_WINDOW_MS, max: FAILURES_PER_CLIENT });
-	const suppressionNotices = new RateLimiter({ windowMs: FAILURE_WINDOW_MS, max: 1 });
+	// What each client window has written. Keyed by the window itself, so it goes away with it.
+	const windows = new WeakMap<
+		RateLimiter.Entry,
+		{ written: number; kinds: Set<string>; noted: boolean }
+	>();
 
 	/**
 	 * Write `event` with `tx`. Call it inside the `DB.transaction` that makes the change, so both
 	 * commit together. Synchronous; a failed write throws, which rolls the transaction back.
 	 */
 	export function record(c: Context | null, event: Event, tx: DrizzleDB = DB.instance()) {
-		const row = buildRow(c, { outcome: "success", ...event }, tx);
-		const { id } = tx
-			.insert(DB.Tables.auditLog)
-			.values(row)
-			.returning({ id: DB.Tables.auditLog.id })
-			.get();
-		DB.afterCommit(() => logEntry(id, row));
+		insert(buildRow(c, { outcome: "success", ...event }, tx), tx);
 	}
 
 	/**
-	 * Record a refused or failed attempt, outside any transaction. Never throws. Past
-	 * `FAILURES_PER_CLIENT` entries per client (or, without a known address, for all such clients
-	 * together) within `FAILURE_WINDOW_MS`, further attempts are dropped instead of filling the table.
+	 * Record a refused or failed attempt, outside any transaction. Never throws.
+	 *
+	 * Per client (or, without a known address, for all such clients together) and window,
+	 * `FAILURES_PER_CLIENT` failures are written. After that a failure is written only when the
+	 * window has none with the same actor, action and target yet, up to `EXTRA_KINDS_PER_CLIENT`
+	 * more: a flood of one kind can't hide an attack on another account. What is left out goes to
+	 * the application log only, and one `audit.failures_suppressed` entry per window says so.
 	 */
 	export function recordFailure(c: Context, event: Event) {
 		try {
-			const ip = getClientIP(c);
-			const clientKey = ip === null ? "unknown" : getClientRateLimitKey(ip);
-
-			if (!failures.tryHit(clientKey)) {
-				if (suppressionNotices.tryHit(clientKey)) {
-					Logger.warn(
-						`[audit] More than ${FAILURES_PER_CLIENT} failed attempts from one client in ${FAILURE_WINDOW_MS / 60_000} minutes; the rest of this window is not recorded.`,
-					);
-				}
+			const row = buildRow(c, { outcome: "failure", ...event }, DB.instance());
+			const window = failureWindow(c);
+			const kind = JSON.stringify([
+				row.actor_type,
+				row.actor_user_id,
+				row.action,
+				row.target_type,
+				row.target_id,
+			]);
+			const limit = FAILURES_PER_CLIENT + (window.kinds.has(kind) ? 0 : EXTRA_KINDS_PER_CLIENT);
+			if (window.written < limit) {
+				window.written += 1;
+				window.kinds.add(kind);
+				insert(row, DB.instance());
 				return;
 			}
 
-			record(c, { outcome: "failure", ...event });
+			logEntry(row);
+			if (window.noted) return;
+			window.noted = true;
+			record(c, {
+				action: "audit.failures_suppressed",
+				outcome: "failure",
+				// Not this request's user: others may share the address.
+				actor: { type: "system" },
+				details: { limit: FAILURES_PER_CLIENT, window_minutes: FAILURE_WINDOW_MS / 60_000 },
+			});
 		} catch (error: any) {
 			Logger.error("Failed to write an audit log entry:", error?.stack || error?.message || error);
 		}
 	}
 
+	/** What the client of `c` has written in its current window. */
+	function failureWindow(c: Context) {
+		const entry = failures.hit(getClientKey(c) ?? "unknown");
+		const known = windows.get(entry);
+		if (known) return known;
+		const window = { written: 0, kinds: new Set<string>(), noted: false };
+		windows.set(entry, window);
+		return window;
+	}
+
 	type Row = typeof DB.Tables.auditLog.$inferInsert;
+
+	function insert(row: Row, tx: DrizzleDB) {
+		const { id } = tx
+			.insert(DB.Tables.auditLog)
+			.values(row)
+			.returning({ id: DB.Tables.auditLog.id })
+			.get();
+		DB.afterCommit(() => logEntry(row, id));
+	}
 
 	function buildRow(c: Context | null, event: Event, tx: DrizzleDB): Row {
 		const actor = event.actor ?? actorOf(c);
@@ -225,8 +266,24 @@ export namespace AuditLog {
 		);
 	}
 
-	function logEntry(id: number, row: Row) {
-		const { ip: _ip, user_agent: _userAgent, ...entry } = row;
-		Logger.info(`[audit] ${JSON.stringify({ id, ...entry })}`);
+	/**
+	 * The log line of an entry (without `id`: of a failure that wasn't written): ids, codes and
+	 * types only. Labels and details can hold personal data (an invitation's label is an email
+	 * address), and IP address and user agent stay in the database, which clears them after
+	 * `AUDIT_LOG_IP_RETENTION_DAYS`; a log keeps what it got.
+	 */
+	function logEntry(row: Row, id?: number) {
+		const line = {
+			id,
+			created_at: row.created_at,
+			actor_type: row.actor_type,
+			actor_user_id: row.actor_user_id,
+			auth_context_id: row.auth_context_id,
+			action: row.action,
+			outcome: row.outcome,
+			target_type: row.target_type,
+			target_id: row.target_id,
+		};
+		Logger.info(`[audit] ${JSON.stringify(line)}`);
 	}
 }

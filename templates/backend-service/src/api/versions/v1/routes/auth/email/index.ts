@@ -1,11 +1,11 @@
 import { and, eq, ne, sql } from "drizzle-orm";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { validator as zValidator } from "hono-openapi";
 import z from "zod";
 import { DB } from "../../../../../../db";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
-import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
+import { getClientKey } from "../../../../../utils/clientIP";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
 import { Registration } from "../../../../../utils/registration";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
@@ -15,11 +15,6 @@ import { DOCS_TAGS } from "../../../docs";
 const failuresByClient = new RateLimiter({ windowMs: 15 * 60 * 1000, max: 10 });
 
 const INVALID_LINK_MESSAGE = "This confirmation link is invalid or has expired";
-
-function clientKeyOf(c: Context) {
-	const ip = getClientIP(c);
-	return ip === null ? null : getClientRateLimitKey(ip);
-}
 
 const ConfirmBody = z.object({
 	token: z.string().min(1).max(256).describe("The token from the confirmation link"),
@@ -48,7 +43,7 @@ router.post(
 
 	async (c) => {
 		const { token } = c.req.valid("json");
-		const clientKey = clientKeyOf(c);
+		const clientKey = getClientKey(c);
 		if (clientKey !== null && failuresByClient.isLimited(clientKey)) {
 			const retrySeconds = failuresByClient.retryAfterSeconds(clientKey);
 			c.header("Retry-After", retrySeconds.toString());
@@ -79,7 +74,8 @@ router.post(
 
 				tx
 					.update(DB.Tables.users)
-					.set({ email: link.email, email_verified_at: now })
+					// Verified by this link, and chosen by the user, not an admin.
+					.set({ email: link.email, email_verified_at: now, email_set_by_admin: false })
 					.where(eq(DB.Tables.users.id, user.id))
 					.run();
 				// Reset links went to the old address.

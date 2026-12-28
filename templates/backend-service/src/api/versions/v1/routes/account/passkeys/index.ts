@@ -13,6 +13,7 @@ import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
+import { sessionEnded } from "../../../middleware/auth";
 import { currentUser, refuseUnconfirmed } from "../currentPassword";
 import { AccountPasskeysModel } from "./model";
 
@@ -58,12 +59,13 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Add a passkey: options",
 		description:
-			"Options for navigator.credentials.create(); answer with POST /account/passkeys within 5 minutes. Needs the current password, and an existing second factor confirmed in the last 10 minutes.",
+			"Options for navigator.credentials.create(); answer with POST /account/passkeys within 5 minutes. Needs an existing second factor confirmed in the last 10 minutes, and the current password (while `asks_current_password`).",
 		tags: [DOCS_TAGS.ACCOUNT_PASSKEYS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Passkey options created", WebAuthnModels.CreationOptions),
 			APIResponseSpec.forbidden("Confirm it's you with your second factor first"),
+			APIResponseSpec.tooManyRequests("Too many wrong passwords. Try again later."),
 		),
 	}),
 
@@ -73,12 +75,13 @@ router.post(
 		const session = AuthHandler.AuthContext.getAsSession(c);
 		const { current_password } = c.req.valid("json");
 
-		const user = currentUser(session.user_id);
-		const refused = await refuseUnconfirmed(c, session, user, current_password, "passkey.create");
-		if (refused) return refused;
+		// The second factor first: a session that hasn't confirmed it can't use this to test passwords.
 		if (!TwoFactor.isConfirmed(session)) {
 			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
 		}
+		const user = currentUser(c);
+		const refused = await refuseUnconfirmed(c, session, user, current_password, "passkey.create");
+		if (refused) return refused;
 
 		const options = await Passkeys.registrationOptions(user, session.id);
 		return APIResponse.success(c, "Passkey options created", options);
@@ -91,11 +94,15 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Add a passkey",
 		description:
-			"Store the passkey startRegistration() made for the options of POST /account/passkeys/options. As the account's first second factor, it also creates recovery codes (shown only in this answer) and signs out the other sessions.",
+			"Store the passkey startRegistration() made for the options of POST /account/passkeys/options. As the account's first second factor, it also creates recovery codes (shown only in this answer), signs out the other sessions and gives this session a new token (`session_token`): the old one stops working. API keys keep working.",
 		tags: [DOCS_TAGS.ACCOUNT_PASSKEYS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
-			APIResponseSpec.success("Passkey added", AccountPasskeysModel.Create.Response),
+			APIResponseSpec.success(
+				"Passkey added (as the first second factor: other sessions signed out, review the API keys)",
+				AccountPasskeysModel.Create.Response,
+			),
+			APIResponseSpec.unauthorized("Unauthorized: The session ended"),
 			APIResponseSpec.conflict("Conflict: This passkey is already added"),
 		),
 	}),
@@ -115,6 +122,9 @@ router.post(
 		}
 
 		const outcome = DB.transaction((tx) => {
+			// The session may have ended while the passkey was checked.
+			if (!AuthHandler.isStillActive(session, tx)) return { refused: "session-ended" } as const;
+
 			const existing = tx
 				.select({ id: DB.Tables.passkeys.id })
 				.from(DB.Tables.passkeys)
@@ -153,17 +163,32 @@ router.post(
 				{ kind: "passkey_added", name: passkey.name },
 				tx,
 			);
-			return { passkey, recoveryCodes } as const;
+
+			// The account's first second factor: this session gets a new token, so a copy of the old
+			// one taken before stops working (docs/10 › Session rotation). Last: the session's id
+			// changes with it.
+			const sessionToken = firstFactor ? SessionHandler.rotateSession(session.id, tx) : null;
+			return { passkey, recoveryCodes, sessionToken } as const;
 		});
 
-		if (outcome.refused) {
+		if (outcome.refused === "session-ended") {
+			return sessionEnded(c);
+		}
+		if (outcome.refused === "exists") {
 			return APIResponse.conflict(c, "This passkey is already added");
 		}
 
-		return APIResponse.success(c, "Passkey added", {
-			passkey: toPasskey(outcome.passkey),
-			recovery_codes: outcome.recoveryCodes,
-		} satisfies AccountPasskeysModel.Create.Response);
+		return APIResponse.success(
+			c,
+			outcome.sessionToken
+				? "Passkey added. Your other sessions were signed out; your API keys keep working, so delete any you don't recognize."
+				: "Passkey added",
+			{
+				passkey: toPasskey(outcome.passkey),
+				recovery_codes: outcome.recoveryCodes,
+				session_token: outcome.sessionToken,
+			} satisfies AccountPasskeysModel.Create.Response,
+		);
 	},
 );
 
@@ -177,6 +202,7 @@ router.patch(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Passkey renamed", AccountPasskeysModel.Passkey),
+			APIResponseSpec.unauthorized("Unauthorized: The session ended"),
 			APIResponseSpec.notFound("Passkey not found"),
 		),
 	}),
@@ -190,19 +216,27 @@ router.patch(
 		const { passkeyId } = c.req.valid("param") as AccountPasskeysModel.PasskeyId.Params;
 		const { name } = c.req.valid("json");
 
-		const passkey = DB.instance()
-			.update(DB.Tables.passkeys)
-			.set({ name })
-			.where(
-				and(eq(DB.Tables.passkeys.id, passkeyId), eq(DB.Tables.passkeys.user_id, session.user_id)),
-			)
-			.returning()
-			.get();
-		if (!passkey) {
+		const outcome = DB.transaction((tx) => {
+			// The session may have ended while the request arrived.
+			if (!AuthHandler.isStillActive(session, tx)) return { refused: "session-ended" } as const;
+			const passkey = tx
+				.update(DB.Tables.passkeys)
+				.set({ name })
+				.where(
+					and(eq(DB.Tables.passkeys.id, passkeyId), eq(DB.Tables.passkeys.user_id, session.user_id)),
+				)
+				.returning()
+				.get();
+			return passkey ? ({ passkey } as const) : ({ refused: "not-found" } as const);
+		});
+		if (outcome.refused === "session-ended") {
+			return sessionEnded(c);
+		}
+		if (outcome.refused === "not-found") {
 			return APIResponse.notFound(c, "Passkey not found");
 		}
 
-		return APIResponse.success(c, "Passkey renamed", toPasskey(passkey));
+		return APIResponse.success(c, "Passkey renamed", toPasskey(outcome.passkey));
 	},
 );
 
@@ -212,16 +246,18 @@ router.post(
 	APIRouteSpec.authenticated({
 		summary: "Remove a passkey",
 		description:
-			"Needs the current password and the second factor confirmed in the last 10 minutes. An account that must use a second factor keeps its last one, and an account without a password keeps a way to sign in. Without a second factor left, the recovery codes go too.",
+			"Needs the second factor confirmed in the last 10 minutes and the current password (while `asks_current_password`). An account that must use a second factor keeps its last one, and an account without a password keeps a way to sign in. Without a second factor left, the recovery codes go too.",
 		tags: [DOCS_TAGS.ACCOUNT_PASSKEYS],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.successNoData("Passkey removed"),
+			APIResponseSpec.unauthorized("Unauthorized: The session ended"),
 			APIResponseSpec.forbidden("Confirm it's you with your second factor first"),
 			APIResponseSpec.notFound("Passkey not found"),
 			APIResponseSpec.conflict(
 				"Conflict: The account must keep a second factor / It is the account's only way to sign in",
 			),
+			APIResponseSpec.tooManyRequests("Too many wrong passwords. Try again later."),
 		),
 	}),
 
@@ -234,14 +270,18 @@ router.post(
 		const { passkeyId } = c.req.valid("param") as AccountPasskeysModel.PasskeyId.Params;
 		const { current_password } = c.req.valid("json");
 
-		const user = currentUser(session.user_id);
-		const refused = await refuseUnconfirmed(c, session, user, current_password, "passkey.delete");
-		if (refused) return refused;
+		// The second factor first: a session that hasn't confirmed it can't use this to test passwords.
 		if (!TwoFactor.isConfirmed(session)) {
 			return APIResponse.forbidden(c, TwoFactor.CONFIRMATION_REQUIRED_MESSAGE);
 		}
+		const user = currentUser(c);
+		const refused = await refuseUnconfirmed(c, session, user, current_password, "passkey.delete");
+		if (refused) return refused;
 
 		const outcome = DB.transaction((tx) => {
+			// The session may have ended while the password was checked.
+			if (!AuthHandler.isStillActive(session, tx)) return "session-ended";
+
 			const passkey = tx
 				.select()
 				.from(DB.Tables.passkeys)
@@ -265,6 +305,8 @@ router.post(
 		});
 
 		switch (outcome) {
+			case "session-ended":
+				return sessionEnded(c);
 			case "not-found":
 				return APIResponse.notFound(c, "Passkey not found");
 			case "required":
@@ -275,7 +317,7 @@ router.post(
 			case "last-method":
 				return APIResponse.conflict(
 					c,
-					"This is how you sign in. Set a password before removing this passkey.",
+					`This is how you sign in. ${AuthUtils.isLocalLoginEnabled() ? "Set a password, add" : "Add"} another passkey or link a provider first.`,
 				);
 			default:
 				return APIResponse.successNoData(c, "Passkey removed");

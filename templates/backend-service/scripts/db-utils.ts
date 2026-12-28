@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "fs";
+import { existsSync, mkdirSync } from "node:fs";
 
 // Pre-migration setup: ensure the data dir exists before drizzle-kit writes to it.
 // Invoked as `bun scripts/db-utils.ts && bunx --bun drizzle-kit ...`.

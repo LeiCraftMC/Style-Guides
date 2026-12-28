@@ -3,9 +3,15 @@ import { UserDataPolicies } from "../../../../../utils/shared-models/accountData
 import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
 import { AuthModel } from "../model";
 
+export namespace ResetPasswordModel {
+	/** A link's token (128 hex characters); bounded, as it is hashed and becomes a rate-limit key. */
+	export const ResetToken = z.string().min(1).max(512);
+}
+
 export namespace ResetPasswordModel.RequestReset {
 	export const Body = z.object({
-		email: z.email(),
+		// The longest address there can be; it becomes a rate-limit key.
+		email: z.email().max(254),
 	});
 	export type Body = z.infer<typeof Body>;
 }
@@ -32,7 +38,7 @@ export namespace ResetPasswordModel.Reset {
 	export type SecondFactor = z.infer<typeof SecondFactor>;
 
 	export const Body = z.object({
-		reset_token: z.string().min(1),
+		reset_token: ResetPasswordModel.ResetToken,
 		new_password: UserDataPolicies.Password,
 		second_factor: SecondFactor.optional().describe(
 			"Needed when the account has a second factor; without it the reset answers 202 with the account's methods",
@@ -53,6 +59,6 @@ export namespace ResetPasswordModel.Reset {
 }
 
 export namespace ResetPasswordModel.Reset.Passkey {
-	export const OptionsBody = z.object({ reset_token: z.string().min(1) });
+	export const OptionsBody = z.object({ reset_token: ResetPasswordModel.ResetToken });
 	export type OptionsBody = z.infer<typeof OptionsBody>;
 }

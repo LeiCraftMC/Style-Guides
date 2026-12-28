@@ -170,10 +170,6 @@ export class APIResponseSpec {
 	static badGateway(message = "Bad Gateway: A server this one relies on didn't answer properly") {
 		return this.genericError(502, message);
 	}
-
-	static serviceUnavailable(message = "Service Unavailable: The server is busy. Try again soon.") {
-		return this.genericError(503, message);
-	}
 }
 
 export namespace APIResponseSpec.Types {
@@ -192,5 +188,5 @@ export namespace APIResponseSpec.Types {
 		responses: DescribeRouteOptions["responses"];
 	};
 
-	export type HTTP_ERROR_CODES = 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502 | 503;
+	export type HTTP_ERROR_CODES = 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502;
 }

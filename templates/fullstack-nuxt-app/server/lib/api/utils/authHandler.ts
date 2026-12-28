@@ -206,23 +206,23 @@ export class SessionHandler {
 	 * Give the session `sessionID` a new token and return it, keeping everything else: when it
 	 * started (so the absolute limit doesn't move), the browser, a proven second factor. After a
 	 * password change or the account's first second factor, a copy of the old token that someone
-	 * took stops working (docs/10 › Session rotation). `null` when the session is gone.
+	 * took stops working (docs/10 › Session rotation). Throws when the session is gone: check it
+	 * with `isStillActive` in the same transaction.
+	 *
+	 * The row's `id` changes too. A table of yours that references `sessions.id` needs
+	 * `onUpdate: "cascade"` next to its `onDelete`, or a row in it makes this fail.
 	 */
-	static rotateSession(sessionID: string, tx: DrizzleDB = DB.instance()) {
+	static rotateSession(sessionID: string, tx: DrizzleDB = DB.instance()): string {
 		const tokenID = AuthUtils.createRandomTokenID();
 		const tokenBase = AuthUtils.createBaseToken();
 		const rotated = tx
 			.update(DB.Tables.sessions)
 			.set({ id: tokenID, hashed_token: AuthUtils.digestTokenBase(tokenBase) })
 			.where(eq(DB.Tables.sessions.id, sessionID))
-			.returning({ expires_at: DB.Tables.sessions.expires_at })
+			.returning({ id: DB.Tables.sessions.id })
 			.get();
-		if (!rotated) return null;
-		return {
-			token: AuthUtils.getFullToken(this.SESSION_TOKEN_PREFIX, tokenID, tokenBase),
-			sessionID: tokenID,
-			expires_at: rotated.expires_at,
-		};
+		if (!rotated) throw new Error("Can't rotate a session that no longer exists");
+		return AuthUtils.getFullToken(this.SESSION_TOKEN_PREFIX, tokenID, tokenBase);
 	}
 
 	static async getSession(tokenParts: AuthHandler.TokenParts, tx: DrizzleDB = DB.instance()) {

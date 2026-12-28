@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { APIResponse } from "../../../utils/api-res";
 import { AuthHandler, AuthUtils } from "../../../utils/authHandler";
@@ -53,6 +54,14 @@ function isPublicAuthPath(fullPath: string) {
 	);
 }
 
+/**
+ * The answer to a token that doesn't work (any more). Routes give the same one when the session or
+ * API key ended while the request waited (`AuthHandler.isStillActive` in their transaction).
+ */
+export function sessionEnded(c: Context) {
+	return APIResponse.unauthorized(c, "Invalid or expired token");
+}
+
 export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 	const authHeader = c.req.header("Authorization");
 
@@ -89,7 +98,7 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 			return await next();
 		}
 
-		return APIResponse.unauthorized(c, "Invalid or expired token");
+		return sessionEnded(c);
 	}
 
 	// A restricted session may still do what anyone may (the public auth paths).

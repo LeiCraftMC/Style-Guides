@@ -78,6 +78,9 @@ export const passwordResets = sqliteTable(
 		purpose: text({ enum: ["reset", "setup"] })
 			.notNull()
 			.default("reset"),
+		// The admin who issued a "setup" link, which ends with their admin role (`AdminGrants`); no
+		// foreign key, like the audit log.
+		issued_by: integer(),
 		created_at: SQLUtils.getCreatedAtColumn(),
 		expires_at: integer().notNull(),
 	},
@@ -90,6 +93,8 @@ export const passwordResets = sqliteTable(
 export const sessions = sqliteTable(
 	"sessions",
 	{
+		// A session's id changes with its token (`SessionHandler.rotateSession`): a reference to it
+		// needs `onUpdate: "cascade"`.
 		id: text().primaryKey(),
 		hashed_token: text().notNull(),
 		user_id: integer()
@@ -144,9 +149,29 @@ export const apiKeys = sqliteTable(
 );
 
 /**
- * Self-service sign-ups that aren't accounts yet (docs/10 › Registration): waiting for the email
- * to be confirmed, or confirmed and waiting for an admin (registration mode "approval"). They
- * reserve no username or address; the account is created on confirmation or approval.
+ * Links mailed to finish a sign-up (docs/10 › Registration). Whoever opens one receives the
+ * address's mail, and only then chooses a username and a password. An address can have several:
+ * each works until it expires, so someone else asking for the address can't end the link its owner
+ * got. Using one deletes them all.
+ *
+ * @deprecated Use DB.Tables.signupLinks to access this table.
+ */
+export const signupLinks = sqliteTable(
+	"signup_links",
+	{
+		// SHA3-256 of the token in the link.
+		token_hash: text().primaryKey(),
+		// Lower-cased; the address the link was sent to.
+		email: text().notNull(),
+		created_at: SQLUtils.getCreatedAtColumn(),
+		expires_at: integer().notNull(),
+	},
+	(table) => [index("signup_links_email_idx").on(table.email)],
+);
+
+/**
+ * Sign-ups that wait for an admin (registration mode "approval"; docs/10 › Registration): their
+ * address is confirmed, and the account is created when an admin approves them.
  *
  * @deprecated Use DB.Tables.signups to access this table.
  */
@@ -159,16 +184,11 @@ export const signups = sqliteTable(
 		// Lower-cased.
 		email: text().notNull(),
 		password_hash: text().notNull(),
-		// SHA3-256 of the token in the confirmation link; null once confirmed.
-		token_hash: text().unique(),
-		status: text({ enum: ["unconfirmed", "awaiting_approval"] })
-			.notNull()
-			.default("unconfirmed"),
+		// When the address was confirmed.
 		created_at: SQLUtils.getCreatedAtColumn(),
 		expires_at: integer().notNull(),
-		confirmed_at: integer(),
 	},
-	// One sign-up per address: a new one replaces the old.
+	// One sign-up per address.
 	(table) => [uniqueIndex("signups_email_unique").on(sql`lower(${table.email})`)],
 );
 
@@ -239,8 +259,8 @@ export const passkeys = sqliteTable(
 );
 
 /**
- * Accounts linked to a provider's identity (docs/10 › Sign-in with a provider): its issuer and
- * subject (`sub`) together name one person at one provider.
+ * Accounts linked to a provider's identity (docs/10 › Sign-in with a provider): the issuer and
+ * subject (`sub`) of its ID tokens together name one person at one provider.
  *
  * @deprecated Use DB.Tables.oidcLinks to access this table.
  */
@@ -253,6 +273,9 @@ export const oidcLinks = sqliteTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 		issuer: text().notNull(),
 		subject: text().notNull(),
+		// The provider's `issuer` setting when the link was made or last signed in with; it can differ
+		// from what the provider reports (`OIDC.providerOf`).
+		configured_issuer: text().notNull(),
 		// The provider's address for the user at the last sign-in (lower-cased), to tell links apart.
 		email: text(),
 		created_at: SQLUtils.getCreatedAtColumn(),
@@ -306,6 +329,9 @@ export const invitations = sqliteTable(
 		valid_for_ms: integer().notNull(),
 		created_at: SQLUtils.getCreatedAtColumn(),
 		expires_at: integer().notNull(),
+		// When the mail server took the mail with the current link. Until then only the admin has the
+		// link, so accepting it doesn't prove the address.
+		emailed_at: integer(),
 		accepted_at: integer(),
 		accepted_user_id: integer(),
 	},

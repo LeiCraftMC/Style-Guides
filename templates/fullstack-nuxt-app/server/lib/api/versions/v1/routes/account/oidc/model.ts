@@ -3,8 +3,12 @@ import { z } from "zod";
 const CurrentPassword = z
 	.string()
 	.min(1)
+	// Bounded, as a password hash checks it; generous, so passwords from older rules work.
+	.max(1024)
 	.optional()
-	.describe("Current password; an account without one needs a recent sign-in instead");
+	.describe(
+		"Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms",
+	);
 
 export namespace AccountOIDCModel {
 	export const Link = z.object({
@@ -56,7 +60,7 @@ export namespace AccountOIDCModel.SecondFactor {
 	export const Body = z.object({
 		enabled: z.boolean(),
 		current_password: CurrentPassword.describe(
-			"Needed to turn it off; an account without a password needs a recent sign-in instead",
+			"Needed to turn it off, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms",
 		),
 	});
 	export type Body = z.infer<typeof Body>;

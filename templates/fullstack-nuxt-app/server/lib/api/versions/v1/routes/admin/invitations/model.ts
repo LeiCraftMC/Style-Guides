@@ -52,7 +52,8 @@ export namespace AdminInvitationsModel.List {
 
 export namespace AdminInvitationsModel.Create {
 	export const Body = z.object({
-		email: z.email(),
+		// 254 characters: the longest address mail servers take (RFC 5321).
+		email: z.email().max(254),
 		role: UserAccountSettings.Role.default("user"),
 		valid_for_days: z
 			.number()

@@ -30,11 +30,7 @@ export class SoftwarePasskey {
 	private readonly publicKeyCOSE: Uint8Array;
 	private userHandle: string | null = null;
 
-	/** By default for this app (APP_URL); another origin plays a phishing site. */
-	constructor(
-		private readonly origin = Passkeys.relyingParty().origin,
-		private readonly rpID = Passkeys.relyingParty().id,
-	) {
+	constructor() {
 		const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 		this.privateKey = privateKey;
 		const jwk = publicKey.export({ format: "jwk" });
@@ -76,10 +72,20 @@ export class SoftwarePasskey {
 		};
 	}
 
-	/** What `startAuthentication()` returns for `options`; `userVerified: false` skips the PIN. */
-	authenticate(options: { challenge: string }, { userVerified = true } = {}) {
-		const clientData = this.clientData("webauthn.get", options.challenge);
-		const authenticatorData = this.authenticatorData({ attested: false, userVerified });
+	/**
+	 * What `startAuthentication()` returns for `options`; `userVerified: false` skips the PIN, and
+	 * another `origin` and `rpID` play a phishing site.
+	 */
+	authenticate(
+		options: { challenge: string },
+		{
+			userVerified = true,
+			origin,
+			rpID,
+		}: { userVerified?: boolean; origin?: string; rpID?: string } = {},
+	) {
+		const clientData = this.clientData("webauthn.get", options.challenge, origin);
+		const authenticatorData = this.authenticatorData({ attested: false, userVerified, rpID });
 		const signature = sign("sha256", concat(authenticatorData, sha256(clientData)), {
 			key: this.privateKey,
 			dsaEncoding: "der",
@@ -98,24 +104,24 @@ export class SoftwarePasskey {
 		};
 	}
 
-	private clientData(type: string, challenge: string) {
-		return new TextEncoder().encode(
-			JSON.stringify({ type, challenge, origin: this.origin, crossOrigin: false }),
-		);
+	private clientData(type: string, challenge: string, origin = Passkeys.relyingParty().origin) {
+		return new TextEncoder().encode(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
 	}
 
 	private authenticatorData({
 		attested,
 		userVerified,
+		rpID = Passkeys.relyingParty().id,
 	}: {
 		attested: boolean;
 		userVerified: boolean;
+		rpID?: string;
 	}) {
 		// Flags: user present, backup eligible and backed up (a synced passkey), user verified,
 		// attested credential data. The counter stays 0, as synced passkeys don't count.
 		const flags = 0x01 | 0x08 | 0x10 | (userVerified ? 0x04 : 0) | (attested ? 0x40 : 0);
 		const parts: Uint8Array[] = [
-			sha256(new TextEncoder().encode(this.rpID)),
+			sha256(new TextEncoder().encode(rpID)),
 			Uint8Array.of(flags),
 			new Uint8Array(4),
 		];

@@ -1,17 +1,20 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "crypto";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { API } from "../src/api";
 import { type CapturedEmail, EmailService } from "../src/api/utils/email";
 import { Invitations } from "../src/api/utils/invitations";
 import { UserDataPolicies } from "../src/api/utils/shared-models/accountData";
 import type { AdminInvitationsModel } from "../src/api/versions/v1/routes/admin/invitations/model";
+import type { AdminUsersModel } from "../src/api/versions/v1/routes/admin/users/model";
 import type { InvitationsModel } from "../src/api/versions/v1/routes/auth/invitations/model";
 import type { AuthModel } from "../src/api/versions/v1/routes/auth/model";
 import { DB } from "../src/db";
 import { Housekeeping } from "../src/utils/housekeeping";
+import { whileHashing } from "./helpers/accounts";
 import { makeAPIRequest } from "./helpers/api";
 import { createMemoryTransport } from "./helpers/memory-transport";
+import { countStatuses, newClientIP, post } from "./helpers/second-factor";
 import { seedSession, seedUser } from "./helpers/seed";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -122,6 +125,58 @@ describe("Invitations", () => {
 			.where(eq(invitations.id, created.id))
 			.get();
 		expect(stored?.accepted_user_id).toBe(session.user_id);
+	});
+
+	test("a link the admin passed on doesn't prove the address, also when it is sent again", async () => {
+		const verified = (userID: number) =>
+			DB.instance()
+				.select({
+					email_verified_at: DB.Tables.users.email_verified_at,
+					email_set_by_admin: DB.Tables.users.email_set_by_admin,
+				})
+				.from(DB.Tables.users)
+				.where(eq(DB.Tables.users.id, userID))
+				.get();
+		const { token: adminToken } = await newAdmin();
+		const byHand = await invitationToken(adminToken);
+		const session = await accept(acceptBody(byHand.token));
+		expect(verified(session.user_id)).toEqual({
+			email_verified_at: null,
+			email_set_by_admin: true,
+		});
+
+		// Mailed first, then sent again while email is off: the new link goes through the admin.
+		EmailService.init(createMemoryTransport(emails));
+		const mailed = await invite(adminToken, { email: newEmail() });
+		expect(mailed.delivery.email_sent).toBe(true);
+		await EmailService.reset();
+		const again = await makeAPIRequest<AdminInvitationsModel.Delivery>(
+			`/v1/admin/invitations/${mailed.id}/resend`,
+			{ method: "POST", authToken: adminToken },
+			200,
+		);
+		const second = await accept(acceptBody(tokenOf(again.link ?? "")));
+		expect(verified(second.user_id)).toEqual({ email_verified_at: null, email_set_by_admin: true });
+	});
+
+	test("a mail server that doesn't answer in time gives the link back", async () => {
+		EmailService.init(createMemoryTransport(emails));
+		const { token: adminToken } = await newAdmin();
+		const wait = EmailService.DELIVERY_WAIT_MS;
+		const send = spyOn(EmailService, "sendInvitationEmail").mockImplementation(
+			() => new Promise<boolean>(() => {}),
+		);
+		Object.assign(EmailService, { DELIVERY_WAIT_MS: 20 });
+		try {
+			const created = await invite(adminToken, { email: newEmail() });
+			expect(created.delivery.email_sent).toBe(false);
+			await inspect(tokenOf(created.delivery.link ?? ""));
+		} finally {
+			Object.assign(EmailService, { DELIVERY_WAIT_MS: wait });
+			send.mockRestore();
+		}
+		// Bun closes a connection that waits for 10 s.
+		expect(wait).toBeLessThan(10_000);
 	});
 
 	test("without email the link comes back to the admin", async () => {
@@ -247,6 +302,62 @@ describe("Accepting an invitation", () => {
 		await inspect(commonPassword.token);
 	});
 
+	test("a taken username costs no password hash, however often it is tried", async () => {
+		const { token: adminToken } = await newAdmin();
+		const { token } = await invitationToken(adminToken);
+		const existing = await seedUser("user");
+
+		const hash = spyOn(Bun.password, "hash");
+		try {
+			for (let attempt = 0; attempt < 8; attempt++) {
+				await accept({ ...acceptBody(token), username: existing.username }, 409);
+			}
+			expect(hash).not.toHaveBeenCalled();
+		} finally {
+			hash.mockRestore();
+		}
+		await accept(acceptBody(token));
+	});
+
+	test("a username or address taken while the password is hashed is refused", async () => {
+		const { token: adminToken } = await newAdmin();
+
+		const takenName = acceptBody((await invitationToken(adminToken)).token);
+		await whileHashing(
+			() => seedUser("user", { username: takenName.username }),
+			() => accept(takenName, 409),
+		);
+
+		const { created, token } = await invitationToken(adminToken);
+		await whileHashing(
+			() => seedUser("user", { email: created.email ?? "" }),
+			() => accept(acceptBody(token), 409),
+		);
+	});
+
+	test("an invitation accepted many times at once creates one account, with few password hashes", async () => {
+		const { token: adminToken } = await newAdmin();
+		const { created, token } = await invitationToken(adminToken);
+
+		const hash = spyOn(Bun.password, "hash");
+		try {
+			const counts = await countStatuses(
+				Array.from({ length: 12 }, () => post("/v1/auth/invitations/accept", acceptBody(token))),
+			);
+			// Five are hashed; the first of them uses the invitation up.
+			expect(counts).toEqual({ 200: 1, 400: 4, 429: 7 });
+			expect(hash).toHaveBeenCalledTimes(5);
+		} finally {
+			hash.mockRestore();
+		}
+		const accounts = DB.instance()
+			.select()
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.email, created.email ?? ""))
+			.all();
+		expect(accounts).toHaveLength(1);
+	});
+
 	test("unknown tokens are limited per client", async () => {
 		const clientIP = "2001:db8:1e5:7::9";
 		const tryToken = () =>
@@ -282,6 +393,326 @@ describe("Accepting an invitation", () => {
 			target_type: "invitation",
 			target_id: String(created.id),
 		});
+	});
+});
+
+describe("An admin who can no longer invite", () => {
+	beforeEach(async () => {
+		await EmailService.reset();
+	});
+
+	function stored(id: number) {
+		return DB.instance().select().from(invitations).where(eq(invitations.id, id)).get();
+	}
+
+	function revocation(id: number) {
+		return DB.instance()
+			.select()
+			.from(DB.Tables.auditLog)
+			.where(
+				and(
+					eq(DB.Tables.auditLog.action, "invitation.revoke"),
+					eq(DB.Tables.auditLog.target_id, String(id)),
+				),
+			)
+			.get();
+	}
+
+	function setUser(userID: number, values: Partial<DB.Models.User>) {
+		DB.instance().update(DB.Tables.users).set(values).where(eq(DB.Tables.users.id, userID)).run();
+	}
+
+	/** Accept from an address of its own: refusals are audited, and the audit log limits per client. */
+	async function rawAccept(body: Record<string, unknown>) {
+		const res = await API.getApp().request(
+			"/v1/auth/invitations/accept",
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(body),
+			},
+			{ clientIP: newClientIP() },
+		);
+		return { status: res.status, message: ((await res.json()) as { message: string }).message };
+	}
+
+	function accountNamed(username: string) {
+		return DB.instance()
+			.select()
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.username, username))
+			.get();
+	}
+
+	test("demoting, disabling or deleting them revokes their open invitations, audited", async () => {
+		const { admin: actor, token: actorToken } = await newAdmin();
+		const changes = [
+			{
+				reason: "inviter_demoted",
+				apply: (id: number) =>
+					makeAPIRequest(
+						`/v1/admin/users/${id}`,
+						{ method: "PUT", authToken: actorToken, body: { role: "user" } },
+						200,
+					),
+			},
+			{
+				reason: "inviter_disabled",
+				apply: (id: number) =>
+					makeAPIRequest(
+						`/v1/admin/users/${id}/disable`,
+						{ method: "POST", authToken: actorToken, body: {} },
+						200,
+					),
+			},
+			{
+				reason: "inviter_deleted",
+				apply: (id: number) =>
+					makeAPIRequest(`/v1/admin/users/${id}`, { method: "DELETE", authToken: actorToken }, 200),
+			},
+		];
+
+		for (const { reason, apply } of changes) {
+			const { admin: inviter, token } = await newAdmin();
+			const open = await invitationToken(token);
+			const accepted = await invitationToken(token);
+			await accept(acceptBody(accepted.token));
+
+			await apply(inviter.id);
+
+			expect(stored(open.created.id)).toBeUndefined();
+			await inspect(open.token, 400);
+			// What was accepted stays.
+			expect(stored(accepted.created.id)?.accepted_at).toBeNumber();
+			expect(revocation(open.created.id)).toMatchObject({
+				actor_user_id: actor.id,
+				target_label: open.created.email,
+				details: { reason },
+			});
+		}
+	});
+
+	test("an admin who deletes their own account revokes theirs too", async () => {
+		const { admin, token } = await newAdmin();
+		await newAdmin();
+		const open = await invitationToken(token);
+
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: token, body: { current_password: admin.password } },
+			200,
+		);
+		expect(stored(open.created.id)).toBeUndefined();
+		expect(revocation(open.created.id)).toMatchObject({
+			actor_user_id: admin.id,
+			details: { reason: "inviter_deleted" },
+		});
+	});
+
+	test("accepting checks that the inviter is still an active admin", async () => {
+		const { admin, token: adminToken } = await newAdmin();
+		const { created, token } = await invitationToken(adminToken);
+
+		// Changed outside the admin routes, which would have revoked the invitation.
+		for (const [lost, restored] of [
+			[{ role: "user" }, { role: "admin" }],
+			[{ disabled_at: Date.now() }, { disabled_at: null }],
+		] as const) {
+			setUser(admin.id, lost);
+			const body = acceptBody(token);
+			expect(await rawAccept(body)).toEqual({
+				status: 409,
+				message: Invitations.INVITER_GONE_MESSAGE,
+			});
+			expect(accountNamed(body.username)).toBeUndefined();
+			await inspect(token, 409);
+			setUser(admin.id, restored);
+		}
+
+		const denied = DB.instance()
+			.select()
+			.from(DB.Tables.auditLog)
+			.where(
+				and(
+					eq(DB.Tables.auditLog.action, "invitation.accept"),
+					eq(DB.Tables.auditLog.target_id, String(created.id)),
+				),
+			)
+			.all();
+		expect(denied).toHaveLength(2);
+		expect(denied[0]).toMatchObject({ outcome: "denied", details: { reason: "inviter_not_admin" } });
+
+		await accept(acceptBody(token));
+	});
+
+	test("an inviter who lost the role while the password was hashed is refused", async () => {
+		const { admin, token: adminToken } = await newAdmin();
+		const { token } = await invitationToken(adminToken);
+		const body = acceptBody(token);
+
+		const result = await whileHashing(
+			() => setUser(admin.id, { role: "user" }),
+			() => rawAccept(body),
+		);
+		expect(result.status).toBe(409);
+		expect(accountNamed(body.username)).toBeUndefined();
+	});
+
+	test("an invitation whose admin is gone can't be accepted", async () => {
+		const { admin, token: adminToken } = await newAdmin();
+		const { token } = await invitationToken(adminToken);
+		DB.instance().delete(DB.Tables.users).where(eq(DB.Tables.users.id, admin.id)).run();
+
+		await inspect(token, 409);
+		expect((await rawAccept(acceptBody(token))).status).toBe(409);
+	});
+});
+
+describe("Sending an invitation again", () => {
+	beforeEach(async () => {
+		await EmailService.reset();
+	});
+
+	test("is refused once the address has an account", async () => {
+		const { token: adminToken } = await newAdmin();
+		const { created } = await invitationToken(adminToken);
+		await seedUser("user", { email: created.email?.toUpperCase() ?? "" });
+
+		const res = await API.getApp().request(`/v1/admin/invitations/${created.id}/resend`, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${adminToken}` },
+		});
+		expect(res.status).toBe(409);
+		expect(((await res.json()) as { message: string }).message).toBe(
+			"An account with this email already exists",
+		);
+	});
+
+	test("makes the admin who sends it the inviter", async () => {
+		const { token: firstToken } = await newAdmin();
+		const second = await seedUser("admin", { display_name: "Grace Admin" });
+		const secondToken = (await seedSession(second.id)).token;
+		const { created } = await invitationToken(firstToken);
+
+		const delivery = await makeAPIRequest<AdminInvitationsModel.Delivery>(
+			`/v1/admin/invitations/${created.id}/resend`,
+			{ method: "POST", authToken: secondToken },
+			200,
+		);
+		expect(
+			DB.instance().select().from(invitations).where(eq(invitations.id, created.id)).get()?.invited_by,
+		).toBe(second.id);
+		expect(await inspect(tokenOf(delivery.link ?? ""))).toMatchObject({
+			invited_by: "Grace Admin",
+		});
+	});
+});
+
+describe("Password links of an admin who loses the role", () => {
+	beforeEach(async () => {
+		await EmailService.reset();
+	});
+
+	const newPassword = "a passphrase from the link";
+
+	function reset(token: string, expectedCode: number) {
+		return makeAPIRequest(
+			"/v1/auth/reset-password",
+			{ method: "POST", body: { reset_token: token, new_password: newPassword } },
+			expectedCode,
+		);
+	}
+
+	/** A link to choose `userID`'s password, handed back to the admin. */
+	async function passwordLink(adminToken: string, userID: number) {
+		const { link } = await makeAPIRequest<{ link: string | null }>(
+			`/v1/admin/users/${userID}/password-link`,
+			{ method: "POST", authToken: adminToken },
+			200,
+		);
+		return tokenOf(link ?? "");
+	}
+
+	test("stop working, also for an account they created; another admin's stay", async () => {
+		const { admin: actor, token: actorToken } = await newAdmin();
+		const changes = [
+			{
+				reason: "issuer_demoted",
+				apply: (id: number) =>
+					makeAPIRequest(
+						`/v1/admin/users/${id}`,
+						{ method: "PUT", authToken: actorToken, body: { role: "user" } },
+						200,
+					),
+			},
+			{
+				reason: "issuer_disabled",
+				apply: (id: number) =>
+					makeAPIRequest(
+						`/v1/admin/users/${id}/disable`,
+						{ method: "POST", authToken: actorToken, body: {} },
+						200,
+					),
+			},
+			{
+				reason: "issuer_deleted",
+				apply: (id: number) =>
+					makeAPIRequest(`/v1/admin/users/${id}`, { method: "DELETE", authToken: actorToken }, 200),
+			},
+		];
+
+		for (const { reason, apply } of changes) {
+			const { admin: rogue, token } = await newAdmin();
+			const [target, bystander] = [await seedUser("admin"), await seedUser("user")];
+			const link = await passwordLink(token, target.id);
+			const others = await passwordLink(actorToken, bystander.id);
+			const created = await makeAPIRequest<AdminUsersModel.Create.Response>(
+				"/v1/admin/users",
+				{
+					method: "POST",
+					authToken: token,
+					body: {
+						username: `made_${randomUUID().slice(0, 8)}`,
+						display_name: "Made by the admin",
+						email: newEmail(),
+						role: "admin",
+					},
+				},
+				201,
+			);
+
+			await apply(rogue.id);
+
+			await reset(link, 400);
+			await reset(tokenOf(created.password_link?.link ?? ""), 400);
+			await reset(others, 200);
+			const revoked = DB.instance()
+				.select()
+				.from(DB.Tables.auditLog)
+				.where(eq(DB.Tables.auditLog.action, "user.password_link_revoke"))
+				.orderBy(desc(DB.Tables.auditLog.id))
+				.limit(2)
+				.all();
+			for (const entry of revoked) {
+				expect(entry).toMatchObject({ actor_user_id: actor.id, details: { reason } });
+			}
+			expect(revoked.map((entry) => entry.target_id).sort()).toEqual(
+				[String(target.id), String(created.id)].sort(),
+			);
+		}
+	});
+
+	test("stop working when the admin deletes their own account", async () => {
+		const { admin, token } = await newAdmin();
+		await newAdmin();
+		const user = await seedUser("user");
+		const link = await passwordLink(token, user.id);
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: token, body: { current_password: admin.password } },
+			200,
+		);
+		await reset(link, 400);
 	});
 });
 

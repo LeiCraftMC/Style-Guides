@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync } from "node:crypto";
 import { and, count, eq, isNull } from "drizzle-orm";
+import type { Context } from "hono";
 import { Secret, TOTP } from "otpauth";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
@@ -7,7 +8,10 @@ import { ConfigHandler } from "../../utils/config";
 import { AppConstants } from "../../utils/constants";
 import { LCrypt } from "../../utils/crypto/lcrypt";
 import { Logger } from "../../utils/logger";
+import { BoundedStore } from "./boundedStore";
+import { EmailService } from "./email";
 import { Passkeys } from "./passkeys";
+import { RateLimiter } from "./rateLimiter";
 
 const MINUTE_MS = 60 * 1000;
 
@@ -24,15 +28,45 @@ export class TwoFactor {
 	static readonly SIGN_IN_TTL_MS = 5 * MINUTE_MS;
 	/** Wrong second factors per sign-in before it has to start over. */
 	static readonly SIGN_IN_MAX_ATTEMPTS = 5;
+	/** Sign-ins a client keeps waiting per account; one more ends that client's oldest. */
+	static readonly SIGN_IN_MAX_PENDING_PER_CLIENT = 5;
+	/** Sign-ins kept waiting in all; past that, the account with the most loses its oldest. */
+	static readonly SIGN_IN_MAX_PENDING = 10_000;
 	/** How long a proven second factor counts for sensitive actions. */
 	static readonly CONFIRMATION_TTL_MS = 10 * MINUTE_MS;
+	/** How long an authenticator app being set up waits for its first code; then setup starts over. */
+	static readonly TOTP_SETUP_TTL_MS = 15 * MINUTE_MS;
+	/** Wrong typed codes (authenticator app or recovery code) an account takes per window. */
+	static readonly MAX_CODE_FAILURES = 5;
+	/** The same per client, across accounts, where the caller names the client. */
+	static readonly MAX_CODE_FAILURES_PER_CLIENT = 10;
+	static readonly CODE_FAILURE_WINDOW_MS = 15 * MINUTE_MS;
 
 	static readonly CONFIRMATION_REQUIRED_MESSAGE = "Confirm it's you with your second factor first";
 
-	// Sign-ins between the password and the second factor, by the SHA3-256 of their token. In
-	// memory: a restart only asks for the password again.
-	private static readonly pendingSignIns = new Map<string, TwoFactor.PendingSignIn>();
-	private static readonly MAX_PENDING_SIGN_INS = 10_000;
+	// Sign-ins between the password and the second factor, by the SHA3-256 of their token, at most
+	// a few per account and client. In memory: a restart only asks for the password again.
+	private static readonly pendingSignIns = new BoundedStore<TwoFactor.PendingSignIn>({
+		ttlMs: TwoFactor.SIGN_IN_TTL_MS,
+		maxSize: TwoFactor.SIGN_IN_MAX_PENDING,
+		maxPerOwner: TwoFactor.SIGN_IN_MAX_PENDING_PER_CLIENT,
+	});
+
+	// Wrong typed codes: one count per account for the sign-in, the password reset and the
+	// confirmation of sensitive actions; one per client where the caller names it.
+	private static readonly codeFailures = new RateLimiter({
+		windowMs: TwoFactor.CODE_FAILURE_WINDOW_MS,
+		max: TwoFactor.MAX_CODE_FAILURES,
+	});
+	private static readonly codeFailuresByClient = new RateLimiter({
+		windowMs: TwoFactor.CODE_FAILURE_WINDOW_MS,
+		max: TwoFactor.MAX_CODE_FAILURES_PER_CLIENT,
+	});
+	// The owner hears of an account's limit at most once per window.
+	private static readonly codeFailureNotices = new RateLimiter({
+		windowMs: TwoFactor.CODE_FAILURE_WINDOW_MS,
+		max: 1,
+	});
 
 	/** Whether TOTP can be used: AUTH_SECRET_KEY encrypts the secrets. */
 	static isTotpAvailable(): boolean {
@@ -115,12 +149,20 @@ export class TwoFactor {
 
 	/**
 	 * Confirm the user's TOTP being set up with its first code. Returns whether `code` was right;
-	 * only then is TOTP on.
+	 * only then is TOTP on. A setup older than `TOTP_SETUP_TTL_MS` can't be confirmed any more.
 	 */
 	static confirmTotp(userID: number, code: string, tx: DrizzleDB = DB.instance()): boolean {
 		const row = this.totpRow(userID, tx);
-		if (!row || row.confirmed_at !== null) return false;
+		if (!row || row.confirmed_at !== null || this.isTotpSetupExpired(row)) return false;
 		return this.acceptTotpCode(row, code, tx, { confirm: true });
+	}
+
+	/** Whether an authenticator app being set up waited too long for its first code. */
+	static isTotpSetupExpired(
+		setup: Pick<DB.Models.TotpAuthenticator, "created_at">,
+		now: number = Date.now(),
+	): boolean {
+		return setup.created_at + this.TOTP_SETUP_TTL_MS <= now;
 	}
 
 	private static checkTotp(userID: number, code: string, tx: DrizzleDB): boolean {
@@ -289,31 +331,36 @@ export class TwoFactor {
 
 	// --- Pending sign-ins ---
 
-	/** Start a sign-in that waits for the second factor; the token goes to the client. */
+	/**
+	 * Start a sign-in that waits for the second factor; the token goes to the client. `client` is
+	 * the client's rate-limit key (`null` when its address is unknown): it keeps at most
+	 * `SIGN_IN_MAX_PENDING_PER_CLIENT` per account, and one more ends its own oldest, so someone else
+	 * who knows the password can't end the owner's sign-in.
+	 */
 	static startSignIn(
 		entry: Pick<TwoFactor.PendingSignIn, "userID" | "passwordHash" | "provider" | "complete">,
-	) {
-		this.prunePendingSignIns();
+		client: string | null = null,
+	): { token: string; expiresAt: number } {
 		const token = LCrypt.randomBytes(32).toString("hex");
 		const expiresAt = Date.now() + this.SIGN_IN_TTL_MS;
-		this.pendingSignIns.set(this.hashToken(token), { ...entry, expiresAt, attempts: 0 });
+		const user = `user:${entry.userID}`;
+		this.pendingSignIns.set(
+			this.hashSignInToken(token),
+			{ ...entry, expiresAt, attempts: 0 },
+			client === null ? user : `${user}:${client}`,
+			{ expiresAt, group: user },
+		);
 		return { token, expiresAt };
 	}
 
 	/** The pending sign-in of `token`, unless it expired or used up its attempts. */
 	static findSignIn(token: string): TwoFactor.PendingSignIn | null {
-		const key = this.hashToken(token);
-		const entry = this.pendingSignIns.get(key);
-		if (!entry || entry.expiresAt <= Date.now()) {
-			this.pendingSignIns.delete(key);
-			return null;
-		}
-		return entry;
+		return this.pendingSignIns.get(this.hashSignInToken(token));
 	}
 
 	/** Count a wrong second factor; after the last attempt the sign-in has to start over. */
 	static failSignIn(token: string) {
-		const key = this.hashToken(token);
+		const key = this.hashSignInToken(token);
 		const entry = this.pendingSignIns.get(key);
 		if (!entry) return;
 		entry.attempts++;
@@ -321,24 +368,76 @@ export class TwoFactor {
 	}
 
 	static finishSignIn(token: string) {
-		this.pendingSignIns.delete(this.hashToken(token));
+		this.pendingSignIns.delete(this.hashSignInToken(token));
 	}
 
-	private static prunePendingSignIns() {
-		if (this.pendingSignIns.size < this.MAX_PENDING_SIGN_INS) return;
-		const now = Date.now();
-		for (const [key, entry] of this.pendingSignIns) {
-			if (entry.expiresAt <= now) this.pendingSignIns.delete(key);
-		}
-		// Still full: drop the oldest (a Map keeps insertion order).
-		for (const key of this.pendingSignIns.keys()) {
-			if (this.pendingSignIns.size < this.MAX_PENDING_SIGN_INS) break;
-			this.pendingSignIns.delete(key);
-		}
-	}
-
-	private static hashToken(token: string) {
+	/**
+	 * What a pending sign-in is kept and counted under, and its passkey challenges are bound to: the
+	 * SHA3-256 of its token, so the server keeps no raw token in memory (32 random bytes need no
+	 * slow hash).
+	 */
+	static hashSignInToken(token: string) {
 		return LCrypt.sha256(token).toHex();
+	}
+
+	// --- Wrong typed codes ---
+
+	/**
+	 * Count a typed code (authenticator app or recovery code) before it is checked, in one
+	 * synchronous step with the limit, before any await: parallel requests can't all get past it.
+	 * The count is per account and shared by the sign-in's second step, a password reset and the
+	 * confirmation of sensitive actions; with `client` (a rate-limit key) the code also counts
+	 * against that client. `null` when either is used up: answer 429 with `codeRetryAfterSeconds`.
+	 *
+	 * Settle the attempt once the code is checked: `fail()` when it was wrong, `release()` in any
+	 * other case (right, never checked, an error). Passkeys don't count: they can't be guessed,
+	 * so they still work when typed codes are blocked.
+	 */
+	static tryCodeAttempt(userID: number, client: string | null = null): TwoFactor.CodeAttempt | null {
+		const userKey = String(userID);
+		if (client !== null && this.codeFailuresByClient.isLimited(client)) return null;
+		const userEntry = this.codeFailures.tryHit(userKey);
+		if (!userEntry) return null;
+		const clientEntry = client === null ? null : this.codeFailuresByClient.hit(client);
+
+		let settled = false;
+		return {
+			release: () => {
+				if (settled) return;
+				settled = true;
+				this.codeFailures.release(userEntry);
+				if (clientEntry) this.codeFailuresByClient.release(clientEntry);
+			},
+			fail: () => {
+				if (settled) return;
+				settled = true;
+				// The account reached its limit: tell the owner, once per window.
+				if (this.codeFailures.isLimited(userKey) && this.codeFailureNotices.tryHit(userKey)) {
+					this.notifyCodeFailures(userID);
+				}
+			},
+		};
+	}
+
+	/** Seconds until `tryCodeAttempt` takes codes again for the account (and client), at least 1. */
+	static codeRetryAfterSeconds(userID: number, client: string | null = null): number {
+		const userKey = String(userID);
+		const waits = [
+			this.codeFailures.isLimited(userKey) ? this.codeFailures.retryAfterSeconds(userKey) : 1,
+		];
+		if (client !== null && this.codeFailuresByClient.isLimited(client)) {
+			waits.push(this.codeFailuresByClient.retryAfterSeconds(client));
+		}
+		return Math.max(...waits);
+	}
+
+	private static notifyCodeFailures(userID: number) {
+		const user = DB.instance()
+			.select({ email: DB.Tables.users.email })
+			.from(DB.Tables.users)
+			.where(eq(DB.Tables.users.id, userID))
+			.get();
+		if (user) void EmailService.sendSecondFactorFailureEmail(user.email);
 	}
 
 	// --- Sensitive actions ("sudo mode") ---
@@ -385,10 +484,20 @@ export namespace TwoFactor {
 		/**
 		 * Runs in the transaction that finishes the sign-in, once the second factor is proven and
 		 * before the session is created: changes the sign-in must not make before that, such as a
-		 * provider's role and profile. Returns the user as it is then.
+		 * provider's role and profile. `c` is the request that finishes it. Returns the user as it
+		 * is then, or `null` when the sign-in can't finish any more (its provider link is gone): the
+		 * transaction rolls back, so no code is used up, and the user starts over.
 		 */
-		complete?: (tx: DrizzleDB, user: DB.Models.User) => DB.Models.User;
+		complete?: (tx: DrizzleDB, user: DB.Models.User, c: Context) => DB.Models.User | null;
 		expiresAt: number;
 		attempts: number;
+	}
+
+	/** A typed code counted by `tryCodeAttempt`; settle it once, when the check is done. */
+	export interface CodeAttempt {
+		/** The code was right, or wasn't checked: it doesn't count. A no-op after `fail()`. */
+		release(): void;
+		/** The code was wrong: it counts. Reaching the account's limit emails its owner. */
+		fail(): void;
 	}
 }

@@ -3,6 +3,9 @@ import { z } from "zod";
 import { DB } from "../../../../../db";
 import { UserDataPolicies } from "../../../../utils/shared-models/accountData";
 
+// Bounded, as a password hash checks it; generous, so passwords from older rules work.
+const CurrentPassword = z.string().max(1024);
+
 export namespace AccountModel.GetInfo {
 	// An allow-list: admin-only columns (`disabled_*`, `temporary_password_expires_at`) stay out.
 	export const Response = createSelectSchema(DB.Tables.users)
@@ -18,6 +21,12 @@ export namespace AccountModel.GetInfo {
 			created_at: true,
 		})
 		.extend({
+			asks_current_password: z
+				.boolean()
+				.default(true)
+				.describe(
+					"Whether changes that need a confirmation ask for the current password. If not (the account has none, or password sign-in is turned off), a sign-in or second factor from the last 10 minutes confirms them.",
+				),
 			pending_email: z
 				.string()
 				.nullable()
@@ -61,7 +70,9 @@ export namespace AccountModel.UpdateInfo {
 	// An allow-list: a column added to `users` later must not become editable by its user.
 	export const Body = createUpdateSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
-		email: z.email("Invalid email"),
+		display_name: z.string().trim().min(1).max(64),
+		// 254 characters: the longest address mail servers take (RFC 5321).
+		email: z.email("Invalid email").max(254),
 	})
 		.pick({
 			username: true,
@@ -74,11 +85,11 @@ export namespace AccountModel.UpdateInfo {
 		})
 		.and(
 			z.object({
-				current_password: z
-					.string()
-					.min(1)
+				current_password: CurrentPassword.min(1)
 					.optional()
-					.describe("Current password: needed to change the username or email"),
+					.describe(
+						"Current password: needed to change the username or email while the account asks for it (`asks_current_password`)",
+					),
 			}),
 		);
 
@@ -87,11 +98,32 @@ export namespace AccountModel.UpdateInfo {
 
 export namespace AccountModel.UpdatePassword {
 	export const Body = z.object({
-		current_password: z
-			.string()
-			.optional()
-			.describe("Current password; an account without one sets its first with a recent sign-in"),
+		current_password: CurrentPassword.optional().describe(
+			"Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms",
+		),
 		new_password: UserDataPolicies.Password,
+	});
+
+	export type Body = z.infer<typeof Body>;
+
+	export const Response = z.object({
+		session_token: z
+			.string()
+			.describe(
+				"This session's new token: the old one stopped working with the change. Use it from now on.",
+			),
+	});
+
+	export type Response = z.infer<typeof Response>;
+}
+
+export namespace AccountModel.Delete {
+	export const Body = z.object({
+		current_password: CurrentPassword.min(1)
+			.optional()
+			.describe(
+				"Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms",
+			),
 	});
 
 	export type Body = z.infer<typeof Body>;

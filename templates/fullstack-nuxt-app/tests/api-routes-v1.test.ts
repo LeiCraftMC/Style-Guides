@@ -77,8 +77,7 @@ describe("Auth routes and access checks", async () => {
 
 		const session = await AuthHandler.getAuthContext(data.token);
 
-		expect(session).toBeDefined();
-		if (!session) return;
+		if (!session) throw new Error("The new session's token doesn't work");
 
 		expect(session.user_id).toBe(testUser.id);
 		expect(session.user_role).toBe("user");
@@ -86,8 +85,7 @@ describe("Auth routes and access checks", async () => {
 		expect(session.expires_at).toBeGreaterThan(Date.now());
 
 		const tokenParts = AuthUtils.getTokenParts(data.token);
-		expect(tokenParts).toBeDefined();
-		if (!tokenParts) return;
+		if (!tokenParts) throw new Error("The token has no parts");
 
 		expect(await AuthUtils.verifyHashedTokenBase(tokenParts.base, session.hashed_token)).toBe(true);
 		expect(tokenParts.prefix).toBe(`${AppConstants.APP_KEYS_PREFIX}_sess_`);
@@ -445,8 +443,12 @@ describe("Last administrator protection", async () => {
 		);
 	});
 
-	test("DELETE /v1/account cannot delete the last admin's own account", async () => {
-		await makeAPIRequest("/v1/account", { method: "DELETE", authToken: soleAdminToken }, 409);
+	test("POST /v1/account/delete cannot delete the last admin's own account", async () => {
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: soleAdminToken, body: { current_password: soleAdmin.password } },
+			409,
+		);
 	});
 
 	test("another admin can remove the role", async () => {
@@ -562,16 +564,17 @@ describe("Auth reset-password routes", async () => {
 		);
 	});
 
-	test("POST /v1/auth/reset-password/request denies authenticated users", async () => {
-		await makeAPIRequest(
-			"/v1/auth/reset-password/request",
-			{
-				method: "POST",
-				authToken: resetSessionToken,
-				body: { email: resetUser.email },
-			},
-			401,
-		);
+	test("the reset routes refuse signed-in callers with a 403", async () => {
+		// Not a 401: the frontend signs out on every one, and this session is fine.
+		const body = {
+			email: resetUser.email,
+			reset_token: "invalid-token",
+			new_password: "ResetP@ssw0rd123!",
+		};
+		for (const route of ["", "/request", "/second-factor/passkey/options"]) {
+			const path = `/v1/auth/reset-password${route}`;
+			await makeAPIRequest(path, { method: "POST", authToken: resetSessionToken, body }, 403);
+		}
 	});
 
 	test("POST /v1/auth/reset-password with invalid token fails", async () => {
@@ -763,19 +766,22 @@ describe("Account routes", async () => {
 		const newPassword = "NewP@ssw0rd1234!";
 		const otherSession = await seedSession(testUser.id);
 
-		await makeAPIRequest("/v1/account/password", {
+		const changed = await makeAPIRequest("/v1/account/password", {
 			method: "PUT",
 			authToken: session_token,
 			body: {
 				current_password: oldPassword,
 				new_password: newPassword,
 			},
+			expectedBodySchema: AccountModel.UpdatePassword.Response,
 		});
 
 		testUser.password = newPassword;
 
-		// The session that changed the password stays; every other one ends.
-		await makeAPIRequest("/v1/account", { authToken: session_token }, 200);
+		// The session that changed the password stays, with a new token; every other one ends, and
+		// so does the old token.
+		await makeAPIRequest("/v1/account", { authToken: changed.session_token }, 200);
+		await makeAPIRequest("/v1/account", { authToken: session_token }, 401);
 		await makeAPIRequest("/v1/account", { authToken: otherSession.token }, 401);
 
 		// Login with old password should fail
@@ -800,22 +806,26 @@ describe("Account routes", async () => {
 		session_token = data.token;
 	});
 
-	test("DELETE /v1/account fails because of existing data", async () => {
-		// some data is created here to prevent deletion
-		// await makeAPIRequest(
-		// 	"/v1/account",
-		// 	{
-		// 		method: "DELETE",
-		// 		authToken: session_token,
-		// 	},
-		// 	400,
-		// );
+	test("POST /v1/account/delete needs the current password", async () => {
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: session_token, body: {} },
+			400,
+		);
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: session_token, body: { current_password: "not the password" } },
+			400,
+		);
+		// The old route is gone: it took no password.
+		await makeAPIRequest("/v1/account", { method: "DELETE", authToken: session_token }, 404);
 	});
 
-	test("DELETE /v1/account removes user data", async () => {
-		await makeAPIRequest("/v1/account", {
-			method: "DELETE",
+	test("POST /v1/account/delete removes user data", async () => {
+		await makeAPIRequest("/v1/account/delete", {
+			method: "POST",
 			authToken: session_token,
+			body: { current_password: testUser.password },
 		});
 
 		const dbresult = DB.instance()
@@ -1058,7 +1068,7 @@ describe("Account Preferences Routes", async () => {
 		DB.instance().delete(DB.Tables.users).where(eq(DB.Tables.users.id, otherUser.id)).run();
 	});
 
-	test("DELETE /v1/account also removes stored preferences", async () => {
+	test("POST /v1/account/delete also removes stored preferences", async () => {
 		const deletableUser = await seedUser(
 			"user",
 			{ username: "preferencesdeletableuser" },
@@ -1079,9 +1089,10 @@ describe("Account Preferences Routes", async () => {
 			.all();
 		expect(beforeDelete.length).toBe(1);
 
-		await makeAPIRequest("/v1/account", {
-			method: "DELETE",
+		await makeAPIRequest("/v1/account/delete", {
+			method: "POST",
 			authToken: deletableSession,
+			body: { current_password: deletableUser.password },
 		});
 
 		const afterDelete = DB.instance()

@@ -9,7 +9,7 @@ import { Altcha } from "../../../../utils/altcha";
 import { APIResponse } from "../../../../utils/api-res";
 import { AuditLog } from "../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../utils/authHandler";
-import { getClientIP, getClientRateLimitKey } from "../../../../utils/clientIP";
+import { getClientIP, getClientKey, getClientRateLimitKey } from "../../../../utils/clientIP";
 import { EmailService } from "../../../../utils/email";
 import { OIDC } from "../../../../utils/oidc";
 import { Passkeys } from "../../../../utils/passkeys";
@@ -21,8 +21,9 @@ import { TwoFactor } from "../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../docs";
 import { AuthModel } from "./model";
 
-// Dummy bcrypt hash for timing-normalized login failures — prevents username enumeration
-// Generated once at module load so it's a valid, cost-equivalent hash
+// A password hash (argon2id, like real ones) to check against when the username is unknown, so a
+// missing account takes as long as a wrong password and usernames can't be told apart by timing.
+// Made once at module load, with the same cost as the stored hashes.
 const DUMMY_PASSWORD_HASH = await Bun.password.hash("dummy-timing-constant");
 
 // In-memory login rate limiting. An attempt is registered before the password check, so concurrent
@@ -50,13 +51,9 @@ const attemptsByUsername = new RateLimiter({
 	max: LOGIN_USERNAME_ALERT_ATTEMPTS,
 });
 
-// Wrong second factors: per client, and per account (whoever tries has its password).
-const SECOND_FACTOR_WINDOW_MS = 15 * 60 * 1000;
-const secondFactorFailuresByClient = new RateLimiter({
-	windowMs: SECOND_FACTOR_WINDOW_MS,
-	max: 10,
-});
-const secondFactorFailuresByUser = new RateLimiter({ windowMs: SECOND_FACTOR_WINDOW_MS, max: 5 });
+// Passkey options for the second step, per pending sign-in. Each sign-in also keeps at most a few
+// open challenges (Passkeys.MAX_CHALLENGES_PER_OWNER).
+const secondFactorOptionsBySignIn = new RateLimiter({ windowMs: 60 * 1000, max: 30 });
 
 let warnedAboutMissingClientIP = false;
 
@@ -100,26 +97,18 @@ export const router = new Hono().basePath("/auth");
 
 const SIGN_IN_EXPIRED_MESSAGE = "This sign-in has expired. Sign in again.";
 
-/** A 429 when the client or the account has used up its wrong second factors, else `null`. */
-function refuseLimitedSecondFactor(c: Context, pending: TwoFactor.PendingSignIn) {
-	const clientIP = getClientIP(c);
-	const limits = [
-		[secondFactorFailuresByClient, clientIP === null ? null : getClientRateLimitKey(clientIP)],
-		[secondFactorFailuresByUser, String(pending.userID)],
-	] as const;
-	for (const [limiter, key] of limits) {
-		if (key !== null && limiter.isLimited(key)) {
-			const retrySeconds = limiter.retryAfterSeconds(key);
-			c.header("Retry-After", retrySeconds.toString());
-			return APIResponse.tooManyRequests(c, `Too many wrong codes. Try again in ${retrySeconds}s`);
-		}
-	}
-	return null;
+function refuseTooManyRequests(c: Context, retrySeconds: number, message: string) {
+	c.header("Retry-After", retrySeconds.toString());
+	return APIResponse.tooManyRequests(c, `${message} Try again in ${retrySeconds}s`);
 }
+
+/** Rolls back the transaction of a sign-in whose `complete` says it can't finish any more. */
+class SignInGoneError extends Error {}
 
 /**
  * Finish a sign-in that waits for its second factor: `prove` checks it in the transaction that
- * creates the session. A wrong one counts against the sign-in, the client and the account.
+ * creates the session. A wrong one counts against the sign-in and, for a typed code, fails
+ * `codeAttempt` (the account and the client); the caller releases the attempt otherwise.
  */
 function finishPendingSignIn(
 	c: Context,
@@ -127,12 +116,11 @@ function finishPendingSignIn(
 	pending: TwoFactor.PendingSignIn,
 	method: TwoFactor.Method,
 	prove: (tx: DrizzleDB, user: DB.Models.User) => boolean,
+	codeAttempt: TwoFactor.CodeAttempt | null = null,
 ) {
 	const clientIP = getClientIP(c);
-	const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
-	const userKey = String(pending.userID);
 
-	const outcome = DB.transaction((tx) => {
+	const finish = (tx: DrizzleDB) => {
 		const user = tx
 			.select()
 			.from(DB.Tables.users)
@@ -151,8 +139,11 @@ function finishPendingSignIn(
 		}
 
 		if (!prove(tx, user)) return { refused: "invalid_code", user } as const;
-		// What the sign-in left for after the second factor, e.g. a provider's role and profile.
-		const signedIn = pending.complete ? pending.complete(tx, user) : user;
+		// What the sign-in left for after the second factor, e.g. a provider's role and profile;
+		// `null` when what it relied on is gone since (the provider's link). Throwing rolls back, so
+		// the code or passkey that `prove` just recorded isn't used up for nothing.
+		const signedIn = pending.complete ? pending.complete(tx, user, c) : user;
+		if (!signedIn) throw new SignInGoneError();
 
 		const session = SessionHandler.createSession(signedIn.id, tx, {
 			userAgent: c.req.header("User-Agent"),
@@ -185,7 +176,22 @@ function finishPendingSignIn(
 			tx,
 		);
 		return { session } as const;
-	});
+	};
+
+	let outcome: ReturnType<typeof finish>;
+	try {
+		outcome = DB.transaction(finish);
+	} catch (error) {
+		if (!(error instanceof SignInGoneError)) throw error;
+		TwoFactor.finishSignIn(token);
+		AuditLog.recordFailure(c, {
+			action: "auth.login",
+			outcome: "denied",
+			target: { type: "user", id: pending.userID },
+			details: { method: "oidc", provider: pending.provider, reason: "provider_link_gone" },
+		});
+		return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
+	}
 
 	if (outcome.refused) {
 		if (outcome.refused === "restart") {
@@ -196,17 +202,13 @@ function finishPendingSignIn(
 		const target = { type: "user", id: outcome.user.id, label: outcome.user.username } as const;
 		if (outcome.refused === "invalid_code") {
 			TwoFactor.failSignIn(token);
-			if (clientKey !== null) secondFactorFailuresByClient.hit(clientKey);
-			secondFactorFailuresByUser.hit(userKey);
+			// Reaching the account's limit emails its owner.
+			codeAttempt?.fail();
 			AuditLog.recordFailure(c, {
 				action: "auth.login",
 				target,
 				details: { reason: "invalid_second_factor", second_factor: method },
 			});
-			// Once per window, when the account's limit is reached: someone knows the password.
-			if (secondFactorFailuresByUser.count(userKey) === secondFactorFailuresByUser.max) {
-				void EmailService.sendSecondFactorFailureEmail(outcome.user.email);
-			}
 			return APIResponse.unauthorized(
 				c,
 				method === "passkey" ? "The passkey couldn't be verified" : "Invalid code",
@@ -291,7 +293,7 @@ router.post(
 				.where(eq(DB.Tables.users.username, username))
 				.get();
 			if (!user || !user.has_password) {
-				// Timing-normalized: always run a bcrypt call to prevent username enumeration
+				// The same password check as for a known account, so timing doesn't tell them apart.
 				await Bun.password.verify("dummy-timing-constant", DUMMY_PASSWORD_HASH);
 				// No target for an unknown name: it may be a password typed into the wrong field.
 				AuditLog.recordFailure(c, {
@@ -413,7 +415,10 @@ router.post(
 			releaseLoginAttempt();
 
 			if (outcome.secondFactor) {
-				const pending = TwoFactor.startSignIn({ userID: user.id, passwordHash: user.password_hash });
+				const pending = TwoFactor.startSignIn(
+					{ userID: user.id, passwordHash: user.password_hash },
+					getClientKey(c),
+				);
 				return APIResponse.accepted(c, "Second factor required", {
 					second_factor: {
 						token: pending.token,
@@ -439,7 +444,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Second sign-in step",
 		description:
-			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors, an account 5 within 15 minutes; then its owner gets an email.",
+			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202: a code from the authenticator app (`totp`) or a recovery code. A sign-in takes 5 wrong second factors. An account takes 5 wrong codes within 15 minutes, counted together with password resets and confirmations; then its owner gets an email, and only a passkey works until the window ends. A client takes 10.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -463,12 +468,26 @@ router.post(
 			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
 		}
 
-		return (
-			refuseLimitedSecondFactor(c, pending) ??
-			finishPendingSignIn(c, token, pending, method, (tx, user) =>
-				TwoFactor.check(user.id, method, code, tx),
-			)
-		);
+		// Counted before the check, so parallel requests can't all get past the limits.
+		const clientKey = getClientKey(c);
+		const codeAttempt = TwoFactor.tryCodeAttempt(pending.userID, clientKey);
+		if (!codeAttempt) {
+			const retrySeconds = TwoFactor.codeRetryAfterSeconds(pending.userID, clientKey);
+			return refuseTooManyRequests(c, retrySeconds, "Too many wrong codes.");
+		}
+		try {
+			return finishPendingSignIn(
+				c,
+				token,
+				pending,
+				method,
+				(tx, user) => TwoFactor.check(user.id, method, code, tx),
+				codeAttempt,
+			);
+		} finally {
+			// Unless the code was wrong, it doesn't count.
+			codeAttempt.release();
+		}
 	},
 );
 
@@ -484,6 +503,7 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Passkey options created", WebAuthnModels.RequestOptions),
 			APIResponseSpec.conflict("Conflict: The account has no passkey"),
+			APIResponseSpec.tooManyRequests("Too many requests. Try again later."),
 		),
 	}),
 
@@ -502,10 +522,15 @@ router.post(
 		if (Passkeys.count(pending.userID) === 0) {
 			return APIResponse.conflict(c, "The account has no passkey");
 		}
+		const signInKey = TwoFactor.hashSignInToken(token);
+		if (!secondFactorOptionsBySignIn.tryHit(signInKey)) {
+			const retrySeconds = secondFactorOptionsBySignIn.retryAfterSeconds(signInKey);
+			return refuseTooManyRequests(c, retrySeconds, "Too many requests.");
+		}
 
 		const options = await Passkeys.authenticationOptions(
-			{ purpose: "second-factor", signInToken: token },
-			pending.userID,
+			{ purpose: "second-factor", signInToken: signInKey },
+			{ userID: pending.userID },
 		);
 		return APIResponse.success(c, "Passkey options created", options);
 	},
@@ -517,14 +542,13 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Second sign-in step with a passkey",
 		description:
-			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options.",
+			"Finish a sign-in that POST /auth/login or POST /auth/oidc/{provider}/callback answered with 202 with what startAuthentication() returned for the options of POST /auth/login/second-factor/passkey/options. A passkey can't be guessed: it works even when the account's wrong codes are used up, and a failed one counts only against the sign-in.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Login successful", AuthModel.Login.Response),
 			APIResponseSpec.unauthorized("The passkey couldn't be verified"),
 			APIResponseSpec.forbidden("The account is disabled / The temporary password has expired"),
-			APIResponseSpec.tooManyRequests("Too many wrong codes. Try again later."),
 		),
 	}),
 
@@ -540,12 +564,11 @@ router.post(
 		if (!pending) {
 			return APIResponse.badRequest(c, SIGN_IN_EXPIRED_MESSAGE);
 		}
-		const limited = refuseLimitedSecondFactor(c, pending);
-		if (limited) return limited;
 
+		// No code limit: a passkey can't be guessed, so it still works when typed codes are blocked.
 		const verified = await Passkeys.verifyAuthentication(
 			response as AuthenticationResponseJSON,
-			{ purpose: "second-factor", signInToken: token },
+			{ purpose: "second-factor", signInToken: TwoFactor.hashSignInToken(token) },
 			pending.userID,
 		);
 		// The sign-in may have ended while the passkey was checked.

@@ -15,10 +15,22 @@ export namespace TwoFactorModel {
 		current_password: z
 			.string()
 			.min(1)
+			// Bounded, as a password hash checks it; generous, so passwords from older rules work.
+			.max(1024)
 			.optional()
-			.describe("Current password; an account without one needs a recent sign-in instead"),
+			.describe(
+				"Current password, while the account asks for it (`asks_current_password`); otherwise a recent sign-in confirms",
+			),
 	});
 	export type CurrentPassword = z.infer<typeof CurrentPassword>;
+
+	/** The session's new token when the change made the account's first second factor; else `null`. */
+	export const SessionToken = z
+		.string()
+		.nullable()
+		.describe(
+			"This session's new token when this made the account's first second factor: the old token stopped working, so use this one from now on. Otherwise null.",
+		);
 }
 
 export namespace TwoFactorModel.Status {
@@ -58,6 +70,7 @@ export namespace TwoFactorModel.TotpConfirm {
 			.array(z.string())
 			.nullable()
 			.describe("New recovery codes when this is the account's first second factor; shown only now"),
+		session_token: TwoFactorModel.SessionToken,
 	});
 	export type Response = z.infer<typeof Response>;
 }

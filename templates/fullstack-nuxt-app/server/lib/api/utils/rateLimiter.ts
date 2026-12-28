@@ -10,8 +10,8 @@
  * Memory stays bounded: expired windows are purged every `windowMs`, and at `maxKeys` the oldest
  * windows make room. Counters live in one process; with several instances each counts on its own.
  *
- * Key clients with `getClientRateLimitKey(ip)` (IPv6 by /64). When the client IP is unknown, skip
- * the per-client limiter instead of using one shared key, which would block everyone at once.
+ * Key clients with `getClientKey(c)` (IPv6 by /64). It is `null` when the client's address is
+ * unknown: skip the per-client limiter then, or one shared key would block everyone at once.
  */
 export class RateLimiter {
 	readonly windowMs: number;

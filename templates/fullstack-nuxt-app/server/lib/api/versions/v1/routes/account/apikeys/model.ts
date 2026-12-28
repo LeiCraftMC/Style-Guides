@@ -19,6 +19,7 @@ export namespace AccountAPIKeysModel.GetAll {
 }
 
 export namespace AccountAPIKeysModel.Create {
+	// An allow-list: other columns (`user_disabled`, `user_role`) are the server's to set.
 	export const Body = createInsertSchema(DB.Tables.apiKeys, {
 		expires_at: z.union([
 			z.literal("7d").meta({ title: "7 days" }),
@@ -32,12 +33,9 @@ export namespace AccountAPIKeysModel.Create {
 			.string()
 			.min(1, "Description cannot be empty")
 			.max(255, "Description cannot exceed 255 characters"),
-	}).omit({
-		id: true,
-		user_id: true,
-		user_role: true,
-		hashed_token: true,
-		created_at: true,
+	}).pick({
+		description: true,
+		expires_at: true,
 	});
 
 	export type Body = z.infer<typeof Body>;

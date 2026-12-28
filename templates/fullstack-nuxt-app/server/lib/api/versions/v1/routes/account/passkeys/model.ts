@@ -1,5 +1,6 @@
 import z from "zod";
 import { WebAuthnModels } from "../../../../../utils/shared-models/webauthn";
+import { TwoFactorModel } from "../two-factor/model";
 
 export namespace AccountPasskeysModel {
 	// An allow-list: the public key and counter stay out.
@@ -25,13 +26,7 @@ export namespace AccountPasskeysModel.GetAll {
 }
 
 export namespace AccountPasskeysModel.Options {
-	export const Body = z.object({
-		current_password: z
-			.string()
-			.min(1)
-			.optional()
-			.describe("Current password; an account without one needs a recent sign-in instead"),
-	});
+	export const Body = TwoFactorModel.CurrentPassword;
 	export type Body = z.infer<typeof Body>;
 }
 
@@ -48,6 +43,7 @@ export namespace AccountPasskeysModel.Create {
 			.array(z.string())
 			.nullable()
 			.describe("New recovery codes when this is the account's first second factor; shown only now"),
+		session_token: TwoFactorModel.SessionToken,
 	});
 	export type Response = z.infer<typeof Response>;
 }
@@ -63,12 +59,6 @@ export namespace AccountPasskeysModel.Rename {
 }
 
 export namespace AccountPasskeysModel.Remove {
-	export const Body = z.object({
-		current_password: z
-			.string()
-			.min(1)
-			.optional()
-			.describe("Current password; an account without one needs a recent sign-in instead"),
-	});
+	export const Body = TwoFactorModel.CurrentPassword;
 	export type Body = z.infer<typeof Body>;
 }

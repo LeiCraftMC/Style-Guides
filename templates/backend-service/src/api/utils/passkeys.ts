@@ -13,6 +13,8 @@ import type { DrizzleDB } from "../../db/utils";
 import { ConfigHandler } from "../../utils/config";
 import { AppConstants } from "../../utils/constants";
 import { LCrypt } from "../../utils/crypto/lcrypt";
+import { BoundedStore } from "./boundedStore";
+import { getClientNetwork } from "./clientIP";
 
 /**
  * Passkeys (WebAuthn; docs/10 › Passkeys). A passkey signs in on its own, because the
@@ -23,9 +25,24 @@ import { LCrypt } from "../../utils/crypto/lcrypt";
  */
 export class Passkeys {
 	static readonly CHALLENGE_TTL_MS = 5 * 60 * 1000;
+	/** Open challenges per session, pending sign-in or reset link; one more drops its oldest. */
+	static readonly MAX_CHALLENGES_PER_OWNER = 5;
+	/** Open challenges each of the two stores below keeps in all. */
+	static readonly MAX_CHALLENGES = 10_000;
 
-	private static readonly MAX_CHALLENGES = 10_000;
-	private static readonly challenges = new Map<string, { binding: string; expiresAt: number }>();
+	// Each challenge, with the binding it answers for, counts against its owner (`ownerOf`). Signing
+	// in without a username has a store of its own: anyone may ask for those challenges, one per
+	// visit to the login page (autofill), so they have no limit per client and can't crowd out the
+	// others.
+	private static readonly challenges = new BoundedStore<string>({
+		ttlMs: Passkeys.CHALLENGE_TTL_MS,
+		maxSize: Passkeys.MAX_CHALLENGES,
+		maxPerOwner: Passkeys.MAX_CHALLENGES_PER_OWNER,
+	});
+	private static readonly signInChallenges = new BoundedStore<string>({
+		ttlMs: Passkeys.CHALLENGE_TTL_MS,
+		maxSize: Passkeys.MAX_CHALLENGES,
+	});
 
 	/** Who passkeys belong to: AUTH_PASSKEY_RP_ID or APP_URL's host, and the app's origin. */
 	static relyingParty() {
@@ -83,7 +100,8 @@ export class Passkeys {
 			// A passkey: findable without a username, and only with the device's PIN or biometrics.
 			authenticatorSelection: { residentKey: "required", userVerification: "required" },
 		});
-		this.remember(options.challenge, { purpose: "register", userID: user.id, sessionID });
+		const binding = { purpose: "register", userID: user.id, sessionID } as const;
+		this.remember(options.challenge, binding, { userID: user.id });
 		return options;
 	}
 
@@ -126,9 +144,14 @@ export class Passkeys {
 
 	/**
 	 * Options for `navigator.credentials.get()`. Without `userID` any passkey may answer (signing
-	 * in); with it, only that user's (a second factor, a confirmation, a password reset).
+	 * in); with it, only that user's (a second factor, a confirmation, a password reset). `client`,
+	 * the client's rate-limit key (`null` when its address is unknown), is whom a sign-in's
+	 * challenge counts against; the other bindings name their owner themselves.
 	 */
-	static async authenticationOptions(binding: Passkeys.Binding, userID?: number) {
+	static async authenticationOptions(
+		binding: Passkeys.Binding,
+		{ userID, client = null }: { userID?: number; client?: string | null } = {},
+	) {
 		const rp = this.relyingParty();
 		const options = await generateAuthenticationOptions({
 			rpID: rp.id,
@@ -141,7 +164,7 @@ export class Passkeys {
 							transports: this.transportsOf(passkey),
 						})),
 		});
-		this.remember(options.challenge, binding);
+		this.remember(options.challenge, binding, { client, userID });
 		return options;
 	}
 
@@ -202,6 +225,15 @@ export class Passkeys {
 		}
 	}
 
+	/**
+	 * Whether `response` answers a challenge for `binding` that is still open; it stays open. A
+	 * page left open for longer than `CHALLENGE_TTL_MS` sends one that isn't.
+	 */
+	static isOpenFor(response: AuthenticationResponseJSON, binding: Passkeys.Binding): boolean {
+		const challenge = this.challengeOf(response.response.clientDataJSON);
+		return challenge !== null && this.storeFor(binding).get(challenge) === this.bindingKey(binding);
+	}
+
 	/** Record a verified use, unless the passkey was removed meanwhile; returns whether it exists. */
 	static recordUse(verified: Passkeys.Verified, tx: DrizzleDB = DB.instance()): boolean {
 		return (
@@ -248,21 +280,40 @@ export class Passkeys {
 		]);
 	}
 
-	private static remember(challenge: string, binding: Passkeys.Binding) {
-		if (this.challenges.size >= this.MAX_CHALLENGES) {
-			const now = Date.now();
-			for (const [key, entry] of this.challenges) {
-				if (entry.expiresAt <= now) this.challenges.delete(key);
-			}
-			// Still full: drop the oldest (a Map keeps insertion order).
-			for (const key of this.challenges.keys()) {
-				if (this.challenges.size < this.MAX_CHALLENGES) break;
-				this.challenges.delete(key);
-			}
+	/**
+	 * Whom a challenge counts against: the session that adds a passkey or confirms, the pending
+	 * sign-in, the reset link, or for a sign-in without a username the client's network (`null` when
+	 * its address is unknown).
+	 */
+	private static ownerOf(binding: Passkeys.Binding, client: string | null): string | null {
+		switch (binding.purpose) {
+			case "register":
+			case "confirm":
+				return `session:${binding.sessionID}`;
+			case "second-factor":
+				return `signin:${binding.signInToken}`;
+			case "password-reset":
+				return `reset:${binding.resetToken}`;
+			case "sign-in":
+				return client === null ? null : `network:${getClientNetwork(client)}`;
 		}
-		this.challenges.set(challenge, {
-			binding: this.bindingKey(binding),
-			expiresAt: Date.now() + this.CHALLENGE_TTL_MS,
+	}
+
+	private static storeFor(binding: Passkeys.Binding) {
+		return binding.purpose === "sign-in" ? this.signInChallenges : this.challenges;
+	}
+
+	/**
+	 * Keep `challenge` for `binding`. When the store is full, all challenges of an account
+	 * (`userID`) count together, whichever session, sign-in or link they belong to.
+	 */
+	private static remember(
+		challenge: string,
+		binding: Passkeys.Binding,
+		{ client = null, userID }: { client?: string | null; userID?: number },
+	) {
+		this.storeFor(binding).set(challenge, this.bindingKey(binding), this.ownerOf(binding, client), {
+			group: userID === undefined ? undefined : `user:${userID}`,
 		});
 	}
 
@@ -271,20 +322,20 @@ export class Passkeys {
 	 * bound to `binding`. It is used up either way.
 	 */
 	private static take(clientDataJSON: string, binding: Passkeys.Binding): string | null {
-		let challenge: unknown;
+		const challenge = this.challengeOf(clientDataJSON);
+		if (challenge === null) return null;
+
+		const boundTo = this.storeFor(binding).take(challenge);
+		return boundTo !== null && boundTo === this.bindingKey(binding) ? challenge : null;
+	}
+
+	private static challengeOf(clientDataJSON: string): string | null {
 		try {
-			challenge = JSON.parse(isoBase64URL.toUTF8String(clientDataJSON)).challenge;
+			const { challenge } = JSON.parse(isoBase64URL.toUTF8String(clientDataJSON));
+			return typeof challenge === "string" ? challenge : null;
 		} catch {
 			return null;
 		}
-		if (typeof challenge !== "string") return null;
-
-		const entry = this.challenges.get(challenge);
-		this.challenges.delete(challenge);
-		if (!entry || entry.expiresAt <= Date.now() || entry.binding !== this.bindingKey(binding)) {
-			return null;
-		}
-		return challenge;
 	}
 }
 
@@ -293,6 +344,7 @@ export namespace Passkeys {
 	export type Binding =
 		| { purpose: "register"; userID: number; sessionID: string }
 		| { purpose: "sign-in" }
+		/** `signInToken`: the pending sign-in's token, hashed (`TwoFactor.hashSignInToken`). */
 		| { purpose: "second-factor"; signInToken: string }
 		| { purpose: "confirm"; sessionID: string }
 		/** `resetToken`: the reset link's token, hashed as stored. */

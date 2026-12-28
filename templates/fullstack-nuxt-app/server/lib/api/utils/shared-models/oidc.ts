@@ -18,10 +18,12 @@ export namespace OIDCModels {
 	export type Start = z.infer<typeof Start>;
 
 	export const CallbackBody = z.object({
+		// A code, the state, the issuer and maybe an error's description: well under this.
 		query: z
 			.string()
 			.max(8192)
 			.describe("The query of the URL the provider sent the browser back to (`?code=…&state=…`)"),
+		// 43 characters (32 random bytes, base64url); the bound leaves room to change that.
 		binding: z.string().min(1).max(256).describe("What the start returned"),
 	});
 	export type CallbackBody = z.infer<typeof CallbackBody>;

@@ -1,14 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { type CapturedEmail, EmailService } from "../src/api/utils/email";
 import { OIDC } from "../src/api/utils/oidc";
 import type { OIDCModels } from "../src/api/utils/shared-models/oidc";
+import {
+	CURRENT_PASSWORD_MAX_FAILURES,
+	RECENT_SIGN_IN_MS,
+} from "../src/api/versions/v1/routes/account/currentPassword";
+import type { AccountModel } from "../src/api/versions/v1/routes/account/model";
 import type { AuthModel } from "../src/api/versions/v1/routes/auth/model";
 import { DB } from "../src/db";
 import { ConfigHandler } from "../src/utils/config";
 import { makeAPIRequest } from "./helpers/api";
 import { createMemoryTransport } from "./helpers/memory-transport";
 import { MockOIDCProvider } from "./helpers/oidc-provider";
+import { post, sessionID } from "./helpers/second-factor";
 import { type SeededUser, seedSession, seedUser } from "./helpers/seed";
 
 const emails: CapturedEmail[] = [];
@@ -18,6 +25,18 @@ const config = () =>
 
 let admin: SeededUser;
 let adminToken: string;
+
+/** Make the session's sign-in, and a second factor it proved, older than a confirmation accepts. */
+function ageSession(token: string, secondFactorAt: number | null = null) {
+	DB.instance()
+		.update(DB.Tables.sessions)
+		.set({
+			created_at: Date.now() - RECENT_SIGN_IN_MS - 1000,
+			second_factor_at: secondFactorAt,
+		})
+		.where(eq(DB.Tables.sessions.id, sessionID(token)))
+		.run();
+}
 
 beforeAll(async () => {
 	EmailService.init(createMemoryTransport(emails));
@@ -51,15 +70,7 @@ describe("Password sign-in turned off (AUTH_LOCAL_LOGIN=false)", () => {
 		expect(off.registration).toBe("closed");
 		await makeAPIRequest(
 			"/v1/auth/signup",
-			{
-				method: "POST",
-				body: {
-					username: "local_off_signup",
-					display_name: "Someone",
-					email: "local.off@example.com",
-					password: "my own long passphrase",
-				},
-			},
+			{ method: "POST", body: { email: "local.off@example.com" } },
 			403,
 		);
 
@@ -114,6 +125,30 @@ describe("Password sign-in turned off (AUTH_LOCAL_LOGIN=false)", () => {
 			403,
 		);
 		expect(emails.filter((email) => email.to === user.email)).toHaveLength(0);
+	});
+
+	test("a sign-up from before can't be approved: its account couldn't sign in", async () => {
+		const email = `waiting.${randomUUID().slice(0, 8)}@example.com`;
+		const signup = DB.instance()
+			.insert(DB.Tables.signups)
+			.values({
+				username: `waiting_${randomUUID().slice(0, 8)}`,
+				display_name: "Waiting",
+				email,
+				password_hash: "unusable",
+				expires_at: Date.now() + 60_000,
+			})
+			.returning()
+			.get();
+		const decide = (decision: string, expectedCode: number) =>
+			makeAPIRequest(
+				`/v1/admin/signups/${signup.id}/${decision}`,
+				{ method: "POST", authToken: adminToken },
+				expectedCode,
+			);
+		await decide("approve", 403);
+		expect(emails.filter((mail) => mail.to === email)).toHaveLength(0);
+		await decide("reject", 200);
 	});
 
 	test("admins create users without a password, for a provider to link", async () => {
@@ -172,13 +207,100 @@ describe("Password sign-in turned off (AUTH_LOCAL_LOGIN=false)", () => {
 			)
 			.get();
 		expect(entry?.details).toEqual({ role: "user", password: "none" });
+
+		// An admin entered the address, so a provider that links by email links this account.
+		const started = await makeAPIRequest<OIDCModels.Start>(
+			"/v1/auth/oidc/sync/start",
+			{ method: "POST" },
+			200,
+		);
+		const session = await makeAPIRequest<AuthModel.Login.Response>(
+			"/v1/auth/oidc/sync/callback",
+			{
+				method: "POST",
+				body: {
+					query: idp.authorize(started.authorization_url, {
+						sub: `admin-created-${Date.now()}`,
+						claims: { email: "without.password.off@example.com", email_verified: true },
+					}),
+					binding: started.binding,
+				},
+			},
+			200,
+		);
+		expect(session.user_id).toBe(created.id);
+	});
+
+	test("nothing asks for an old password: a recent sign-in confirms", async () => {
+		const user = await seedUser();
+		const { token } = await seedSession(user.id);
+		const account = await makeAPIRequest<AccountModel.GetInfo.Response>(
+			"/v1/account",
+			{ authToken: token },
+			200,
+		);
+		expect(account).toMatchObject({ has_password: true, asks_current_password: false });
+
+		const rename = (body: Record<string, unknown>, expectedCode: number) =>
+			makeAPIRequest(
+				"/v1/account",
+				{
+					method: "PUT",
+					authToken: token,
+					body: { username: `renamed_${randomUUID().slice(0, 8)}`, ...body },
+				},
+				expectedCode,
+			);
+		await rename({}, 200);
+		// One sent anyway isn't checked, so it isn't a guess either.
+		for (let attempt = 0; attempt <= CURRENT_PASSWORD_MAX_FAILURES; attempt++) {
+			await rename({ current_password: "no longer known" }, 200);
+		}
+		await makeAPIRequest("/v1/account/2fa/totp", { method: "POST", authToken: token, body: {} }, 200);
+
+		// Not even the right password stands in for a recent sign-in; a second factor does.
+		ageSession(token);
+		await rename({ current_password: user.password }, 403);
+		// The frontend offers to sign out and in again for one of these texts only: without a passkey
+		// or a provider, that would lock the user out.
+		const refusal = async () => {
+			const res = await post("/v1/account/delete", {}, { token });
+			return ((await res.json()) as { message: string }).message;
+		};
+		expect(await refusal()).toContain("Ask an administrator");
+		const provider = OIDC.find("basic");
+		if (!provider) throw new Error("No provider basic");
+		const link = OIDC.createLink(user.id, provider, {
+			issuer: provider.issuer,
+			subject: randomUUID(),
+			email: null,
+			emailVerified: false,
+			preferredUsername: null,
+			name: null,
+			claims: {},
+		});
+		expect(await refusal()).toBe("Sign in again to confirm it's you");
+		DB.instance().delete(DB.Tables.oidcLinks).where(eq(DB.Tables.oidcLinks.id, link.id)).run();
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: token, body: { current_password: user.password } },
+			403,
+		);
+		ageSession(token, Date.now());
+		await rename({}, 200);
+		await makeAPIRequest("/v1/account/delete", { method: "POST", authToken: token, body: {} }, 200);
+		expect(
+			DB.instance().select().from(DB.Tables.users).where(eq(DB.Tables.users.id, user.id)).get(),
+		).toBeUndefined();
 	});
 
 	test("providers still sign in, and a password no longer counts as a way to", async () => {
 		const user = await seedUser();
 		const subject = `local-off-${Date.now()}`;
-		const link = OIDC.createLink(user.id, {
-			issuer: "http://127.0.0.1:12540/basic",
+		const provider = OIDC.find("basic");
+		if (!provider) throw new Error("No provider basic");
+		const link = OIDC.createLink(user.id, provider, {
+			issuer: provider.issuer,
 			subject,
 			email: null,
 			emailVerified: false,
@@ -207,10 +329,14 @@ describe("Password sign-in turned off (AUTH_LOCAL_LOGIN=false)", () => {
 
 		// The link is how this account signs in now; its password doesn't.
 		expect(OIDC.canSignInWithout(user, { linkID: link.id })).toBe(false);
-		await makeAPIRequest(
+		const removal = await post(
 			`/v1/account/oidc/${link.id}/remove`,
-			{ method: "POST", authToken: session.token, body: { current_password: user.password } },
-			409,
+			{ current_password: user.password },
+			{ token: session.token },
+		);
+		expect(removal.status).toBe(409);
+		expect(((await removal.json()) as { message: string }).message).toBe(
+			"This is how you sign in. Add a passkey or link another provider first.",
 		);
 	});
 });

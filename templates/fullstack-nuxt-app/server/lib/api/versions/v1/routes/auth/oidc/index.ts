@@ -6,10 +6,11 @@ import type { DrizzleDB } from "../../../../../../db/utils";
 import { ConfigHandler } from "../../../../../../utils/config";
 import { LCrypt } from "../../../../../../utils/crypto/lcrypt";
 import { Logger } from "../../../../../../utils/logger";
+import { AdminGrants } from "../../../../../utils/adminGrants";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils, SessionHandler } from "../../../../../utils/authHandler";
-import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
+import { getClientIP, getClientKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
 import { OIDC } from "../../../../../utils/oidc";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
@@ -19,7 +20,7 @@ import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
 import { AuthModel } from "../model";
 
-// Each start is remembered for 15 minutes; per client, so no one fills the memory.
+// Each start keeps a flow in memory for 15 minutes (`OIDC.start`): 30 per client and minute.
 const startsByClient = new RateLimiter({ windowMs: 60 * 1000, max: 30 });
 
 // Signing in with an OpenID Connect provider (docs/10 › Sign-in with a provider).
@@ -31,7 +32,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Sign in with a provider: start",
 		description:
-			"Where to send the browser to sign in at the provider. The provider sends it back to <APP_URL>/oidc/callback/<provider>; finish there with POST /auth/oidc/{provider}/callback within 15 minutes.",
+			"Where to send the browser to sign in at the provider. The provider sends it back to <APP_URL>/oidc/callback/<provider>; finish there with POST /auth/oidc/{provider}/callback within 15 minutes. 30 starts per client per minute.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -54,21 +55,21 @@ router.post(
 		const provider = OIDC.find(params.provider);
 		if (!provider) return APIResponse.notFound(c, "No such provider");
 
-		const clientIP = getClientIP(c);
-		const clientKey = clientIP === null ? null : getClientRateLimitKey(clientIP);
+		const clientKey = getClientKey(c);
 		if (clientKey !== null && !startsByClient.tryHit(clientKey)) {
 			const retrySeconds = startsByClient.retryAfterSeconds(clientKey);
 			c.header("Retry-After", retrySeconds.toString());
 			return APIResponse.tooManyRequests(c, `Too many requests. Try again in ${retrySeconds}s`);
 		}
 
+		let started: OIDC.Started;
 		try {
-			const started = await OIDC.start(provider, "sign-in");
-			return APIResponse.success(c, "Sign-in started", started satisfies OIDCModels.Start);
+			started = await OIDC.start(provider, { purpose: "sign-in", client: clientKey });
 		} catch (error) {
 			const { message } = OIDC.describeFailure(provider, OIDC.failureOf(provider, error), "sign-in");
 			return APIResponse.badGateway(c, message);
 		}
+		return APIResponse.success(c, "Sign-in started", started satisfies OIDCModels.Start);
 	},
 );
 
@@ -78,7 +79,7 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Sign in with a provider: finish",
 		description:
-			"Finish the sign-in with the query the provider sent the browser back with. Signs in the linked account; without one, links an account with the same verified email or creates one, where the provider's settings allow it. An account that asks for its second factor after a provider sign-in answers 202, like POST /auth/login.",
+			"Finish the sign-in with the query the provider sent the browser back with. Signs in the linked account; without one, links the account with the same email address or creates one, where the provider's settings allow it. Linking by email needs an address the provider verified, and the account's own verified or entered by an admin. An account that asks for its second factor after a provider sign-in answers 202, like POST /auth/login: the role and profile from the provider apply once that step is done.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
@@ -118,26 +119,34 @@ router.post(
 			const { status, message } = OIDC.describeFailure(provider, result.refused, "sign-in");
 			return status === 502 ? APIResponse.badGateway(c, message) : APIResponse.badRequest(c, message);
 		}
+		const { identity } = result;
 
 		// A new account's unusable password, for a first sign-in only; hashed before the
 		// transaction, which must not await.
 		const passwordHash =
-			provider.createUsers && !OIDC.findLink(result.identity)
+			provider.createUsers && !OIDC.findLink(identity)
 				? await Bun.password.hash(LCrypt.randomBytes(32).toString("hex"))
 				: null;
 
 		try {
-			const outcome = DB.transaction((tx) => signIn(c, tx, provider, result.identity, passwordHash));
+			const outcome = DB.transaction((tx) => signIn(c, tx, provider, identity, passwordHash));
 
 			if (outcome.refused) {
 				return refuse(c, provider, outcome.refused, outcome.user ?? null);
 			}
 			if (outcome.secondFactor) {
-				const pending = TwoFactor.startSignIn({
-					userID: outcome.user.id,
-					passwordHash: outcome.user.password_hash,
-					provider: provider.id,
-				});
+				const { role } = outcome;
+				const pending = TwoFactor.startSignIn(
+					{
+						userID: outcome.user.id,
+						passwordHash: outcome.user.password_hash,
+						provider: provider.id,
+						// Runs once the second factor is proven, in the transaction that creates the session.
+						complete: (tx, user, finishing) =>
+							completeSignIn(finishing, tx, provider, identity, user, role),
+					},
+					getClientKey(c),
+				);
 				return APIResponse.accepted(c, "Second factor required", {
 					second_factor: {
 						token: pending.token,
@@ -160,9 +169,10 @@ router.post(
 
 /**
  * Who `identity` signs in as: the linked account; else, the first time, an account with the same
- * verified email (`linkByEmail`) or a new one (`createUsers`). Then the role and profile follow
- * the provider where it says so, and the sign-in ends in a session or waits for the second factor.
- * Everything is checked before the first write.
+ * email (`linkByEmail`) or a new one (`createUsers`). Every refusal comes before the first write.
+ * When the account asks for its own second factor, nothing is written until that factor is
+ * proven (`completeSignIn`): someone who only has the provider account changes nothing. Otherwise
+ * the role and profile follow the provider where it says so, and the sign-in ends in a session.
  */
 function signIn(
 	c: Context,
@@ -183,11 +193,18 @@ function signIn(
 			.where(eq(sql`lower(${users.email})`, identity.email))
 			.get();
 		if (match) {
+			// Only an address the owner proved (a confirmation link, an invitation) or an admin entered.
+			// Anyone can type in any other (a change while email is off), and nobody chose the first
+			// admin's placeholder: linking it would hand the account to whoever has that address at
+			// the provider.
+			if (match.email_verified_at === null && !match.email_set_by_admin) {
+				return { refused: "account_email_unverified", user: match } as const;
+			}
 			// The provider can't stand in for a second factor the owner set up: they link it themselves.
 			if (TwoFactor.isEnabled(match.id, tx)) {
 				return { refused: "has_second_factor", user: match } as const;
 			}
-			if (OIDC.links(match.id, tx).some((other) => other.issuer === identity.issuer)) {
+			if (OIDC.isLinked(match.id, provider, identity.issuer, tx)) {
 				return { refused: "linked_elsewhere", user: match } as const;
 			}
 			user = match;
@@ -196,21 +213,23 @@ function signIn(
 	}
 	if (user?.disabled_at != null) return { refused: "disabled", user } as const;
 
+	// The role from the claims, or `null` where the provider leaves it alone. With skipRoleSync an
+	// existing account keeps its role, so roleAttributeStrict only refuses a new account.
 	const mappedRole = OIDC.roleFrom(provider, identity);
 	const syncsRole = mappedRole !== undefined && (!user || !provider.skipRoleSync);
 	if (syncsRole && mappedRole === null && provider.roleAttributeStrict) {
 		return { refused: "no_role", user } as const;
 	}
-	const role = mappedRole ?? "user";
+	const role = syncsRole ? (mappedRole ?? "user") : null;
 
 	// The account's own second factor, after the provider's sign-in: for everyone, or if it asks.
 	const asksSecondFactor = Boolean(
 		ConfigHandler.getConfig()?.AUTH_OIDC_REQUIRE_LOCAL_2FA || user?.second_factor_after_oidc,
 	);
-	let secondFactor: TwoFactor.Method[] | null = null;
 	if (user && asksSecondFactor && TwoFactor.isEnabled(user.id, tx)) {
-		secondFactor = TwoFactor.methods(user.id, tx);
-		if (secondFactor.length === 0) return { refused: "second_factor_unavailable", user } as const;
+		const methods = TwoFactor.methods(user.id, tx);
+		if (methods.length === 0) return { refused: "second_factor_unavailable", user } as const;
+		return { secondFactor: methods, user, role } as const;
 	}
 
 	if (!user) {
@@ -231,31 +250,26 @@ function signIn(
 			.get();
 		if (taken) return { refused: "email_taken" } as const;
 
-		user = OIDC.createUser({ ...identity, email }, role, passwordHash, tx);
+		user = OIDC.createUser({ ...identity, email }, role ?? "user", passwordHash, tx);
 		AuditLog.record(
 			c,
 			{
 				action: "account.signup",
 				actor: { type: "user", userID: user.id, label: user.username },
 				target: { type: "user", id: user.id, label: user.username },
-				details: { method: "oidc", provider: provider.id, role },
+				details: { method: "oidc", provider: provider.id, role: user.role },
 			},
 			tx,
 		);
 	} else {
-		if (syncsRole && role !== user.role) user = syncRole(c, tx, provider, user, role);
-		user = OIDC.syncProfile(c, provider, user, identity, tx);
+		user = applyProvider(c, tx, provider, identity, user, role, link ?? null);
 	}
 
 	const now = Date.now();
 	if (link) {
-		tx
-			.update(DB.Tables.oidcLinks)
-			.set({ last_used_at: now, email: identity.email })
-			.where(eq(DB.Tables.oidcLinks.id, link.id))
-			.run();
+		recordLinkUse(tx, link.id, provider, identity, now);
 	} else {
-		const created = OIDC.createLink(user.id, identity, tx, now);
+		const created = OIDC.createLink(user.id, provider, identity, tx, now);
 		AuditLog.record(
 			c,
 			{
@@ -275,8 +289,6 @@ function signIn(
 			);
 		}
 	}
-
-	if (secondFactor) return { secondFactor, user } as const;
 
 	const session = SessionHandler.createSession(user.id, tx, {
 		userAgent: c.req.header("User-Agent"),
@@ -300,6 +312,60 @@ function signIn(
 		tx,
 	);
 	return { session, user } as const;
+}
+
+/**
+ * The rest of a sign-in that waited for the account's own second factor, in the transaction that
+ * finishes it (`c` is that request): the role and profile from the provider and the link's last
+ * use, against the account as it is now. `null` ends the sign-in when the link is gone since: the
+ * provider no longer signs in to this account.
+ */
+function completeSignIn(
+	c: Context,
+	tx: DrizzleDB,
+	provider: OIDC.Provider,
+	identity: OIDC.Identity,
+	user: DB.Models.User,
+	role: DB.Models.User["role"] | null,
+): DB.Models.User | null {
+	const link = OIDC.findLink(identity, tx);
+	if (!link || link.user_id !== user.id) return null;
+	const updated = applyProvider(c, tx, provider, identity, user, role, link);
+	recordLinkUse(tx, link.id, provider, identity, Date.now());
+	return updated;
+}
+
+/**
+ * What the provider keeps of an account it signs in to: `role` (`null`: the role stays) and, with
+ * `syncProfile`, the profile. `link` is the link before this sign-in, `null` when it makes it.
+ * Returns the user as it is now.
+ */
+function applyProvider(
+	c: Context,
+	tx: DrizzleDB,
+	provider: OIDC.Provider,
+	identity: OIDC.Identity,
+	user: DB.Models.User,
+	role: DB.Models.User["role"] | null,
+	link: DB.Models.OidcLink | null,
+): DB.Models.User {
+	const withRole =
+		role !== null && role !== user.role ? syncRole(c, tx, provider, user, role) : user;
+	return OIDC.syncProfile(c, provider, withRole, identity, link, tx);
+}
+
+function recordLinkUse(
+	tx: DrizzleDB,
+	linkID: number,
+	provider: OIDC.Provider,
+	identity: OIDC.Identity,
+	now: number,
+) {
+	tx
+		.update(DB.Tables.oidcLinks)
+		.set({ last_used_at: now, email: identity.email, configured_issuer: provider.issuer })
+		.where(eq(DB.Tables.oidcLinks.id, linkID))
+		.run();
 }
 
 /** Give the user the role the provider maps them to; the last active admin stays one. */
@@ -328,6 +394,7 @@ function syncRole(
 		},
 		tx,
 	);
+	if (user.role === "admin") AdminGrants.revoke(null, user.id, "demoted", tx);
 	return { ...user, role };
 }
 
@@ -336,6 +403,7 @@ type Refusal =
 	| "no_email"
 	| "email_domain"
 	| "email_taken"
+	| "account_email_unverified"
 	| "has_second_factor"
 	| "linked_elsewhere"
 	| "disabled"
@@ -353,12 +421,13 @@ function refuse(c: Context, provider: OIDC.Provider, reason: Refusal, user: DB.M
 		details: { method: "oidc", provider: provider.id, reason },
 	});
 
-	const linkInstead = `Sign in to it another way, then link ${provider.name} in your security settings.`;
+	// With password sign-in off there may be no other way: an administrator has to help then.
+	const linkInstead = `Sign in another way and link ${provider.name} in your security settings, or ask an administrator.`;
 	switch (reason) {
 		case "not_linked":
 			return APIResponse.forbidden(
 				c,
-				`No account is linked to this ${provider.name} account. Sign in another way, then link it in your security settings.`,
+				`No account is linked to this ${provider.name} account. ${linkInstead}`,
 			);
 		case "no_email":
 			return APIResponse.forbidden(
@@ -368,12 +437,13 @@ function refuse(c: Context, provider: OIDC.Provider, reason: Refusal, user: DB.M
 		case "email_domain":
 			return APIResponse.forbidden(c, "Accounts can't be created for this email address.");
 		case "email_taken":
+		case "account_email_unverified":
 		case "has_second_factor":
 			return APIResponse.conflict(c, `An account with this email address exists. ${linkInstead}`);
 		case "linked_elsewhere":
 			return APIResponse.conflict(
 				c,
-				`The account with this email address is linked to another ${provider.name} account.`,
+				`The account with this email address is linked to another ${provider.name} account. Ask an administrator.`,
 			);
 		case "disabled":
 			return APIResponse.forbidden(c, "This account is disabled. Contact an administrator.");

@@ -21,6 +21,9 @@ export class EmailService {
 
 	private static _from: string = AppConstants.DEFAULT_SMTP_FROM;
 
+	/** How long `sentInTime` waits: less than the 10 s after which Bun closes an idle connection. */
+	static readonly DELIVERY_WAIT_MS = 8_000;
+
 	/**
 	 * Initialise the email service from the current config.
 	 * Safe to call even when SMTP is unconfigured — logs a warning and disables itself.
@@ -156,28 +159,26 @@ export class EmailService {
 	}
 
 	/**
-	 * The link that confirms a sign-up. `username` names the account the link creates, so a sign-up
-	 * someone else made with this address isn't confirmed by mistake. Never throws; resolves to
-	 * whether it was accepted.
+	 * The link to finish a sign-up: it leads to choosing a username and a password. Anyone can ask
+	 * for it with this address, so it doesn't say who did. Never throws; resolves to whether the
+	 * server accepted the mail.
 	 */
 	static async sendSignupConfirmationEmail(
 		to: string,
 		rawToken: string,
-		options: { needsApproval: boolean; validForMs: number; username?: string },
+		options: { needsApproval: boolean; validForMs: number },
 	) {
-		const account = options.username ? ` "${options.username}"` : "";
-		return this.send(to, `${AppConstants.APP_NAME} — Confirm your email address`, "sign-up", {
-			title: "Confirm your email address",
+		return this.send(to, `${AppConstants.APP_NAME} — Finish your sign-up`, "sign-up", {
+			title: "Finish your sign-up",
 			paragraphs: [
-				`Confirm this address to finish creating your ${AppConstants.APP_NAME} account${account}.`,
+				`Someone asked to create a ${AppConstants.APP_NAME} account with this email address. If that was you, choose a username and a password to finish.`,
 				...(options.needsApproval
 					? ["After that, an administrator reviews your request; we email you once they decide."]
 					: []),
 			],
-			button: { label: "Confirm email address", url: this.appLink("/confirm/signup", rawToken) },
+			button: { label: "Finish sign-up", url: this.appLink("/confirm/signup", rawToken) },
 			note: `This link expires in ${describeDuration(options.validForMs)}.`,
-			footer:
-				"If you did not sign up, or that isn't the name you chose, ignore this email; no account is created.",
+			footer: "If it wasn't you, ignore this email: no account is created without the link.",
 		});
 	}
 
@@ -199,24 +200,29 @@ export class EmailService {
 	}
 
 	/**
-	 * Someone gave the account's password but failed its second factor several times: the password
-	 * is known to someone else.
+	 * The account reached its limit of wrong second-factor codes (docs/10 › Two-factor
+	 * authentication). Whoever typed them got that far with the password or a provider (a sign-in), a
+	 * reset link or one of the account's sessions (a confirmation). Never throws; resolves to whether the
+	 * server accepted the mail.
 	 */
 	static async sendSecondFactorFailureEmail(to: string) {
 		const appUrl = ConfigHandler.getConfig()?.APP_URL ?? "";
 		return this.send(
 			to,
-			`${AppConstants.APP_NAME} — Someone knows your password`,
+			`${AppConstants.APP_NAME} — Someone is guessing your second factor`,
 			"second-factor failure",
 			{
-				title: "Someone knows your password",
+				title: "Someone is guessing your second factor",
 				paragraphs: [
-					`Someone signed in to your ${AppConstants.APP_NAME} account with the right password, but not with your second factor, which kept them out.`,
-					"If that wasn't you, change your password now.",
+					`Wrong codes for the second factor of your ${AppConstants.APP_NAME} account were entered several times within a few minutes: to sign in, to reset your password or to confirm a sensitive action. Your second factor kept them out, and codes are blocked for a while. A passkey still works.`,
+					"If that wasn't you, someone knows your password, can read your email, can sign in to a provider you linked or uses one of your sessions: change your password, at the provider too if you use one, sign out your other sessions and tell an administrator.",
 				],
-				button: { label: "Change password", url: `${appUrl}/dashboard/settings/security` },
+				button: {
+					label: "Review your security settings",
+					url: `${appUrl}/dashboard/settings/security`,
+				},
 				footer:
-					"If it was you and you lost your second factor, sign in with a recovery code or ask an administrator.",
+					"If it was you, try again in a few minutes, or use a passkey. If you lost your second factor, use a recovery code or ask an administrator.",
 			},
 		);
 	}
@@ -269,9 +275,8 @@ export class EmailService {
 	/**
 	 * Tells the account that the way it signs in changed (docs/10 › Security notices): its password,
 	 * a second factor, a passkey, a provider, an API key, or (an administrator) its email address.
-	 * Whoever changed it was signed in; if that
-	 * wasn't the owner, this is how they find out. Best-effort: nothing is sent, or logged, while
-	 * email is off.
+	 * Whoever changed it was signed in; if that wasn't the owner, this is how they find out.
+	 * Best-effort: nothing is sent, or logged, while email is off.
 	 */
 	static async sendSecurityNoticeEmail(to: string, change: EmailService.SecurityChange) {
 		if (!this.isEnabled()) return false;
@@ -418,6 +423,26 @@ export class EmailService {
 		return this.appLink("/auth/reset-password", rawToken);
 	}
 
+	/**
+	 * `sent`, the result of one of the methods above, or `false` when the mail server takes longer
+	 * than `DELIVERY_WAIT_MS`: for a route that answers with the link when it couldn't be emailed.
+	 * The mail may still arrive after that, with the same link.
+	 */
+	static async sentInTime(sent: Promise<boolean>): Promise<boolean> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const tooLate = new Promise<false>((resolve) => {
+			timer = setTimeout(() => {
+				Logger.warn("The mail server takes too long; the link goes back to the administrator.");
+				resolve(false);
+			}, this.DELIVERY_WAIT_MS);
+		});
+		try {
+			return await Promise.race([sent, tooLate]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	/** Hand an email to the SMTP server. Never throws; resolves to whether it was accepted. */
 	private static async send(
 		to: string,
@@ -451,7 +476,9 @@ export class EmailService {
 export namespace EmailService {
 	/** A change to how an account signs in, for `sendSecurityNoticeEmail`. */
 	export type SecurityChange =
-		| { kind: "password_changed" | "password_set" | "password_reset" | "temporary_password" }
+		| { kind: "password_changed" | "temporary_password" }
+		/** `unlinked`: the providers the reset unlinked, because nobody had confirmed the address. */
+		| { kind: "password_set" | "password_reset"; unlinked?: string[] }
 		| { kind: "totp_enabled" | "totp_disabled" | "recovery_codes" | "two_factor_reset" }
 		| { kind: "passkey_added" | "passkey_removed"; name: string }
 		| { kind: "provider_linked" | "provider_unlinked"; provider: string }
@@ -459,8 +486,8 @@ export namespace EmailService {
 		| { kind: "api_key_created"; description: string }
 		/** An administrator's change of the address: sent to the old one. */
 		| { kind: "email_changed"; email: string }
-		/** A provider's profile sync changed the address: sent to the old one. */
-		| { kind: "provider_email_changed"; email: string; provider: string }
+		/** The address changed at the provider, or linking it replaced the address: sent to the old one. */
+		| { kind: "provider_email_changed" | "provider_linked_email"; email: string; provider: string }
 		/** The account was deleted: call `notifySecurityChange` before the delete. */
 		| { kind: "account_deleted" };
 
@@ -489,11 +516,13 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 			return {
 				title: "A password was set",
 				what: "Your account got a password; it can now sign in with it",
+				advice: unlinkedAdvice(change.unlinked),
 			};
 		case "password_reset":
 			return {
 				title: "Your password was reset",
 				what: "The password of your account was reset with a reset link",
+				advice: unlinkedAdvice(change.unlinked),
 			};
 		case "temporary_password":
 			return {
@@ -566,6 +595,12 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 				what: `Your address at ${change.provider} changed, and with it the address of your account, to ${change.email}; its emails, password reset links among them, go there now`,
 				advice: `If you didn't change your address at ${change.provider}, tell an administrator.`,
 			};
+		case "provider_linked_email":
+			return {
+				title: "Your email address was changed",
+				what: `${change.provider} was linked to your account and gave it the address it has for you, ${change.email}; the account's emails, password reset links among them, go there now`,
+				advice: `If you didn't link ${change.provider}, unlink it, change your password and tell an administrator right away.`,
+			};
 		case "account_deleted":
 			return {
 				title: "Your account was deleted",
@@ -573,6 +608,13 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 				advice: "If you didn't delete it, tell an administrator right away.",
 			};
 	}
+}
+
+/** What a reset on an address nobody had confirmed did to the account's providers. */
+function unlinkedAdvice(providers: string[] = []) {
+	if (providers.length === 0) return undefined;
+	const names = providers.join(" and ");
+	return `Nobody had confirmed this address before, so ${names} can't sign in to the account anymore: link ${providers.length === 1 ? "it" : "them"} again in your security settings if you use ${providers.length === 1 ? "it" : "them"}. If you didn't set the password, tell an administrator right away.`;
 }
 
 function capitalize(text: string) {

@@ -41,6 +41,26 @@ export function getClientRateLimitKey(ip: string): string {
 }
 
 /**
+ * The request's client as rate limiters count it (`getClientRateLimitKey`), or `null` when its
+ * address is unknown: skip the per-client limit then, or everyone would share one.
+ */
+export function getClientKey(c: Context): string | null {
+	const ip = getClientIP(c);
+	return ip === null ? null : getClientRateLimitKey(ip);
+}
+
+/**
+ * The network a client's rate-limit key (`getClientRateLimitKey`) belongs to: an IPv6 /64 key as
+ * its /48 (`2001:db8:1::/48`), which one attacker often holds whole; IPv4 and other keys as they
+ * are. For limits that should count all clients of one network together.
+ */
+export function getClientNetwork(clientKey: string): string {
+	if (!clientKey.endsWith("::/64")) return clientKey;
+	const prefix = expandIPv6(clientKey.slice(0, -"/64".length)).slice(0, 3);
+	return `${prefix.map((group) => group.toString(16)).join(":")}::/48`;
+}
+
+/**
  * The network `ip` belongs to, for display, e.g. in a user's list of sessions: its IPv4 /24
  * (`203.0.113.0/24`) or IPv6 /48 (`2001:db8:1::/48`). Enough to tell networks apart without
  * keeping the exact address.

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { DB } from "../../db";
 import type { DrizzleDB } from "../../db/utils";
 import { ConfigHandler } from "../../utils/config";
@@ -13,9 +13,9 @@ const HOUR_MS = 60 * 60 * 1000;
  * Links carry 32 random bytes; the rows keep their SHA3-256, like reset links.
  */
 export class Registration {
-	/** How long a sign-up's confirmation link works. */
-	static readonly CONFIRMATION_TTL_MS = 24 * HOUR_MS;
-	/** How long a confirmed sign-up waits for an admin (mode "approval"). */
+	/** How long the link that finishes a sign-up works. */
+	static readonly SIGNUP_LINK_TTL_MS = 24 * HOUR_MS;
+	/** How long a sign-up waits for an admin (mode "approval"). */
 	static readonly APPROVAL_TTL_MS = 30 * 24 * HOUR_MS;
 	/** How long a link that confirms an account's new or current address works. */
 	static readonly EMAIL_LINK_TTL_MS = 24 * HOUR_MS;
@@ -55,6 +55,25 @@ export class Registration {
 		return domains.some((allowed) => allowed.toLowerCase() === domain);
 	}
 
+	/** The sign-up link `token` belongs to, unless it has expired. */
+	static findSignupLink(token: string, tx: DrizzleDB = DB.instance()) {
+		return tx
+			.select()
+			.from(DB.Tables.signupLinks)
+			.where(
+				and(
+					eq(DB.Tables.signupLinks.token_hash, Registration.hashToken(token)),
+					gt(DB.Tables.signupLinks.expires_at, Date.now()),
+				),
+			)
+			.get();
+	}
+
+	/** Condition for the sign-ups that wait for an admin's decision: an expired one counts as gone. */
+	static awaitingApproval() {
+		return gt(DB.Tables.signups.expires_at, Date.now());
+	}
+
 	/**
 	 * Drop the user's pending change of address, so its link stops working. Also done on a password
 	 * change or reset, and when an admin disables the user, signs them out or sets a temporary
@@ -73,6 +92,17 @@ export class Registration {
 				.returning({ email: DB.Tables.emailVerifications.email })
 				.all().length > 0
 		);
+	}
+
+	/**
+	 * Drop a sign-up of `email` that waits for an admin: its address gets an account another way.
+	 * Call it in the transaction that creates that account.
+	 */
+	static dropSignup(email: string, tx: DrizzleDB = DB.instance()) {
+		tx
+			.delete(DB.Tables.signups)
+			.where(eq(sql`lower(${DB.Tables.signups.email})`, email.toLowerCase()))
+			.run();
 	}
 
 	static createToken() {

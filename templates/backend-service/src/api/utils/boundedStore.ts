@@ -3,18 +3,19 @@
  * challenges, provider sign-ins in progress (docs/10 › State in memory).
  *
  * - Each entry expires (`ttlMs`, or the expiry given to `set`).
- * - Each owner (a user, a session, a client address) keeps at most `maxPerOwner` entries; one
- *   more drops that owner's oldest, never someone else's.
- * - The store keeps at most `maxSize` entries. When it is full, expired entries go first; if it
- *   is still full, `set` refuses the new entry (returns false) instead of ending the ones in
- *   progress.
+ * - With `maxPerOwner`, each owner (a session, a reset link, a client of an account) keeps at most
+ *   that many; one more drops that owner's oldest, never someone else's.
+ * - The store keeps at most `maxSize` entries. When it is full, expired entries go first. Then the
+ *   group holding the most (a user, a client's network) gives up its oldest entry, so a flood
+ *   pushes out its own entries and not everyone else's.
  *
  * One process only: several instances need a shared store instead.
  */
 export class BoundedStore<V> {
 	private readonly entries = new Map<string, BoundedStore.Entry<V>>();
-	/** The keys of each owner, oldest first. */
-	private readonly owners = new Map<string, string[]>();
+	/** The keys of each owner and of each group, oldest first. */
+	private readonly owners = new Map<string, Set<string>>();
+	private readonly groups = new Map<string, Set<string>>();
 
 	constructor(private readonly options: BoundedStore.Options) {}
 
@@ -23,39 +24,33 @@ export class BoundedStore<V> {
 	}
 
 	/**
-	 * Keep `value` under `key` (replacing what was there). `owner` `null` means no per-owner
-	 * limit, e.g. for a client whose address is unknown. Returns false when the store is full of
-	 * live entries; the caller then answers that the server is busy.
+	 * Keep `value` under `key` (replacing what was there). `owner` `null` means no per-owner limit,
+	 * e.g. for a client whose address is unknown. The group defaults to the owner; entries without
+	 * an owner share one group.
 	 */
 	set(
 		key: string,
 		value: V,
 		owner: string | null,
-		expiresAt: number = Date.now() + this.options.ttlMs,
-	): boolean {
+		{
+			expiresAt = Date.now() + this.options.ttlMs,
+			group = owner ?? "",
+		}: BoundedStore.SetOptions = {},
+	) {
 		this.delete(key);
 
-		if (owner !== null) {
-			const keys = this.owners.get(owner);
-			while (keys && keys.length >= this.options.maxPerOwner) {
-				const oldest = keys[0];
-				if (oldest === undefined) break;
-				this.delete(oldest);
-			}
-		}
+		const { maxPerOwner = Number.POSITIVE_INFINITY } = this.options;
+		const owned = owner === null ? undefined : this.owners.get(owner);
+		if (owned && owned.size >= maxPerOwner) this.deleteOldest(owned);
 
 		if (this.entries.size >= this.options.maxSize) {
 			this.pruneExpired();
-			if (this.entries.size >= this.options.maxSize) return false;
+			if (this.entries.size >= this.options.maxSize) this.makeRoom(group);
 		}
 
-		this.entries.set(key, { value, owner, expiresAt });
-		if (owner !== null) {
-			const keys = this.owners.get(owner) ?? [];
-			keys.push(key);
-			this.owners.set(owner, keys);
-		}
-		return true;
+		this.entries.set(key, { value, owner, group, expiresAt });
+		if (owner !== null) this.link(this.owners, owner, key);
+		this.link(this.groups, group, key);
 	}
 
 	/** The value under `key`, unless it is missing or expired (an expired entry is dropped). */
@@ -69,11 +64,6 @@ export class BoundedStore<V> {
 		return entry.value;
 	}
 
-	/** When the entry under `key` expires; `null` when there is none. */
-	expiresAt(key: string): number | null {
-		return this.get(key) === null ? null : (this.entries.get(key)?.expiresAt ?? null);
-	}
-
 	/** `get`, and the entry is gone: for values that work once. */
 	take(key: string): V | null {
 		const value = this.get(key);
@@ -85,22 +75,8 @@ export class BoundedStore<V> {
 		const entry = this.entries.get(key);
 		if (!entry) return;
 		this.entries.delete(key);
-		if (entry.owner === null) return;
-		const keys = this.owners.get(entry.owner);
-		if (!keys) return;
-		const index = keys.indexOf(key);
-		if (index >= 0) keys.splice(index, 1);
-		if (keys.length === 0) this.owners.delete(entry.owner);
-	}
-
-	/** Drop every entry of `owner`. */
-	deleteOwner(owner: string) {
-		for (const key of [...(this.owners.get(owner) ?? [])]) this.delete(key);
-	}
-
-	clear() {
-		this.entries.clear();
-		this.owners.clear();
+		if (entry.owner !== null) this.unlink(this.owners, entry.owner, key);
+		this.unlink(this.groups, entry.group, key);
 	}
 
 	private pruneExpired() {
@@ -108,6 +84,41 @@ export class BoundedStore<V> {
 		for (const [key, entry] of this.entries) {
 			if (entry.expiresAt <= now) this.delete(key);
 		}
+	}
+
+	/**
+	 * Drop one entry so that a new one of `group` fits: the oldest of the biggest group, if that
+	 * group is bigger than the new entry's would become; otherwise the oldest of the new entry's own
+	 * group. When it has none, every group holds a single entry, and the oldest of all goes.
+	 */
+	private makeRoom(group: string) {
+		let from = this.groups.get(group);
+		let most = (from?.size ?? 0) + 1;
+		for (const keys of this.groups.values()) {
+			if (keys.size > most) {
+				from = keys;
+				most = keys.size;
+			}
+		}
+		this.deleteOldest(from ?? this.entries.keys());
+	}
+
+	private deleteOldest(keys: Iterable<string>) {
+		const [oldest] = keys;
+		if (oldest !== undefined) this.delete(oldest);
+	}
+
+	private link(index: Map<string, Set<string>>, name: string, key: string) {
+		const keys = index.get(name);
+		if (keys) keys.add(key);
+		else index.set(name, new Set([key]));
+	}
+
+	private unlink(index: Map<string, Set<string>>, name: string, key: string) {
+		const keys = index.get(name);
+		if (!keys) return;
+		keys.delete(key);
+		if (keys.size === 0) index.delete(name);
 	}
 }
 
@@ -117,13 +128,20 @@ export namespace BoundedStore {
 		ttlMs: number;
 		/** Entries in all. */
 		maxSize: number;
-		/** Entries per owner; one more drops that owner's oldest. */
-		maxPerOwner: number;
+		/** Entries per owner; one more drops that owner's oldest. No limit when left out. */
+		maxPerOwner?: number;
+	}
+
+	export interface SetOptions {
+		expiresAt?: number;
+		/** Whom the entry counts against when the store is full: the owner, unless given. */
+		group?: string;
 	}
 
 	export interface Entry<V> {
 		value: V;
 		owner: string | null;
+		group: string;
 		expiresAt: number;
 	}
 }

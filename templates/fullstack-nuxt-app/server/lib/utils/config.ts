@@ -197,10 +197,13 @@ export class ConfigHandler {
 		// Create accounts for people without one, optionally only at these email domains.
 		AUTH_OIDC_CREATE_USERS: CS.boolean().default(false),
 		AUTH_OIDC_EMAIL_DOMAINS: CS.array().optional(),
-		// Link an account with the same, provider-verified email address on its first sign-in.
+		// Link an account with the same email address on its first sign-in: an address the provider
+		// verified, and the account's owner verified or an admin entered.
 		AUTH_OIDC_LINK_BY_EMAIL: CS.boolean().default(false),
-		// Username, display name and email follow the provider, and can't be changed in the app.
+		// Display name and email follow the provider, and can't be changed in the app; with
+		// SYNC_USERNAME (needs SYNC_PROFILE) the username too.
 		AUTH_OIDC_SYNC_PROFILE: CS.boolean().default(false),
+		AUTH_OIDC_SYNC_USERNAME: CS.boolean().default(false),
 		// The role from the claims, like Grafana's role_attribute_path (a JMESPath expression).
 		AUTH_OIDC_ROLE_ATTRIBUTE_PATH: CS.string().optional(),
 		AUTH_OIDC_ROLE_ATTRIBUTE_STRICT: CS.boolean().default(false),

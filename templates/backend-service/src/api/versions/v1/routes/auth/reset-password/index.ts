@@ -10,8 +10,9 @@ import { Logger } from "../../../../../../utils/logger";
 import { APIResponse } from "../../../../../utils/api-res";
 import { AuditLog } from "../../../../../utils/auditLog";
 import { AuthHandler, AuthUtils } from "../../../../../utils/authHandler";
-import { getClientIP, getClientRateLimitKey } from "../../../../../utils/clientIP";
+import { getClientKey } from "../../../../../utils/clientIP";
 import { EmailService } from "../../../../../utils/email";
+import { OIDC } from "../../../../../utils/oidc";
 import { Passkeys } from "../../../../../utils/passkeys";
 import { RateLimiter } from "../../../../../utils/rateLimiter";
 import { Registration } from "../../../../../utils/registration";
@@ -32,8 +33,15 @@ const resetFailuresByClient = new RateLimiter({
 	windowMs: RESET_WINDOW_MS,
 	max: RESET_MAX_FAILURES_PER_CLIENT,
 });
-// Wrong second factors per account: whoever tries has a valid link, so the account's mail.
-const secondFactorFailuresByUser = new RateLimiter({ windowMs: RESET_WINDOW_MS, max: 5 });
+// Passkey options per reset link; each link also keeps at most a few open challenges
+// (Passkeys.MAX_CHALLENGES_PER_OWNER).
+const passkeyOptionsByLink = new RateLimiter({ windowMs: 60 * 1000, max: 30 });
+// Resets answered with a passkey, per reset link. Wrong codes count per account in TwoFactor; a
+// passkey can't be guessed, so this only bounds the work one link can cause.
+const passkeyAttemptsByLink = new RateLimiter({ windowMs: RESET_WINDOW_MS, max: 10 });
+// Password hashes per link where no second factor is asked for: one uses the link up, so more only
+// come from requests at once.
+const hashesByLink = new RateLimiter({ windowMs: RESET_WINDOW_MS, max: 5 });
 
 // Tokens are stored hashed, never in plaintext. Uses LCrypt.sha256 (sha3-256)
 // so init-time tokens (db/index) and endpoint tokens share one algorithm.
@@ -51,15 +59,6 @@ function findUsableResetToken(hashedResetToken: string, tx: DrizzleDB = DB.insta
 	return resetToken && resetToken.expires_at >= Date.now() ? resetToken : null;
 }
 
-/**
- * The client's key for the invalid-token limit. Without a client address it is `null` and the
- * limit is skipped, rather than one counter shared between everyone.
- */
-function clientKeyOf(c: Context) {
-	const clientIP = getClientIP(c);
-	return clientIP === null ? null : getClientRateLimitKey(clientIP);
-}
-
 /** A 429 when the client has sent too many invalid reset tokens, else `null`. */
 function refuseLimitedClient(c: Context, clientKey: string | null) {
 	if (clientKey === null || !resetFailuresByClient.isLimited(clientKey)) return null;
@@ -74,6 +73,11 @@ function refuseLimitedClient(c: Context, clientKey: string | null) {
 		c,
 		`Too many invalid reset tokens. Try again in ${retrySeconds}s`,
 	);
+}
+
+function refuseTooManyRequests(c: Context, retrySeconds: number, message: string) {
+	c.header("Retry-After", retrySeconds.toString());
+	return APIResponse.tooManyRequests(c, `${message} Try again in ${retrySeconds}s`);
 }
 
 /** An unknown or expired token, which counts against the client. */
@@ -106,6 +110,19 @@ function askForSecondFactor(c: Context, userID: number, methods: TwoFactor.Metho
 	} satisfies ResetPasswordModel.Reset.SecondFactorRequired);
 }
 
+/** The 401 for a second factor that didn't prove anything: a wrong code or passkey. */
+function refuseInvalidSecondFactor(c: Context, userID: number, method: TwoFactor.Method) {
+	AuditLog.recordFailure(c, {
+		action: "password.reset",
+		target: { type: "user", id: userID },
+		details: { reason: "invalid_second_factor", second_factor: method },
+	});
+	return APIResponse.unauthorized(
+		c,
+		method === "passkey" ? "The passkey couldn't be verified" : "Invalid code",
+	);
+}
+
 export const router = new Hono().basePath("/reset-password");
 
 // Without password sign-in (AUTH_LOCAL_LOGIN=false) there are no passwords to reset
@@ -123,19 +140,17 @@ router.post(
 	APIRouteSpec.unauthenticated({
 		summary: "Reset your password using a reset token",
 		description:
-			"Reset your password using a valid reset token. On an account with a second factor the token alone isn't enough: without `second_factor` the reset answers 202 with the account's methods and changes nothing; repeat it with one of them (a passkey's options come from POST /auth/reset-password/second-factor/passkey/options). An account takes 5 wrong second factors within 15 minutes.",
+			"Reset your password using a valid reset token. On an account with a second factor the token alone isn't enough: without `second_factor` the reset answers 202 with the account's methods and changes nothing; repeat it with one of them (a passkey's options come from POST /auth/reset-password/second-factor/passkey/options). An account takes 5 wrong codes within 15 minutes, counted together with sign-ins and confirmations; a passkey isn't counted there and works past that limit. A reset link takes 10 passkey attempts within 15 minutes. A reset the user asked for confirms the account's email address; if nobody had confirmed it before and no admin entered it, the reset also unlinks the account's providers.",
 		tags: [DOCS_TAGS.AUTHENTICATION],
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.badRequest("Invalid reset token"),
-			APIResponseSpec.unauthorized(
-				"You are already authenticated / Invalid code / The passkey couldn't be verified",
-			),
+			APIResponseSpec.unauthorized("Invalid code / The passkey couldn't be verified"),
 			APIResponseSpec.forbidden(
-				"Password sign-in is turned off / The second factor can't be checked right now",
+				"You are already authenticated / Password sign-in is turned off / The second factor can't be checked right now",
 			),
 			APIResponseSpec.tooManyRequests(
-				"Too many invalid reset tokens from this client, or wrong second factors for this account. Try again later.",
+				"Too many invalid reset tokens from this client, wrong codes for this account, or requests for this link. Try again later.",
 			),
 			APIResponseSpec.accepted(
 				"Second factor required",
@@ -150,15 +165,17 @@ router.post(
 	async (c) => {
 		const authContext = AuthHandler.AuthContext.get(c) as AuthHandler.UnauthenticatedAuthContext;
 		if (authContext.type !== "unauthenticated") {
-			return APIResponse.unauthorized(c, "You are already authenticated");
+			return APIResponse.forbidden(c, "You are already authenticated");
 		}
 
 		const resetData = c.req.valid("json");
 
-		const clientKey = clientKeyOf(c);
+		const clientKey = getClientKey(c);
 		const limited = refuseLimitedClient(c, clientKey);
 		if (limited) return limited;
 
+		// A typed second factor, counted against the account before the first await below.
+		let codeAttempt: TwoFactor.CodeAttempt | null = null;
 		try {
 			const hashedResetToken = hashResetToken(resetData.reset_token);
 			const link = findUsableResetToken(hashedResetToken);
@@ -169,7 +186,6 @@ router.post(
 			}
 
 			const userID = link.user_id;
-			const userKey = String(userID);
 			const account = DB.instance()
 				.select({ disabled_at: DB.Tables.users.disabled_at })
 				.from(DB.Tables.users)
@@ -183,23 +199,37 @@ router.post(
 			// With a second factor the link alone sets no password (docs/10 › Password reset): the first
 			// try learns the account's methods, the next one sends one of them.
 			const proof = resetData.second_factor;
+			const asksSecondFactor = TwoFactor.isEnabled(userID);
 			let passkey: Passkeys.Verified | null = null;
-			if (TwoFactor.isEnabled(userID)) {
+			if (asksSecondFactor) {
 				const methods = TwoFactor.methods(userID);
 				if (!proof || methods.length === 0) return askForSecondFactor(c, userID, methods);
-				if (secondFactorFailuresByUser.isLimited(userKey)) {
-					const retrySeconds = secondFactorFailuresByUser.retryAfterSeconds(userKey);
-					c.header("Retry-After", retrySeconds.toString());
-					return APIResponse.tooManyRequests(c, `Too many wrong codes. Try again in ${retrySeconds}s`);
-				}
-				// Checked before the transaction, which must not await; the use is recorded in it.
 				if (proof.method === "passkey") {
+					// Not counted as a code: a passkey can't be guessed, so it works past that limit.
+					if (!passkeyAttemptsByLink.tryHit(hashedResetToken)) {
+						const retrySeconds = passkeyAttemptsByLink.retryAfterSeconds(hashedResetToken);
+						return refuseTooManyRequests(c, retrySeconds, "Too many passkey attempts.");
+					}
+					// Checked before the transaction, which must not await; the use is recorded in it.
 					passkey = await Passkeys.verifyAuthentication(
 						proof.response as AuthenticationResponseJSON,
 						{ purpose: "password-reset", resetToken: hashedResetToken },
 						userID,
 					);
+					// Refused before the password hash, which is slow on purpose.
+					if (!passkey) return refuseInvalidSecondFactor(c, userID, "passkey");
+				} else {
+					// Counted now, before the password hash, so parallel requests can't all get past
+					// the account's limit (shared with the sign-in and the confirmation).
+					codeAttempt = TwoFactor.tryCodeAttempt(userID);
+					if (!codeAttempt) {
+						const retrySeconds = TwoFactor.codeRetryAfterSeconds(userID);
+						return refuseTooManyRequests(c, retrySeconds, "Too many wrong codes.");
+					}
 				}
+			} else if (!hashesByLink.tryHit(hashedResetToken)) {
+				const retrySeconds = hashesByLink.retryAfterSeconds(hashedResetToken);
+				return refuseTooManyRequests(c, retrySeconds, "Too many requests.");
 			}
 
 			// Hashed before the transaction, which must not await. The token is checked again inside
@@ -214,6 +244,8 @@ router.post(
 					.select({
 						disabled_at: DB.Tables.users.disabled_at,
 						has_password: DB.Tables.users.has_password,
+						email_verified_at: DB.Tables.users.email_verified_at,
+						email_set_by_admin: DB.Tables.users.email_set_by_admin,
 					})
 					.from(DB.Tables.users)
 					.where(eq(DB.Tables.users.id, resetToken.user_id))
@@ -223,8 +255,9 @@ router.post(
 				// Checked here, so a code is used up only together with the change.
 				let secondFactor: TwoFactor.Method | null = null;
 				if (TwoFactor.isEnabled(resetToken.user_id, tx)) {
-					// One was set up while the password was hashed.
-					if (!proof) return { refused: "second_factor_required" } as const;
+					// One was set up while the password was hashed: the proof was neither checked nor
+					// counted, so ask again.
+					if (!proof || !asksSecondFactor) return { refused: "second_factor_required" } as const;
 					const proven =
 						proof.method === "passkey"
 							? passkey !== null && Passkeys.recordUse(passkey, tx)
@@ -233,15 +266,25 @@ router.post(
 					secondFactor = proof.method;
 				}
 
+				// A "reset" link only ever goes out by mail, so it proves the address; an admin may have
+				// passed a "setup" link on some other way.
+				const provesAddress = resetToken.purpose === "reset" && user.email_verified_at === null;
 				tx
 					.update(DB.Tables.users)
 					.set({
 						password_hash: newPasswordHash,
 						has_password: true,
 						temporary_password_expires_at: null,
+						...(provesAddress ? { email_verified_at: Date.now() } : {}),
 					})
 					.where(eq(DB.Tables.users.id, resetToken.user_id))
 					.run();
+				// Until now nobody had shown that the address is theirs. Whoever made the account with it,
+				// at a provider that doesn't check addresses, must not keep a way in.
+				const unlinked =
+					provesAddress && !user.email_set_by_admin
+						? OIDC.unlinkAll(c, resetToken.user_id, "unconfirmed_address", tx)
+						: [];
 
 				AuthHandler.invalidateAllAuthContextsForUser(resetToken.user_id, tx);
 
@@ -268,7 +311,7 @@ router.post(
 				// An account's first password, from an admin's setup link, is set rather than reset.
 				EmailService.notifySecurityChange(
 					resetToken.user_id,
-					{ kind: user.has_password ? "password_reset" : "password_set" },
+					{ kind: user.has_password ? "password_reset" : "password_set", unlinked },
 					tx,
 				);
 
@@ -282,22 +325,18 @@ router.post(
 				return askForSecondFactor(c, userID, TwoFactor.methods(userID));
 			}
 			if (outcome.refused === "invalid_second_factor") {
-				secondFactorFailuresByUser.hit(userKey);
-				AuditLog.recordFailure(c, {
-					action: "password.reset",
-					target: { type: "user", id: userID },
-					details: { reason: "invalid_second_factor", second_factor: outcome.method },
-				});
-				return APIResponse.unauthorized(
-					c,
-					outcome.method === "passkey" ? "The passkey couldn't be verified" : "Invalid code",
-				);
+				// A wrong code counts; reaching the account's limit emails its owner.
+				codeAttempt?.fail();
+				return refuseInvalidSecondFactor(c, userID, outcome.method);
 			}
 
 			return APIResponse.successNoData(c, "Password has been reset successfully");
 		} catch (error: any) {
 			Logger.error("Failed to reset password", error.stack || error.message || error);
 			return APIResponse.serverError(c, "Failed to reset password");
+		} finally {
+			// Unless the code was wrong, it doesn't count.
+			codeAttempt?.release();
 		}
 	},
 );
@@ -314,11 +353,10 @@ router.post(
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("Passkey options created", WebAuthnModels.RequestOptions),
 			APIResponseSpec.badRequest("Invalid reset token"),
-			APIResponseSpec.unauthorized("You are already authenticated"),
-			APIResponseSpec.forbidden("Password sign-in is turned off"),
+			APIResponseSpec.forbidden("You are already authenticated / Password sign-in is turned off"),
 			APIResponseSpec.conflict("Conflict: The account has no passkey"),
 			APIResponseSpec.tooManyRequests(
-				"Too many invalid reset tokens from this client. Try again later.",
+				"Too many invalid reset tokens from this client, or requests for this link. Try again later.",
 			),
 		),
 	}),
@@ -327,10 +365,10 @@ router.post(
 
 	async (c) => {
 		if (AuthHandler.AuthContext.get(c).type !== "unauthenticated") {
-			return APIResponse.unauthorized(c, "You are already authenticated");
+			return APIResponse.forbidden(c, "You are already authenticated");
 		}
 
-		const clientKey = clientKeyOf(c);
+		const clientKey = getClientKey(c);
 		const limited = refuseLimitedClient(c, clientKey);
 		if (limited) return limited;
 
@@ -340,10 +378,14 @@ router.post(
 		if (Passkeys.count(link.user_id) === 0) {
 			return APIResponse.conflict(c, "The account has no passkey");
 		}
+		if (!passkeyOptionsByLink.tryHit(hashedResetToken)) {
+			const retrySeconds = passkeyOptionsByLink.retryAfterSeconds(hashedResetToken);
+			return refuseTooManyRequests(c, retrySeconds, "Too many requests.");
+		}
 
 		const options = await Passkeys.authenticationOptions(
 			{ purpose: "password-reset", resetToken: hashedResetToken },
-			link.user_id,
+			{ userID: link.user_id },
 		);
 		return APIResponse.success(c, "Passkey options created", options);
 	},
@@ -361,7 +403,7 @@ router.post(
 			APIResponseSpec.successNoData(
 				"If an account uses this email address, a reset link has been sent to it",
 			),
-			APIResponseSpec.forbidden("Password sign-in is turned off"),
+			APIResponseSpec.forbidden("You are already authenticated / Password sign-in is turned off"),
 		),
 	}),
 
@@ -370,7 +412,7 @@ router.post(
 	async (c) => {
 		const authContext = AuthHandler.AuthContext.get(c) as AuthHandler.UnauthenticatedAuthContext;
 		if (authContext.type !== "unauthenticated") {
-			return APIResponse.unauthorized(c, "You are already authenticated");
+			return APIResponse.forbidden(c, "You are already authenticated");
 		}
 
 		const requestData = c.req.valid("json");

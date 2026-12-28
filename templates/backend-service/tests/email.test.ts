@@ -100,7 +100,7 @@ describe("Password reset email integration", () => {
 			.from(DB.Tables.passwordResets)
 			.where(eq(DB.Tables.passwordResets.token, hashed))
 			.get();
-		expect(dbToken).not.toBeNull();
+		expect(dbToken).toBeDefined();
 	});
 
 	test("POST /auth/reset-password/request does NOT send email for unknown user", async () => {
@@ -157,7 +157,7 @@ describe("Password reset email integration", () => {
 				authToken: resetSession.token,
 				body: { email: resetUser.email },
 			},
-			401,
+			403,
 		);
 
 		expect(capturedEmails).toHaveLength(0);

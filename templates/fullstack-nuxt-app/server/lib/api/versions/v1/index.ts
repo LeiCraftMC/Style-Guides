@@ -154,7 +154,7 @@ const openAPIConfig: Partial<GenerateSpecOptions> = {
 				"x-displayName": "Sign-ups",
 				summary: "Sign-ups",
 				parent: DOCS_TAGS.ADMIN_API.BASE,
-				description: "Self-service sign-ups that wait for confirmation or approval",
+				description: "Self-service sign-ups that wait for approval",
 			},
 			{
 				name: DOCS_TAGS.ADMIN_API.AUDIT_LOG,

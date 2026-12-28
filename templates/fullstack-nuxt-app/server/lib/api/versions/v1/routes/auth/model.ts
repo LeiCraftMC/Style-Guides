@@ -4,9 +4,11 @@ import { DB } from "../../../../../db";
 import { WebAuthnModels } from "../../../../utils/shared-models/webauthn";
 
 export namespace AuthModel.Login {
+	// Bounded, as they become rate-limit keys and a password hash's input. Generous, so names and
+	// passwords from older rules still sign in.
 	export const Body = z.object({
-		username: z.string(),
-		password: z.string(),
+		username: z.string().max(256),
+		password: z.string().max(1024),
 	});
 	export type Body = z.infer<typeof Body>;
 

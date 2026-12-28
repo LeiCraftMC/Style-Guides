@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "crypto";
 import { Secret, TOTP } from "otpauth";
 import { type CapturedEmail, EmailService } from "../server/lib/api/utils/email";
+import type { AccountModel } from "../server/lib/api/versions/v1/routes/account/model";
 import { hashResetToken } from "../server/lib/api/versions/v1/routes/auth/reset-password";
 import { DB } from "../server/lib/db";
 import { makeAPIRequest } from "./helpers/api";
@@ -43,7 +44,8 @@ describe("Security notices", () => {
 		const { token } = await seedSession(user.id);
 
 		const newPassword = "a brand new long passphrase";
-		await makeAPIRequest(
+		// The change gives the session a new token.
+		const { session_token } = await makeAPIRequest<AccountModel.UpdatePassword.Response>(
 			"/v1/account/password",
 			{
 				method: "PUT",
@@ -54,17 +56,21 @@ describe("Security notices", () => {
 		);
 		await makeAPIRequest(
 			"/v1/account/apikeys",
-			{ method: "POST", authToken: token, body: { description: "Deploy script", expires_at: "30d" } },
+			{
+				method: "POST",
+				authToken: session_token,
+				body: { description: "Deploy script", expires_at: "30d" },
+			},
 			200,
 		);
 		const setup = await makeAPIRequest<{ secret: string }>(
 			"/v1/account/2fa/totp",
-			{ method: "POST", authToken: token, body: { current_password: newPassword } },
+			{ method: "POST", authToken: session_token, body: { current_password: newPassword } },
 			200,
 		);
 		await makeAPIRequest(
 			"/v1/account/2fa/totp/confirm",
-			{ method: "POST", authToken: token, body: { code: totpCode(setup.secret) } },
+			{ method: "POST", authToken: session_token, body: { code: totpCode(setup.secret) } },
 			200,
 		);
 
@@ -162,6 +168,21 @@ describe("Security notices", () => {
 		expect(notice?.html).toContain(newEmail);
 		expect(notice?.html).toContain("If you didn&#39;t ask an administrator for this");
 		expect(emails.filter((email) => email.to === newEmail)).toHaveLength(0);
+	});
+
+	test("deleting the account tells its address, once it is gone", async () => {
+		const user = await seedUser();
+		const { token } = await seedSession(user.id);
+
+		await makeAPIRequest(
+			"/v1/account/delete",
+			{ method: "POST", authToken: token, body: { current_password: user.password } },
+			200,
+		);
+		expect(await subjectsFor(user, 1)).toEqual([expect.stringContaining("Your account was deleted")]);
+		const notice = emails.find((email) => email.to === user.email);
+		expect(notice?.html).toContain("If you didn&#39;t delete it, tell an administrator");
+		expect(notice?.html).toContain("This is the last email about this account.");
 	});
 
 	test("a refused change sends nothing", async () => {

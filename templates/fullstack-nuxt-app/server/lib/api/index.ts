@@ -74,6 +74,8 @@ export class API {
 
 		this.app.onError((err, c) => {
 			if (err instanceof HTTPException) {
+				// A route that gives up with an answer of its own (`currentUser`).
+				if (err.res) return err.res;
 				// Return only safe error metadata — never leak Zod validation details
 				return c.json(
 					{

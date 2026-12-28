@@ -5,6 +5,7 @@ import { API } from "../server/lib/api";
 import { APIKeyHandler, AuthUtils } from "../server/lib/api/utils/authHandler";
 import { getCoarseAddress } from "../server/lib/api/utils/clientIP";
 import { type CapturedEmail, EmailService } from "../server/lib/api/utils/email";
+import type { AccountModel } from "../server/lib/api/versions/v1/routes/account/model";
 import type { AccountSessionsModel } from "../server/lib/api/versions/v1/routes/account/sessions/model";
 import type { AdminUsersModel } from "../server/lib/api/versions/v1/routes/admin/users/model";
 import type { AuthModel } from "../server/lib/api/versions/v1/routes/auth/model";
@@ -105,6 +106,26 @@ describe("Disabled accounts", () => {
 		expect((await login(user.username, user.password)).status).toBe(200);
 	});
 
+	test("an API key created while the account is disabled is refused until it is enabled", async () => {
+		const adminToken = await newAdminToken();
+		const user = await seedUser("admin");
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}/disable`,
+			{ method: "POST", authToken: adminToken, body: {} },
+			200,
+		);
+
+		const apiKey = createKey(user.id);
+		await makeAPIRequest("/v1/admin/users/list", { authToken: apiKey }, 401);
+
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}/enable`,
+			{ method: "POST", authToken: adminToken },
+			200,
+		);
+		await makeAPIRequest("/v1/admin/users/list", { authToken: apiKey }, 200);
+	});
+
 	test("an admin can't disable their own account, nor one twice", async () => {
 		const admin = await seedUser("admin");
 		const token = (await seedSession(admin.id)).token;
@@ -168,7 +189,7 @@ describe("Temporary passwords", () => {
 		expect(account.password_change_required).toBe(true);
 		await makeAPIRequest("/v1/account/apikeys", { authToken: token }, 403);
 
-		await makeAPIRequest(
+		const changed = await makeAPIRequest<AccountModel.UpdatePassword.Response>(
 			"/v1/account/password",
 			{
 				method: "PUT",
@@ -178,8 +199,8 @@ describe("Temporary passwords", () => {
 			200,
 		);
 
-		// The same session goes on, without the restriction.
-		await makeAPIRequest("/v1/account/apikeys", { authToken: token }, 200);
+		// The same session goes on, with a new token and without the restriction.
+		await makeAPIRequest("/v1/account/apikeys", { authToken: changed.session_token }, 200);
 		expect(storedUser(user.id)?.temporary_password_expires_at).toBeNull();
 	});
 
@@ -534,6 +555,13 @@ describe("Profile changes", () => {
 		const user = await seedUser("user");
 		const { token } = await seedSession(user.id);
 
+		const account = await makeAPIRequest<AccountModel.GetInfo.Response>(
+			"/v1/account",
+			{ authToken: token },
+			200,
+		);
+		expect(account.asks_current_password).toBe(true);
+
 		await update(token, { display_name: "New Name" }, 200);
 		expect(storedUser(user.id)?.display_name).toBe("New Name");
 
@@ -578,6 +606,12 @@ describe("Accounts without a password", () => {
 	test("a password doesn't sign in, and a recent sign-in stands in for it", async () => {
 		const { user, token } = await passwordless();
 		expect((await login(user.username, user.password)).status).toBe(401);
+		const account = await makeAPIRequest<AccountModel.GetInfo.Response>(
+			"/v1/account",
+			{ authToken: token },
+			200,
+		);
+		expect(account).toMatchObject({ has_password: false, asks_current_password: false });
 
 		const email = `fresh_${randomUUID().slice(0, 8)}@example.com`;
 		await makeAPIRequest("/v1/account", { method: "PUT", authToken: token, body: { email } }, 200);
@@ -608,7 +642,7 @@ describe("Accounts without a password", () => {
 		);
 
 		const { token: fresh } = await seedSession(user.id);
-		await makeAPIRequest(
+		const set = await makeAPIRequest<AccountModel.UpdatePassword.Response>(
 			"/v1/account/password",
 			{ method: "PUT", authToken: fresh, body: { new_password: password } },
 			200,
@@ -618,7 +652,11 @@ describe("Accounts without a password", () => {
 		// Now the password is needed, as for any account.
 		await makeAPIRequest(
 			"/v1/account/password",
-			{ method: "PUT", authToken: fresh, body: { new_password: "and yet another passphrase" } },
+			{
+				method: "PUT",
+				authToken: set.session_token,
+				body: { new_password: "and yet another passphrase" },
+			},
 			400,
 		);
 	});

@@ -1,3 +1,4 @@
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { APIResponse } from "../../../utils/api-res";
 import { AuthHandler, AuthUtils } from "../../../utils/authHandler";
@@ -46,7 +47,19 @@ function versionedPath(fullPath: string) {
 
 function isPublicAuthPath(fullPath: string) {
 	const path = versionedPath(fullPath);
-	return PUBLIC_AUTH_PATHS.some((publicPath) => path.startsWith(publicPath));
+	// Whole path segments only: `/v1/auth/login` covers `/v1/auth/login/second-factor`, not a later
+	// `/v1/auth/login-history`.
+	return PUBLIC_AUTH_PATHS.some(
+		(publicPath) => path === publicPath || path.startsWith(`${publicPath}/`),
+	);
+}
+
+/**
+ * The answer to a token that doesn't work (any more). Routes give the same one when the session or
+ * API key ended while the request waited (`AuthHandler.isStillActive` in their transaction).
+ */
+export function sessionEnded(c: Context) {
+	return APIResponse.unauthorized(c, "Invalid or expired token");
 }
 
 export const authMiddlewareV1 = createMiddleware(async (c, next) => {
@@ -85,7 +98,7 @@ export const authMiddlewareV1 = createMiddleware(async (c, next) => {
 			return await next();
 		}
 
-		return APIResponse.unauthorized(c, "Invalid or expired token");
+		return sessionEnded(c);
 	}
 
 	// A restricted session may still do what anyone may (the public auth paths).

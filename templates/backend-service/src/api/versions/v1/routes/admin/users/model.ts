@@ -72,7 +72,8 @@ export namespace AdminUsersModel.Create {
 	const InsertSchema = createInsertSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		display_name: z.string().min(1).max(64),
-		email: z.email(),
+		// 254 characters: the longest address mail servers take (RFC 5321).
+		email: z.email().max(254),
 	}).pick({
 		username: true,
 		display_name: true,
@@ -122,7 +123,7 @@ export namespace AdminUsersModel.Update {
 	export const Body = createUpdateSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		display_name: z.string().min(1).max(64),
-		email: z.email(),
+		email: z.email().max(254),
 	})
 		.pick({
 			username: true,

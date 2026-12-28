@@ -11,6 +11,7 @@ import { EmailService } from "../../../../../utils/email";
 import { APIResponseSpec, APIRouteSpec } from "../../../../../utils/specHelpers";
 import { TwoFactor } from "../../../../../utils/twoFactor";
 import { DOCS_TAGS } from "../../../docs";
+import { sessionEnded } from "../../../middleware/auth";
 import { AccountAPIKeysModel } from "./model";
 
 export const router = new Hono<{ Variables: { apiKey: DB.Models.ApiKey } }>().basePath("/apikeys");
@@ -62,6 +63,7 @@ router.post(
 
 		responses: APIResponseSpec.describeWithWrongInputs(
 			APIResponseSpec.success("API key created successfully", AccountAPIKeysModel.Create.Response),
+			APIResponseSpec.unauthorized("Your Auth Context is not a session / The session ended"),
 			APIResponseSpec.forbidden("Confirm it's you with your second factor first"),
 		),
 	}),
@@ -100,7 +102,11 @@ router.post(
 		}
 
 		try {
-			const { key, tokenID } = DB.transaction((tx) => {
+			const created = DB.transaction((tx) => {
+				// The body may have arrived slowly: a key, which outlives the session, needs the session
+				// to still stand now, not only when the request started.
+				if (!AuthHandler.isStillActive(authContext, tx)) return null;
+
 				const key = APIKeyHandler.createApiKey(
 					authContext.user_id,
 					apiKeyData.description,
@@ -131,9 +137,13 @@ router.post(
 				return { key, tokenID };
 			});
 
+			if (!created) {
+				return sessionEnded(c);
+			}
+
 			const keyWithoutSensitive = {
-				id: tokenID,
-				token: key.token,
+				id: created.tokenID,
+				token: created.key.token,
 			};
 
 			return APIResponse.success(

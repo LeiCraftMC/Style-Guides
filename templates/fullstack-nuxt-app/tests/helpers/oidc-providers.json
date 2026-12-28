@@ -43,6 +43,25 @@
 		"clientSecret": "test-client-secret",
 		"createUsers": true,
 		"roleAttributePath": "app_role",
+		"roleAttributeStrict": true,
 		"skipRoleSync": true
+	},
+	{
+		"id": "managed",
+		"name": "Managed IdP",
+		"issuer": "http://127.0.0.1:12540/managed",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"syncProfile": true,
+		"syncUsername": true,
+		"roleAttributePath": "contains(groups[*], 'admins') && 'admin' || 'user'"
+	},
+	{
+		"id": "slash",
+		"name": "Slash IdP",
+		"issuer": "http://127.0.0.1:12540/",
+		"clientId": "test-client",
+		"clientSecret": "test-client-secret",
+		"syncProfile": true
 	}
 ]

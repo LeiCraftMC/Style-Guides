@@ -8,8 +8,10 @@ services:
     container_name: my-project
     restart: unless-stopped
     # Loopback only: the reverse proxy on this host is the sole client, which is what makes
-    # APPPREFIX_API_TRUST_PROXY safe. Without a proxy, publish "12520:12520" and set it to false —
-    # login rate limiting then has no client address (the Nitro Bun preset exposes none).
+    # APPPREFIX_API_TRUST_PROXY safe. Keep the proxy: the Nitro Bun preset gives the app no client
+    # address of its own, so the proxy's X-Forwarded-For is the only one. Without a proxy the
+    # per-client limits can't work: with the setting off every visitor is one client, with it on
+    # each picks their own address (docs/14 › Full-stack Nuxt (Hono in `server/`)).
     ports:
       - "127.0.0.1:12520:12520"
     environment:

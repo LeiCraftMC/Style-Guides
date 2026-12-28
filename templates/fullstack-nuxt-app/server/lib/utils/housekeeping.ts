@@ -87,6 +87,7 @@ export class Housekeeping {
 				.where(lte(DB.Tables.signups.expires_at, now))
 				.returning({ id: DB.Tables.signups.id })
 				.all().length;
+			tx.delete(DB.Tables.signupLinks).where(lte(DB.Tables.signupLinks.expires_at, now)).run();
 			tx
 				.delete(DB.Tables.emailVerifications)
 				.where(lte(DB.Tables.emailVerifications.expires_at, now))
