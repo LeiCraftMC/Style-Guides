@@ -26,6 +26,8 @@ templates.
 - The root Biome config excludes `templates/` and `shared/config/`. After changing a template, run
   its own `bun run check:ci`, `bun run typecheck` and `bun test` inside the template, then update the
   matching `shared/` copy.
+- `bun run test` at the root runs `tests/mirrors.test.ts`, which fails when `shared/` or the
+  full-stack copies no longer match the templates.
 - Don't break code that projects copied from an earlier template version: keep a changed signature
   as a `@deprecated` overload and a removed or renamed export as a working `@deprecated` export
   that names the replacement. Only security fixes and bugs every project must fix anyway may break
