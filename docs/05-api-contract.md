@@ -62,24 +62,25 @@ return APIResponse.conflict(c, "Email already in use");
 
 Available helpers map to HTTP codes: `success` 200, `created` 201, `accepted` 202, `badRequest` 400,
 `unauthorized` 401, `forbidden` 403, `notFound` 404, `conflict` 409, `tooManyRequests` 429,
-`serverError` 500. `successNoData` / `createdNoData` send `data: null`. `data` must be an object or
-an array (`APIResponse.Types.RequiredReturnData`).
+`serverError` 500 and `badGateway` 502 (a server this one relies on, such as a sign-in provider,
+didn't answer properly). `successNoData` / `createdNoData` send `data: null`. `data` must be an
+object or an array (`APIResponse.Types.RequiredReturnData`).
 
 ## `APIResponse.Schema.*` factories
 
 `hono-openapi` needs a Zod schema for each documented response. The factories in
 `APIResponse.Schema.*` mirror the runtime helpers exactly, and the `APIResponseSpec` builders wrap
-them. From the admin users router:
+them. From the admin users router (trimmed):
 
 ```ts
 APIRouteSpec.authenticated({
 	summary: "Create user",
-	description: "Provision a new user account with the desired role.",
+	description: "Create a user account. …",
 	tags: [DOCS_TAGS.ADMIN_API.USERS],
 
 	responses: APIResponseSpec.describeWithWrongInputs(
 		APIResponseSpec.created("User created successfully", AdminUsersModel.Create.Response),
-		APIResponseSpec.conflict("Conflict: Username or email already exists"),
+		APIResponseSpec.conflict("Conflict: Username already in use / Email already in use"),
 	),
 }),
 ```
@@ -108,6 +109,9 @@ The description doubles as the schema's `message` **literal** (`z.literal(messag
 responses, pass the same string to the spec and to the runtime helper (`"User created
 successfully"` in both places) so the generated types are exact. Error descriptions are often more
 generic than the runtime message — client code branches on `code`, never on error message text.
+The exceptions are two 403s that the frontend offers a way out of: `asksForSecondFactor` and
+`asksForSignIn` tell them from other 403s by their message
+([10 › Two-factor authentication](10-auth.md#two-factor-authentication)).
 
 ## Documenting responses
 
@@ -117,7 +121,8 @@ Use the builders from
 - `APIResponseSpec.success(description, dataSchema)` / `created(...)` / `accepted(...)`
 - `APIResponseSpec.successNoData(description)` / `createdNoData(description)`
 - `APIResponseSpec.badRequest(...)` / `unauthorized(...)` / `forbidden(...)` / `notFound(...)` /
-  `conflict(...)` / `tooManyRequests(...)` / `serverError(...)` — each has a default message
+  `conflict(...)` / `tooManyRequests(...)` / `serverError(...)` / `badGateway(...)` — each has a
+  default message
 - `APIRouteSpec.authenticated(spec)` (adds `bearerAuth` security), `unauthenticated(spec)`
   (`security: []`), `custom(spec)`; `APIRouteSpec.basic` and `APIResponseSpec.genericError` are
   deprecated.
@@ -247,9 +252,12 @@ the single gateway for calling the generated SDK:
   `useAPIAsyncData` (see below).
 - **Client:** applies the cookie's token; with no cookie it navigates to
   `/auth/login?url=<current path>` (unless `disableAuthRedirect`) and still makes the call. If the
-  result has `code === 401` it clears the client token and the cookie and redirects the same way
-  (again unless `disableAuthRedirect`).
-- **Never throws:** exceptions become `{ success: false, code: 500, message, data: null }`.
+  result has `code === 401` and the cookie still holds the token that was sent, it clears the client
+  token and both session cookies (the token and "Remember me") and redirects the same way (again
+  unless `disableAuthRedirect`). A late 401 for a token that was replaced meanwhile changes nothing
+  ([10 › Frontend session handling](10-auth.md#frontend-session-handling)).
+- **Never throws:** exceptions and answers without a body become
+  `{ success: false, code: 500, message, data: null }`.
 
 A page calls it like this (from `pages/dashboard/apikeys/[api_key_id].vue`, trimmed):
 
@@ -324,7 +332,7 @@ export namespace AdminUsersModel.Create {
 	const InsertSchema = createInsertSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
 		display_name: z.string().min(1).max(64),
-		email: z.email(),
+		email: z.email().max(254),
 	}).pick({
 		username: true,
 		display_name: true,

@@ -58,11 +58,15 @@ authoritative detail lives in [`docs/`](docs/); this is the short version.
 - Emails are stored lower-cased and looked up by `lower(email)`. Every route that sets a password
   also checks `UserDataPolicies.isCommonPassword`
   ([`docs/10`](docs/10-auth.md#password-policy)).
-- Routes that change second factors, give lasting access (API keys) or delete an account check
-  `TwoFactor.isConfirmed(session)` ("sudo mode"; [`docs/10`](docs/10-auth.md#two-factor-authentication)).
-- Public flows never tell whether an email address has an account. Tokens from email links go to
-  the API in POST bodies, and the pages behind those links act on a click, not on load
-  ([`docs/10`](docs/10-auth.md#registration)).
+- Routes that change second factors, give lasting access (API keys, linked providers), delete an
+  account, hand one over (an admin's password link, temporary password, two-factor reset, another
+  email address) or make an admin (create, promote, invite) check `TwoFactor.isConfirmed(session)`
+  first ("sudo mode"; [`docs/10`](docs/10-auth.md#two-factor-authentication)), then the current
+  password where they ask for it (`refuseUnconfirmed`: an account that has none to give confirms
+  with a recent sign-in).
+- Public flows never tell whether an email address has an account. Email links carry their token
+  in the URL fragment (`#token=…`); it goes to the API in POST bodies, and opening a link uses
+  nothing up: the pages act on a click or a sent form ([`docs/10`](docs/10-auth.md#links-with-a-token)).
 - Document with `APIRouteSpec.authenticated/unauthenticated` + `APIResponseSpec.*`; centralize tags
   in `DOCS_TAGS`.
 

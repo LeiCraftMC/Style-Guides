@@ -188,6 +188,13 @@ date it was last synced with.
 - Keep deliberate differences, and note them in the project's `AGENTS.md` or `CLAUDE.md` so the
   next sync doesn't undo them.
 
+Inside the guide, tests keep the copies in step: `bun run test` at the repo root compares `shared/`
+and the full-stack template with the templates they are copied from (`tests/mirrors.test.ts`), and
+what the frontend recognises with what the backend sends (`tests/messages.test.ts`). A change made in
+one place fails them until every copy has it, so what a project copies from `shared/` is what the
+templates run. A difference that is on purpose goes into the mirror test's list, with its reason
+([12](12-testing.md#test-runner)).
+
 ## Checklist
 
 - [ ] `AGENTS.md` and `CLAUDE.md` in every repo root (Nuxt apps keep the Frontend conventions).

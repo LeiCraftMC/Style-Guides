@@ -17,7 +17,7 @@ template stores are in [`shared/frontend/app/composables/stores/`](../shared/fro
 
 | Class | Adds |
 | --- | --- |
-| `BasicAbstractStore<T>` | `useState<T \| null>` slot; abstract `fetchData(): Promise<T \| null>`; `use()`, `refresh()`, `refreshIfNeeded()`, `clear()`, `isValid(ref)`; protected `useRaw()` |
+| `BasicAbstractStore<T>` | `useState<T \| null>` slot; abstract `fetchData(): Promise<T \| null \| undefined>`; `use()`, `refresh()`, `refreshIfNeeded()`, `clear()`, `isValid(ref)`; protected `useRaw()` |
 | `BasicAbstractStoreWithMetadata<T, MetaT>` | second slot: `useMetadata()`, protected `useMetadataRaw()`; `clear()` resets it to `defaultMetadata` |
 | `ModifiableAbstractStore<T, UpdateT = T>` | abstract `update(updates: UpdateT)` |
 | `ModifiableAbstractStoreWithMetadata<T, MetaT, UpdateT = T>` | abstract `update()` + `updateMetadata()` |
@@ -29,19 +29,25 @@ template stores are in [`shared/frontend/app/composables/stores/`](../shared/fro
 - `null` means "empty": a `fetchData()` that returns `null` is retried on the next auto-fetching
   `use()`. Return `null` early when there is nothing to fetch (both template stores check the
   session cookie first).
+- `undefined` means "couldn't find out", e.g. because the API is down: `refresh()` keeps what the
+  store has.
 - `use()` returns `Readonly<Ref<T | null>>`. Change state only through the store's own methods
   (subclasses write via `useRaw()`).
 
 The template's user store,
 [`useUserStore.ts`](../shared/frontend/app/composables/stores/useUserStore.ts). The file exports
-`useUserInfoStore`; its `update()` only patches local state (call it after a successful
-`PUT /account`) — for a purely read-only store extend `BasicAbstractStore` and drop `update()`:
+`useUserInfoStore`; its `update()` only patches the local copy. After a `PUT /account`, `refresh()`
+it instead: the account may differ from what was sent (a new address waits for its link). For a
+purely read-only store extend `BasicAbstractStore` and drop `update()`:
 
 ```ts
 import { ModifiableAbstractStore } from "~/utils/abstractStore";
 import type { UserInfo } from "~/utils/types";
 
 class UserInfoStore extends ModifiableAbstractStore<UserInfo, Partial<UserInfo>> {
+	/** Whether the last request for the account failed without saying anything about the session. */
+	readonly loadFailed = useState<boolean>("userInfo_loadFailed", () => false);
+
 	constructor() {
 		super("userInfo", {
 			enableAutoFetchIfEmpty: true,
@@ -49,17 +55,19 @@ class UserInfoStore extends ModifiableAbstractStore<UserInfo, Partial<UserInfo>>
 	}
 
 	protected override async fetchData() {
+		this.loadFailed.value = false;
 		if (!useAppCookies().sessionToken.get().value) {
 			return null;
 		}
 
 		// `true` = no auth redirect; auth.global.ts decides where to send the user.
 		const response = await useAPI((api) => api.getAccount({}), true);
-		if (!response.success) {
-			return null;
-		}
+		if (response.success) return response.data satisfies UserInfo;
+		// Only a 401 says that the session is over.
+		if ((response.code as number) === 401) return null;
 
-		return response.data satisfies UserInfo;
+		this.loadFailed.value = true;
+		return undefined;
 	}
 
 	override async update(updates: Partial<UserInfo>) {
@@ -202,30 +210,38 @@ if (!userInfoStore.isValid(user)) {
 // user.value is UserInfo from here on
 ```
 
-- `store.isValid(await store.use())` is the one-line "signed in?" check (the guard uses it).
+- `store.isValid(await store.use())` is the one-line "signed in?" check (the guard uses it). `false`
+  with `loadFailed` set means that nobody knows: the session may be fine
+  ([17 #73](17-decisions.md#73-only-a-401-ends-the-frontends-session)).
 - `refreshIfNeeded()` fetches only when empty; `refresh()` always refetches.
 - After a successful mutation, patch the store (`userInfoStore.update({ … })`) or `refresh()` it.
-- **Login** refreshes the user store and clears the onboarding store so the new session gets fresh
-  per-user state (`pages/auth/login.vue`):
+- **Signing in** refreshes the user store and clears the onboarding store so the new session gets
+  fresh per-user state. Every sign-in, also the one that finishes a sign-up or an invitation, ends
+  with `useSignIn().finish(session, options)` (`composables/useSignIn.ts`):
 
   ```ts
-  updateAPIClient(result.data.token);
-  await useAppCookies().sessionToken.set(result.data.token, {
-  	maxAge: payload.data.remember ? 60 * 60 * 24 * 30 : undefined, // 30 days with "remember me"
-  });
+  updateAPIClient(session.token);
+  const cookies = useAppCookies();
+  const maxAge = options.remember ? REMEMBER_MAX_AGE_S : undefined; // 30 days with "remember me"
+  await cookies.sessionToken.set(session.token, { maxAge });
+  await cookies.sessionRemember.set(options.remember ? "1" : null, { maxAge });
 
   await useUserInfoStore().refresh();
   await useOnboardingStore().clear();
   ```
 
-- **Logout** clears local state regardless of the API result (`components/dashboard/UserMenu.vue`):
+- **Signing out** clears local state regardless of the API result: `useSignIn().signOut()` calls
+  `POST /v1/auth/logout` (`{ callApi: false }` skips it), then clears both session cookies, the API
+  client's token and both stores, and resolves to whether the session is known to be over
+  (`components/dashboard/UserMenu.vue`):
 
   ```ts
-  const result = await useAPI((api) => api.postAuthLogout({}), true);
-
-  await userInfoStore.clear();
-  useAppCookies().sessionToken.set(null);
+  const confirmed = await signOut();
   ```
+
+  Don't clear the cookie or the stores by hand. A new token for the same session (after a password
+  change) goes in with `useSignIn().replaceSessionToken(token)`
+  ([10 › Frontend session handling](10-auth.md#frontend-session-handling)).
 
 ## `useAPI` helpers
 
@@ -234,18 +250,22 @@ only way to call the generated SDK.
 
 `useAPI(handler, disableAuthRedirect = false)`:
 
-- **Server:** reads the session cookie, applies it with `updateAPIClient(token)` (`null` without a
-  cookie), calls the handler. No redirects on the server. The API sees the server as the client,
-  not the visitor ([10 › Client address](10-auth.md#client-address)).
-- **Client:** reads the cookie. Without one it resets the client (`updateAPIClient(null)`) and —
-  unless `disableAuthRedirect` — navigates to `/auth/login?url=<current fullPath>` (the call still
-  runs). If the result has `code === 401` it clears the cookie and resets the client, then
-  redirects the same way (unless disabled).
+- **Server:** calls the handler with a client of its own that carries the session cookie's token (or
+  none). Never `updateAPIClient` here: all requests being rendered share that client
+  ([05](05-api-contract.md#updateapiclient-and-useapi)). No redirects on the server. The API sees the
+  server as the client, not the visitor ([10 › Client address](10-auth.md#client-address)).
+- **Client:** applies the cookie's token (`updateAPIClient(token)`). Without a cookie it resets the
+  client (`updateAPIClient(null)`) and — unless `disableAuthRedirect` — navigates to
+  `/auth/login?url=<current fullPath>` (`loginPathFor`; the call still runs). If the result has
+  `code === 401` and the cookie still holds the token that was sent, it resets the client and clears
+  both session cookies (`sessionToken` and `sessionRemember`, awaited), then redirects the same way
+  (unless disabled, or no token was sent: that call was redirected before it was made).
 - **Resetting means removing the header:** `updateAPIClient(null)` sets `Authorization: null`. The
   generated client's `setConfig` merges headers, so leaving `Authorization` out would keep sending
   the previous token.
-- **Never throws:** exceptions become `{ success: false, code: 500, message, data: null }`. Branch
-  on `result.success`.
+- **Never throws:** exceptions become `{ success: false, code: 500, message, data: null }`, and so
+  does an answer without a body, as a proxy gives while the API is down. Branch on
+  `result.success`.
 - Pass `true` for calls that must not bounce the user: stores, login, forgot/reset password,
   logout.
 - SDK functions take one options object — `{}` when there is nothing to send:
@@ -332,27 +352,29 @@ patch state ([`settings/index.vue`](../templates/nuxt-app/app/pages/dashboard/se
 trimmed):
 
 ```ts
-async function onSubmit(event: FormSubmitEvent<ProfileSchema>) {
+async function onSubmit(event: FormSubmitEvent<Partial<ProfileSchema>>) {
 	loading.value = true;
 	const result = await useAPI((api) =>
-		api.putAccount({
-			body: {
-				display_name: event.data.display_name,
-				current_password: event.data.current_password,
-			},
-		}),
+		api.putAccount({ body: { display_name: event.data.display_name } }),
 	);
 	loading.value = false;
 
 	if (result.success) {
-		await userInfoStore.update({ display_name: event.data.display_name });
-		toast.add({ title: "Profile updated", icon: "i-lucide-check", color: "success" });
+		await userInfoStore.refresh();
+		toast.add({
+			title: "Profile updated",
+			description: result.message,
+			icon: "i-lucide-check",
+			color: "success",
+		});
 	} else {
 		toast.add({
 			title: "Error",
 			description: result.message || "An error occurred while updating your profile.",
 			icon: "i-lucide-alert-circle",
 			color: "error",
+			// "Sign in again", only when the API wants a recent sign-in (useSignIn).
+			actions: signInAgainAction(result.message),
 		});
 	}
 }
@@ -363,14 +385,16 @@ Delete handlers passed to `DashboardDeleteModal` **throw** on failure to keep th
 
 ## Cookies
 
-Use [`useAppCookies`](../shared/frontend/app/composables/useAppCookies.ts) for the session cookie:
+Use [`useAppCookies`](../shared/frontend/app/composables/useAppCookies.ts) for the session cookie
+(`sessionToken`) and its "Remember me" companion (`sessionRemember`, `"1"` while the session cookie
+outlives the browser):
 
 ```ts
 const cookies = useAppCookies();
 const token = cookies.sessionToken.get().value; // get() returns the useCookie ref
 
 await cookies.sessionToken.set(result.data.token, { maxAge: 60 * 60 * 24 * 30 }); // merged with defaults
-cookies.sessionToken.set(null); // sign out
+await useSignIn().signOut(); // sign out: clears both cookies, the client's token and the stores
 ```
 
 `set()` resolves once the cookie is written. Await it before anything that reads the cookie back,
@@ -379,9 +403,11 @@ such as a store refresh right after login: a cookie with `maxAge` or `expires` g
 value.
 
 Defaults: `path: "/"`, `sameSite: "lax"`, `httpOnly: false` (the client must read the token to
-feed `updateAPIClient`), `secure` on HTTPS pages (on plain HTTP, e.g. an address in the LAN, the browser would drop a secure cookie, and the token travels in clear text there anyway). The cookie name is `<PREFIX>_session_token` (e.g.
-`dla_session_token`, `mindcode_session_token`) — replace `<PREFIX>` and keep it in sync with the
-backend's token prefix. See [10](10-auth.md#frontend-session-handling).
+feed `updateAPIClient`), `secure` on HTTPS pages (on plain HTTP, e.g. an address in the LAN, the
+browser would drop a secure cookie, and the token travels in clear text there anyway). The cookie
+names are `<PREFIX>_session_token` (e.g. `dla_session_token`, `mindcode_session_token`) and
+`<PREFIX>_session_remember` — replace `<PREFIX>` and keep it in sync with the backend's token
+prefix. See [10](10-auth.md#frontend-session-handling).
 
 ## `useAwaitedComputed`
 
@@ -510,15 +536,16 @@ Adding a sub-page = a file in the child folder + an entry in `getRoutesConfig()`
 ## `utils/types.ts`
 
 Never hand-write API types. Derive them from the generated types in
-[`app/utils/types.ts`](../shared/frontend/app/utils/types.ts). `useUserStore` (`UserInfo`) and
-`useSubrouterInjectedData` (`UtilityTypes`) import it, so copy it along with them and adapt the
-aliases to your API:
+[`app/utils/types.ts`](../shared/frontend/app/utils/types.ts). `useUserStore` (`UserInfo`),
+`useSubrouterInjectedData` (`UtilityTypes`) and `useSignIn` (`LoginSession`) import it, so copy it
+along with them and adapt the aliases to your API:
 
 ```ts
 import type {
 	GetAccountApikeysResponses,
 	GetAccountResponses,
 	PostAccountApikeysData,
+	PostAuthLoginResponses,
 } from "~/api-client";
 
 export namespace UtilityTypes {
@@ -529,7 +556,15 @@ export type UserInfo = GetAccountResponses["200"]["data"];
 
 export type APIKey = GetAccountApikeysResponses["200"]["data"][number];
 export type NewAPIKey = NonNullable<PostAccountApikeysData["body"]>;
+
+export type LoginSession = PostAuthLoginResponses["200"]["data"];
 ```
+
+`types.ts` holds only these core aliases, so the shared copy imports nothing but core routes. The
+aliases of the templates' optional features (sessions, admin pages, audit log, invitations,
+sign-ups, two-factor, passkeys, providers: `AuditLogEntry`, `AdminUser`, `TwoFactorStatus`,
+`OIDCLink`, …) are in the template-only `app/utils/featureTypes.ts`; a feature you delete takes its
+aliases with it.
 
 Types used in one place can stay local (`admin/users/index.vue` declares
 `type UserRole = AdminUser["role"]`). Annotate `useAPI` results with
@@ -541,27 +576,24 @@ these aliases where the inferred type is too wide or clarity matters
 `~/api-client/zod.gen` exports a schema per request part: `z<Operation>Body`, `…Path`, `…Query`,
 `…Response` (`zPostAdminUsersBody`, `zPostAccountApikeysBody`, `zGetAdminUsersQuery`, …). Use them
 as the `UForm` schema when the form maps 1:1 to the request body
-([`admin/users/index.vue`](../templates/nuxt-app/app/pages/dashboard/admin/users/index.vue)):
+([`admin/invitations.vue`](../templates/nuxt-app/app/pages/dashboard/admin/invitations.vue)):
 
 ```ts
 import type { FormSubmitEvent } from "@nuxt/ui";
 import type { z } from "zod";
-import { zPostAdminUsersBody } from "~/api-client/zod.gen";
+import { zPostAdminInvitationsBody } from "~/api-client/zod.gen";
 
 // Referenced here (not only in the template) so Biome keeps it a value import.
-const createSchema = zPostAdminUsersBody;
+const createSchema = zPostAdminInvitationsBody;
 type CreateSchema = z.output<typeof createSchema>;
 
-const createForm = reactive<CreateSchema>({
-	username: "",
-	display_name: "",
-	email: "",
-	role: "user",
-	password: undefined, // optional: without it the user gets a link to choose one
-});
+function emptyCreateForm(): CreateSchema {
+	return { email: "", role: "user", valid_for_days: 7 };
+}
+const createForm = reactive<CreateSchema>(emptyCreateForm());
 
 async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
-	const res = await useAPI((api) => api.postAdminUsers({ body: event.data }));
+	const res = await useAPI((api) => api.postAdminInvitations({ body: event.data }));
 	// …
 }
 ```
@@ -572,6 +604,11 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
 
 - The `const createSchema = …` line is required: a schema used only in the template would be turned
   into `import type` by Biome (see [06](06-frontend-nuxt.md#biome-and-vue-files)).
+- A field the form shows only sometimes leaves the schema while it is hidden: the create-user form
+  ([`admin/users/index.vue`](../templates/nuxt-app/app/pages/dashboard/admin/users/index.vue)) uses
+  `computed(() => temporaryPassword.value ? zPostAdminUsersBody : zPostAdminUsersBody.omit({
+  password: true }))`, so a password typed before switching to "Send a link" can't block Create with
+  an error nobody sees.
 - Write a local `z.object(...)` when the form differs from the body (confirm-password fields,
   friendlier messages) and use `:validate` for cross-field rules (see
   [15](15-design-system.md#forms)).
@@ -612,13 +649,14 @@ Nuxt page
 - [ ] Stores are classes with a public constructor calling `super(key, options)`, created by
       `useXxxStore()` factories and imported explicitly from `~/composables/stores/`.
 - [ ] Store `fetchData()` returns `null` early without a session and uses `useAPI(…, true)`.
-- [ ] Login refreshes the user store and clears the onboarding store; logout clears the user store
-      and the cookie.
+- [ ] Sign-ins end with `useSignIn().finish()` (refreshes the user store, clears the onboarding
+      store); sign-out goes through `useSignIn().signOut()` (both cookies, the client's token, the
+      stores).
 - [ ] Server data fetching uses `useAPIAsyncData` / `useAPILazyAsyncData` with unique keys.
 - [ ] Client-triggered actions use plain `useAPI` (or `useAPIAsyncRequestTask`) + a toast.
 - [ ] Nested routes share data via `useSubrouterInjectedData` and breadcrumbs/SEO/toolbar via
       `useSubrouterPathDynamics`.
-- [ ] API types come from `utils/types.ts` / generated types; form schemas from `zod.gen` where
-      they match the body, referenced as a value in `<script>`.
+- [ ] API types come from `utils/types.ts`, `utils/featureTypes.ts` or the generated types; form
+      schemas from `zod.gen` where they match the body, referenced as a value in `<script>`.
 - [ ] Session cookie name matches the backend prefix.
 - [ ] No static `reactive()` or class static fields for request-scoped state.

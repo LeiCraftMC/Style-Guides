@@ -26,8 +26,8 @@ guide, apply what fits this project, run the checks and update both values:
 - All API access through `useAPI` (wraps the generated SDK); no raw `$fetch`/`useFetch`.
 - Global state via `AbstractStore` over `useState`; component-local form/UI state with
   `reactive()`/`ref()` is fine.
-- Session cookie via `useAppCookies()` (`secure; sameSite=lax; httpOnly:false`); `useAPI`
-  redirects on any `code === 401`. See docs/10-auth.md.
+- Session cookie via `useAppCookies()` (`sameSite=lax`, `httpOnly: false`, `secure` on HTTPS
+  pages); `useAPI` ends the session and goes to the login page on a 401. See docs/10-auth.md.
 - Lucide icons only (`i-lucide-*`). Never hand-edit `*.gen.ts` under `app/api-client/` —
   regenerate with `bun run api-client:generate`.
 - `openapi-ts.config.ts` `input` points at the separate backend's `/docs/v1/openapi`.

@@ -163,17 +163,18 @@ The template's tables:
 
 | Table | `DB.Tables.*` | Purpose |
 | --- | --- | --- |
-| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`; the account's state: `email_verified_at`, `disabled_at` / `disabled_reason` / `disabled_by`, `last_login_at`, `temporary_password_expires_at` ([10 › Account states](10-auth.md#account-states-and-user-management)); `webauthn_user_id`, the account's passkey handle; `has_password` ([10 › Accounts without a password](10-auth.md#accounts-without-a-password)); `second_factor_after_oidc` ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)). |
-| `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id`, cached `user_role`, `expires_at`; `user_agent`, `ip` (the network only) and `last_used_at` for the user's session list; `password_change_required`; `second_factor_at` (when it last proved a second factor). |
+| `users` | `users` | Accounts: `username`, `display_name`, `email` (unique), `password_hash`, `role`; the account's state: `email_verified_at`, `email_set_by_admin` ([10 › Email addresses](10-auth.md#email-addresses)), `disabled_at` / `disabled_reason` / `disabled_by`, `last_login_at`, `temporary_password_expires_at` ([10 › Account states](10-auth.md#account-states-and-user-management)); `webauthn_user_id`, the account's passkey handle; `has_password` ([10 › Accounts without a password](10-auth.md#accounts-without-a-password)); `second_factor_after_oidc` ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)). |
+| `sessions` | `sessions` | Session tokens: `id` (token id), `hashed_token`, `user_id` (indexed), cached `user_role`, `expires_at`; `user_agent`, `ip` (the network only) and `last_used_at` for the user's session list; `password_change_required`; `second_factor_at` (when it last proved a second factor). |
 | `api_keys` | `apiKeys` | API keys: like sessions plus `description`; `expires_at` nullable; `user_disabled`, a copy like `user_role`. |
-| `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id`, `expires_at`. |
-| `invitations` | `invitations` | Admin invitations ([10 › Invitations](10-auth.md#invitations)): `token_hash`, `email` (one open invitation per address), `role`, `invited_by`, `valid_for_ms`, `expires_at`, `accepted_at`, `accepted_user_id`. |
-| `signups` | `signups` | Sign-ups that aren't accounts yet ([10 › Registration](10-auth.md#registration)): `username`, `display_name`, `email` (unique), `password_hash`, `token_hash`, `status` (`unconfirmed`, `awaiting_approval`), `confirmed_at`, `expires_at`. |
+| `password_resets` | `passwordResets` | `token` (SHA3-256 hash, primary key), `user_id` (indexed), `purpose` (`reset`, `setup`), `issued_by` (the admin behind a `setup` link, whose role it needs; no foreign key), `expires_at`. |
+| `invitations` | `invitations` | Admin invitations ([10 › Invitations](10-auth.md#invitations)): `token_hash`, `email` (one open invitation per address), `role`, `invited_by`, `valid_for_ms`, `expires_at`, `emailed_at` (null while only the admin has the link), `accepted_at`, `accepted_user_id`. |
+| `signup_links` | `signupLinks` | Mailed links to finish a sign-up ([10 › Registration](10-auth.md#registration)): `token_hash` (primary key), `email` (indexed; an address may have several), `expires_at`. |
+| `signups` | `signups` | Finished sign-ups that wait for an admin: `username`, `display_name`, `email` (unique), `password_hash`, `created_at`, `expires_at`. |
 | `email_verifications` | `emailVerifications` | Links that confirm an address ([10 › Email addresses](10-auth.md#email-addresses)): `token_hash` (primary key), `user_id`, `email`, `purpose` (`change`, `verify`), `expires_at`. |
 | `totp_authenticators` | `totpAuthenticators` | A user's authenticator app ([10 › Two-factor authentication](10-auth.md#two-factor-authentication)): `user_id` (primary key), `secret` (encrypted), `confirmed_at` (null while being set up), `last_used_step`. |
 | `passkeys` | `passkeys` | A user's passkeys ([10 › Passkeys](10-auth.md#passkeys)): `id` (the credential ID), `user_id`, `name`, `public_key`, `counter`, `transports`, `backed_up`, `last_used_at`. |
 | `recovery_codes` | `recoveryCodes` | One-time codes: `user_id`, `code_hash` (SHA3-256), `used_at`. |
-| `oidc_links` | `oidcLinks` | Accounts linked to a provider's identity ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)): `user_id`, `issuer` and `subject` (unique together; one per account and issuer), `email`, `last_used_at`. |
+| `oidc_links` | `oidcLinks` | Accounts linked to a provider's identity ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)): `user_id`, `issuer` and `subject` (from the ID token; unique together, one per account and issuer), `configured_issuer` (the provider's `issuer` setting at the last sign-in), `email`, `last_used_at`. |
 | `audit_log` | `auditLog` | The security trail ([10 › Audit log](10-auth.md#audit-log)): actor, action, outcome, target, IP address, user agent, details; no foreign keys. |
 | `user_preferences` | `userPreferences` | Per-user JSON values, unique on `(user_id, key)` — used by `UserPreferencesHandler`. |
 | `scheduled_tasks` (+ `scheduled_tasks_paused_state`) | `scheduled_tasks`, `scheduled_tasks_paused_state` | `TaskScheduler` persistence. |
@@ -256,6 +257,13 @@ export const metadata = sqliteTable("metadata", {
 - User-owned rows reference `users.id` with `onDelete: "cascade"`, enforced because `DB.init`
   enables foreign keys (see below); the delete-account and delete-user routes still clean up
   explicitly.
+- `sessions`, `api_keys` and `password_resets` have an index on `user_id`
+  (`index("sessions_user_id_idx").on(table.user_id)` in the table's third argument): ending a
+  user's sessions or keys and deleting their links don't scan the table.
+- **Existing projects** from before `users.email_set_by_admin`, `password_resets.issued_by` and those
+  indexes generate the migration for them (`bun run db:generate`). It gives every existing account
+  `email_set_by_admin = false`; [10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)
+  says what that means for linking by email.
 - The task tables follow the `TaskHandler` field names (`function`, `autoDelete`, `storeLogs`, a
   plain `created_at` integer) — leave them as they are.
 
@@ -303,12 +311,17 @@ transaction, and inside a transaction `PRAGMA foreign_keys` is a no-op. drizzle-
 enforcement already on, that `DROP TABLE` cascade-deletes every child row — rebuilding `users`
 would wipe all sessions, API keys and preferences.
 
-**A foreign key added to an existing table loses its `onDelete`.** drizzle-kit (0.31.11) writes
-`ALTER TABLE child ADD parent_id integer REFERENCES parent(id)` without the `ON DELETE cascade` the
-schema asks for: deleting a parent then fails while it has children, instead of deleting them. Its
-snapshot records the action anyway, so a later `db:generate` doesn't notice. Add it to the
-generated SQL before committing (`… REFERENCES parent(id) ON DELETE cascade`); SQLite takes it there,
-for a column that allows `NULL`. A new table carries it.
+**A foreign key added to an existing table loses its `onDelete` and `onUpdate`.** drizzle-kit
+(0.31.11) writes `ALTER TABLE child ADD parent_id integer REFERENCES parent(id)` without the
+`ON DELETE cascade` the schema asks for: deleting a parent then fails while it has children, instead
+of deleting them. Its snapshot records the action anyway, so a later `db:generate` doesn't notice.
+Add it to the generated SQL before committing (`… REFERENCES parent(id) ON DELETE cascade`); SQLite
+takes it there, for a column that allows `NULL`. A new table carries both.
+
+**A reference to `sessions.id` needs `onUpdate: "cascade"` next to its `onDelete`.** A password change
+and the account's first second factor give the session a new id
+([10 › Session rotation](10-auth.md#session-rotation)). Without it, a row that points at the session
+makes both fail with a 500.
 
 ## SQLite settings
 
@@ -496,6 +509,7 @@ private static async createInitialAdminUserIfNeeded(configBaseDir: string) {
 					username,
 					email: `${username}@${AppConstants.DEFAULT_EMAIL_FROM_HOST}`.toLowerCase(),
 					password_hash: unusablePasswordHash,
+					has_password: false,
 					display_name: "Default Administrator",
 					role: "admin",
 				})
@@ -521,7 +535,7 @@ private static async createInitialAdminUserIfNeeded(configBaseDir: string) {
 
 	await Bun.write(
 		`${configBaseDir}/initial_admin_password_reset_token.txt`,
-		`${APP_URL}/auth/reset-password?token=${passwordResetToken}`,
+		`${APP_URL}/auth/reset-password#token=${passwordResetToken}`,
 		{
 			mode: 0o600,
 			createPath: true,
@@ -534,10 +548,15 @@ private static async createInitialAdminUserIfNeeded(configBaseDir: string) {
 
 Notes:
 
+- The admin has no password of its own (`has_password: false`) until the link is used
+  ([10 › Accounts without a password](10-auth.md#accounts-without-a-password)); its address is a
+  placeholder that counts as neither verified nor entered by an admin, so no provider links to it
+  by email.
 - The reset token is stored as its **SHA3-256** hash (`LCrypt.sha256(...).toHex()` — the same
   function as `hashResetToken` in the reset-password route), so the normal
-  `/auth/reset-password?token=…` page consumes it. It is valid for 7 days (reset links from the
-  request endpoint: 1 hour).
+  `/auth/reset-password#token=…` page consumes it
+  ([10 › Links with a token](10-auth.md#links-with-a-token)). It is valid for 7 days (reset links
+  from the request endpoint: 1 hour).
 - Its `purpose` is `setup`. A reset request only replaces the user's `reset` links, so nobody can
   invalidate this one by requesting a reset for the guessable `admin@…` address
   ([10 › Password reset](10-auth.md#password-reset)).
@@ -615,15 +634,20 @@ and only then run `bun run db:generate` for the index. See
 ## Zod schemas from tables
 
 Use `createSelectSchema` / `createInsertSchema` / `createUpdateSchema` from `drizzle-zod`, deriving
-from `DB.Tables`. Response schemas omit secrets. Request bodies that write a table list the fields a
-caller may set with `.pick`, never `.omit`: with `.omit`, a column added later becomes writable by
-whoever sends the request.
+from `DB.Tables`. An admin's view of a whole row `.omit`s its secrets; any other response `.pick`s its
+fields. Request bodies that write a table list the fields a caller may set with `.pick`, never
+`.omit`: with `.omit`, a column added later becomes writable by whoever sends the request. From
+`routes/account/model.ts` (trimmed):
 
 ```ts
 export namespace AccountModel.GetInfo {
+	// An allow-list: admin-only columns (`disabled_*`, `temporary_password_expires_at`) stay out.
 	export const Response = createSelectSchema(DB.Tables.users)
-		.omit({
-			password_hash: true,
+		.pick({
+			id: true,
+			username: true,
+			display_name: true,
+			// …
 		})
 		.extend({
 			// Optional, so parsing a plain user row with this schema keeps working.
@@ -636,7 +660,8 @@ export namespace AccountModel.UpdateInfo {
 	// An allow-list: a column added to `users` later must not become editable by its user.
 	export const Body = createUpdateSchema(DB.Tables.users, {
 		username: UserDataPolicies.Username,
-		email: z.email("Invalid email"),
+		display_name: z.string().trim().min(1).max(64),
+		email: z.email("Invalid email").max(254),
 	})
 		.pick({
 			username: true,
@@ -644,7 +669,7 @@ export namespace AccountModel.UpdateInfo {
 			email: true,
 		})
 		.partial();
-	// the template additionally .refine()s "at least one field" and requires current_password
+	// the template additionally .refine()s "at least one field" and adds an optional current_password
 	export type Body = z.infer<typeof Body>;
 }
 ```
@@ -660,6 +685,17 @@ back. `DB.transaction` makes an `async` callback a type error; at runtime it rol
 
 - Do slow work before the transaction (hashing a password, calling a service), and re-check inside
   it what that work relied on: a reset token may have been used while the hash ran.
+- That includes the request's own session or API key, checked when the request started. A slow
+  step (a password hash, a WebAuthn check, a body that arrives slowly) gives a sign-out, an admin
+  or another request time to end it. Writes after such a step call
+  `AuthHandler.isStillActive(authContext, tx)` first in their transaction and answer 401
+  `"Invalid or expired token"` (`sessionEnded(c)`) when it is gone: API-key creation,
+  `PUT /v1/account` and `PUT /v1/account/password` (which also compare the username and address, or
+  the password hash, again: 409 when they changed meanwhile), account deletion, and the
+  second-factor, passkey and provider routes. Every admin write starts with
+  `ActingAdmin.refuseRevoked(c, tx)`, which also checks that the session or key still carries the
+  admin role (403). The tests make the slow step happen on purpose (`requestWithSlowBody`,
+  `whileHashing`; [12](12-testing.md#backend-route-tests)).
 - Inside, execute statements with `.run()`, `.get()` and `.all()`, never `await tx.…`.
 - Put a check and the write that depends on it (a conflict check, the last-admin guard) in the same
   callback. Nothing else runs in the process while a synchronous transaction does.
@@ -672,18 +708,18 @@ back. `DB.transaction` makes an `async` callback a type error; at runtime it rol
   committed, never after a rollback, and right away outside a transaction; an error in `fn` is
   logged and the change stays committed.
 
-From the reset-password route:
+From the reset-password route (trimmed):
 
 ```ts
 // Hashed before the transaction, which must not await.
 const newPasswordHash = await Bun.password.hash(resetData.new_password);
 
 const passwordReset = DB.transaction((tx) => {
-	const resetToken = findUsableResetToken(tx);
+	const resetToken = findUsableResetToken(hashedResetToken, tx);
 	if (!resetToken) return false; // used or expired while the hash ran
 
 	tx.update(DB.Tables.users)
-		.set({ password_hash: newPasswordHash })
+		.set({ password_hash: newPasswordHash, has_password: true })
 		.where(eq(DB.Tables.users.id, resetToken.user_id))
 		.run();
 
@@ -722,7 +758,8 @@ See [12 — Testing](12-testing.md).
 - [ ] `DB` is a static class with `init(path, autoMigrate, configBaseDir, migrationsFolder)` /
   `instance()` / `close()`; `tx` parameters typed `DrizzleDB`.
 - [ ] Writes that must succeed together run in `DB.transaction(fn)` with a **synchronous** callback:
-  slow work before it, `.run()`/`.get()`/`.all()` inside.
+  slow work before it, `.run()`/`.get()`/`.all()` inside, and what the slow work relied on (the
+  request's session or key: `AuthHandler.isStillActive`) checked again first.
 - [ ] Tables exported under `DB.Tables`; row types under `DB.Models`; raw consts `@deprecated`.
 - [ ] Standard tables: `users`, `sessions`, `api_keys`, `password_resets`, `audit_log`, `user_preferences`,
   `metadata` (+ `scheduled_tasks*` when using `TaskScheduler`).

@@ -61,7 +61,8 @@ tasks, cron, crypto, preferences, metadata, the DB schema, routes, pages, Docker
 `.htaccess`) stay **template-only**; the docs link to them in the templates. Files that no template
 used were deleted from `shared/`. `shared/` is not a published package (yet) because the ecosystem
 still experiments; see [`shared/README.md`](../shared/README.md) for the layout and the package
-roadmap.
+roadmap. The root test `tests/mirrors.test.ts` fails when a copy drifts from its template, and so
+does a full-stack copy of backend-service or nuxt-app code.
 
 ## 5. Static-class services, no DI
 
@@ -362,6 +363,26 @@ security fix, or a bug serious enough that every project using the template has 
 Then mark the commit as breaking (`fix!: …` or a `BREAKING CHANGE:` footer) and describe the
 migration in the relevant `docs/` page.
 
+**Broken directly** by the fixes of December 2026, to check when a project syncs:
+
+- **The API:** `DELETE /v1/account` is gone; use `POST /v1/account/delete` (#63). The admin routes
+  refuse every change to the acting admin's own account (#39). With an API key an admin can't set a
+  password, create or promote an admin, or change a user's address any more (403; #63, #69). A
+  password an admin sets is temporary (#40), and new passwords need 15 characters (#34). With email
+  on, a user's new address waits for its link (#45). The auth routes answer 400 to overlong input
+  ([10 › Login hardening](10-auth.md#login-hardening)). A signed-in caller of the reset routes gets 403
+  instead of 401.
+- **Email links** carry their token only in the fragment (#66), where older pages don't look: with
+  the new backend, every reset or setup link opens a page that finds no token. Update the pages first,
+  or both together. The new frontend needs the new backend too: until that follows, its account
+  settings don't work (they read `profile_managed_fields` and `asks_current_password`, and call the
+  new route to delete an account).
+- **Files that belong together:** the new `useAPI.ts` and `middleware/auth.global.ts` need
+  `sessionRemember` in the project's own `useAppCookies.ts`, and `utils/safeRedirectPath.ts` and
+  `utils/routeGuard.ts`. Without `sessionRemember` the type check fails; unchecked, the first 401
+  throws inside `useAPI` and never reaches the login page. The new guard also needs the new
+  `useUserStore.ts` (`loadFailed`) and `abstractStore.ts`.
+
 ## 27. Static sites bundle their icons
 
 **Context:** For `nuxt generate` builds, `@nuxt/icon` defaults to the `iconify` provider, so every
@@ -639,11 +660,15 @@ logins were rarely recorded. Entries never expired, including the personal data 
 - One `audit_log` table in the templates. `AuditLog.record(c, event, tx)` writes in the same
   synchronous transaction as the change, so both commit or neither does.
 - Failed and refused attempts go through `recordFailure`: outside transactions, never failing the
-  request, at most 20 per client within 15 minutes.
+  request. Per client and 15 minutes it writes the first 20, then only the first of each kind (the
+  same actor, action and target), up to 50 more. One `audit.failures_suppressed` entry per client
+  and window says that some are missing; those reach the application log only.
 - No foreign keys: an entry keeps its actor's and target's id and a label after deletion.
 - Actions are codes such as `auth.login`, and the frontend has the labels: no prose in the table.
-- Each committed entry is also logged as a JSON line without IP address and user agent, a copy
-  outside the database that a log shipper can forward (ASVS 5.0 16.4.3).
+- Each committed entry is also logged as a JSON line, a copy outside the database that a log
+  shipper can forward (ASVS 5.0 16.4.3). The line holds ids, codes and types only: labels and
+  details can hold an email address, and the database clears IP addresses and user agents after
+  30 days, which a log wouldn't.
 - Entries are kept 365 days and their IP addresses and user agents 30 days; both are configurable.
 - `DB.afterCommit` runs code once the transaction has committed; the log line uses it.
 
@@ -657,6 +682,10 @@ See [10 › Audit log](10-auth.md#audit-log).
 - A `request_id` column: the template has no request-scoped logging to link it to.
 - Writing failed attempts in a transaction, or failing the request when their write fails: an
   audit table that can't be written would block logins.
+- Dropping the failures past the limit without a trace: a flood would be invisible in the log.
+- A summary entry per request past the limit: the flood would fill the table again.
+- Counting the rest in one entry, updated in place: a commit for every failed request, and a flood
+  against one account would hide failures against others.
 
 ## 39. Disabled accounts keep their API keys
 
@@ -671,7 +700,9 @@ password links in one transaction and copies `user_disabled` onto its API keys, 
 `user_role`: the keys are kept but refused, and work again once the account is enabled. Sign-in
 reads the user again in the transaction that creates the session; a disabled account is refused
 with a 403 only after the right password. `isLastAdmin` counts only active admins, and the admin
-routes refuse to act on the acting admin's own account.
+routes refuse to act on the acting admin's own account, profile edits and sign-out included: the
+admin route takes no password and applies a new address at once, so it would hand over the
+account, while the account settings ask for the password or a recent sign-in.
 
 **Rejected:**
 
@@ -689,8 +720,8 @@ knows a password the user keeps (ASVS 5.0 asks that credentials an admin issues 
 when it can't be: 7 days for a new account, 72 hours for an existing one, and the old password
 works until it is used. An admin may still set a **temporary** password: it ends the user's
 sessions and API keys and stops working after 72 hours, and its session can only change it
-(`password_change_required`). The user's own password change keeps the current session and ends
-the others.
+(`password_change_required`). The user's own password change keeps the current session, with a new
+token since #64, and ends the others.
 
 **Rejected:**
 
@@ -737,13 +768,14 @@ an insert, the conflict messages didn't say which field was taken, a signed-in v
 away from the page without a word, and accepted invitations kept the address forever.
 
 **Decision:** Invitations are in the templates, on by default. One open invitation per address (a
-partial unique index), none for an address with an account. Accepting looks the token up before
-hashing the password, limits failures per client, re-checks in the transaction that creates the
-account, gives distinct conflict messages, and is refused while signed in (the page says so and
-offers to sign out). Sending again keeps the chosen validity. The link is emailed or, without
-email, returned to the admin once. Accepting verifies the address. Housekeeping deletes expired
-invitations and clears accepted addresses after 30 days. See
-[10 › Invitations](10-auth.md#invitations).
+partial unique index), none for an address with an account. Accepting checks everything that can
+refuse it before hashing the password, limits failures per client and hashes per invitation,
+re-checks in the transaction that creates the account, gives distinct conflict messages, and is
+refused while signed in (the page says so and offers to sign out). Sending again keeps the chosen
+validity. The link is emailed or, without email, returned to the admin once. Accepting verifies the
+address. Housekeeping deletes expired invitations and clears accepted addresses after 30 days. An
+admin who can no longer invite takes their open invitations along, and the sending admin becomes the
+inviter (#65). See [10 › Invitations](10-auth.md#invitations).
 
 **Rejected:**
 
@@ -759,14 +791,15 @@ the row blocks the username and the address, can be sent reset links and needs a
 and "this email is taken" tells anyone which addresses have accounts.
 
 **Decision:** `AUTH_REGISTRATION` is `closed` (the default), `approval` or `open`. Both sign-up
-modes confirm the address by email, so without email the mode in effect is `closed`. A sign-up
-waits in its own table and becomes an account only once confirmed and, with `approval`,
-approved. The answer to a sign-up doesn't say whether the address has an account: such an
-address gets a mail instead, and the password is hashed either way, so both take as long.
-Usernames are checked openly. `AUTH_REGISTRATION_EMAIL_DOMAINS` limits sign-ups to domains, and
-`GET /auth/methods` tells the frontend what to offer. Links from emails are confirmed with a
-click, not on load. An optional bot check, `AUTH_REGISTRATION_ALTCHA`, asks the browser for a proof
-of work (ALTCHA) before anything else is checked. See [10 › Registration](10-auth.md#registration).
+modes need email, so without it the mode in effect is `closed`. The form asks only for the address;
+whoever opens the mailed link chooses the username and password (#71). That creates the account or,
+with `approval`, a sign-up that waits for an admin in a table of its own and is never replaced. The
+answer doesn't say whether the address has an account, and it goes out before the address is looked
+up, so its time doesn't either; such an address gets a mail that points to the login. Usernames are
+checked openly, when finishing. Opening a link uses nothing up. `AUTH_REGISTRATION_EMAIL_DOMAINS`
+limits sign-ups to domains, and `GET /auth/methods` tells the frontend what to offer. An optional bot
+check, `AUTH_REGISTRATION_ALTCHA`, asks the browser for a proof of work (ALTCHA) before anything is
+looked up or mailed. See [10 › Registration](10-auth.md#registration).
 
 **Rejected:**
 
@@ -787,7 +820,7 @@ and take it over with a reset.
 change or reset, and an admin's disable, sign-out or temporary password, cancel it too. Confirming
 it verifies the address and deletes the password links sent to the old one. Without email the
 change applies at once, unverified, and so does an admin's change. Accounts carry
-`email_verified_at`, set by a confirmed sign-up, an accepted invitation or a verification link.
+`email_verified_at`, set by a finished sign-up, an accepted invitation or a verification link.
 See [10 › Email addresses](10-auth.md#email-addresses).
 
 **Rejected:** binding the link to the session that asked for it: signing out in between, or
@@ -803,10 +836,11 @@ in a branch; the guide was to settle the design first.
 mandatory: such a session can only set one up until it has. A sign-in with a second factor answers
 202 after the password and gives the session after the code; the 200 response is unchanged.
 Sensitive actions need the second factor proven in the last 10 minutes ("sudo mode"): changing
-second factors, creating API keys, deleting the account. API keys don't need a second factor to
-be used. An admin can reset a user's second factors. Wrong codes are limited per sign-in, client
-and account; the account's limit emails its owner. See
-[10 › Two-factor authentication](10-auth.md#two-factor-authentication).
+second factors and linked providers, creating API keys, deleting the account, and an admin's
+actions that hand over an account (#63, #69). API keys don't need a second factor to be used. An
+admin can reset a user's second factors. Wrong codes are limited per sign-in and client, and by one
+count per account that the sign-in, a reset and the confirmation share; the account's limit emails
+its owner (#61). See [10 › Two-factor authentication](10-auth.md#two-factor-authentication).
 
 **Rejected:**
 
@@ -839,13 +873,15 @@ use proves the device (something you have) and its PIN or biometrics (something 
 password. The server requires user verification, so either use counts as both factors. The login
 page offers a button and the browser's autofill. Passkeys follow the second-factor rules: adding or
 removing one needs the current password and a recent second factor; the first one creates the
-recovery codes. Accounts keep their password. The relying party is `APP_URL`'s host unless
-`AUTH_PASSKEY_RP_ID` says otherwise. Challenges live in memory, work once and are bound to their
-purpose. See [10 › Passkeys](10-auth.md#passkeys).
+recovery codes. Accounts kept their password; accounts without one came with #50, and they confirm
+changes with a recent sign-in. The relying party is `APP_URL`'s host unless `AUTH_PASSKEY_RP_ID`
+says otherwise. Challenges live in memory, work once and are bound to their purpose (capped since
+#68). See [10 › Passkeys](10-auth.md#passkeys).
 
 **Rejected:**
 
-- Accounts without a password: recovery and admin resets still assume one; maybe later.
+- Accounts without a password, at the time: recovery and admin resets still assumed one. #50 added
+  them later.
 - Attestation (checking who made the authenticator): it says nothing about the user, and most
   synced passkeys don't provide it.
 - Passkey names from the FIDO metadata service: the server would have to download it. The
@@ -857,9 +893,11 @@ purpose. See [10 › Passkeys](10-auth.md#passkeys).
 included.
 
 **Decision:** Only changes that can hand over the account ask for the current password: the
-username (it signs in), the email (reset links go there), and second factors and passkeys (lasting
-access). The display name and other profile fields don't. A password sent anyway must be right.
-See [10 › Route-level security](10-auth.md#route-level-security).
+username (it signs in), the email (reset links go there), and second factors, passkeys and linked
+providers (lasting access). Since #63, deleting the account asks for it too. The display name and
+other profile fields don't. Where the account asks for no password (it has none, #50, or password
+sign-in is off, #70), a recent sign-in confirms instead. See
+[10 › Current password](10-auth.md#current-password).
 
 **Rejected:**
 
@@ -874,7 +912,8 @@ password, yet changing the email, second factors or passkeys asks for it.
 
 **Decision:** `users.has_password` says whether the account has a password of its own (the hash is
 of a random one when it doesn't). For such an account, a sign-in or a second factor within the last
-10 minutes stands in for the password; it can set a first password the same way. See
+10 minutes stands in for the password; it can set a first password the same way. Since #70 the same
+goes for every account while password sign-in is off. See
 [10 › Accounts without a password](10-auth.md#accounts-without-a-password).
 
 **Rejected:**
@@ -893,8 +932,12 @@ of a random one when it doesn't). For such an account, a sign-in or a second fac
 `openid-client` (panva: certified, maintained, Bun's `fetch` and WebCrypto). Providers come from
 settings: one in `AUTH_OIDC_*`, more in a JSON file. The provider sends the browser to a frontend
 page, which posts the query to the API with a binding the tab kept since the start; each provider
-has its own callback URL. Links store the provider's issuer and `sub`. No provider token is stored,
-and signing out ends only the app's session. See
+has its own callback URL. Links store the ID token's issuer and `sub`, which name the person, and
+the configured issuer, which names the provider in the settings: the two issuers differ for Entra ID
+by domain name or `organizations`, for Azure AD B2C and for a `.well-known` URL. No provider token is
+stored, and signing out ends only the app's session. A provider that is down (no complete answer in
+10 seconds, a connection that breaks off, a 5xx) answers 502, an answer that fails the checks 400.
+Flows in progress live in capped stores (#68). See
 [10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider).
 
 **Rejected:**
@@ -907,6 +950,8 @@ and signing out ends only the app's session. See
   easy to get wrong.
 - The email or username as the identity: both can change, or pass to someone else; `sub` with the
   issuer can't.
+- Finding a link's provider by the issuer in the discovered metadata: right after a restart, or while
+  the provider is down, its links would belong to no provider.
 - An admin UI for providers: client secrets in the database, and more to build. Deployments already
   manage env vars and files.
 - Ending the provider's session too (RP-initiated or back-channel logout): maybe later.
@@ -918,10 +963,12 @@ internal app takes everyone from the company's provider; another only lets exist
 
 **Decision:** Per provider, all off by default: `createUsers` (accounts on the first sign-in,
 whatever `AUTH_REGISTRATION` says, optionally only for verified addresses at some domains),
-`linkByEmail` (only an address the provider verified, and never an account with a second factor),
-`syncProfile` (username, display name and email follow the provider and are locked in the app), and
-the role from a JMESPath expression over the claims, like Grafana's `role_attribute_path`
-(`roleAttributeStrict`, `skipRoleSync`). The last active admin keeps the role.
+`linkByEmail` (only an address the provider verified, and never an account with a second factor;
+since #60, only to an address the account's owner verified or an admin entered), `syncProfile`
+(display name and email follow the provider and are locked in the app; the username only with
+`syncUsername` since #67), and the role from a JMESPath expression over the claims, like Grafana's
+`role_attribute_path` (`roleAttributeStrict`, `skipRoleSync`). The last active admin keeps the
+role.
 
 **Rejected:**
 
@@ -939,7 +986,9 @@ asks twice.
 
 **Decision:** By default a provider's sign-in counts as both factors: it sets `second_factor_at`, so
 `AUTH_REQUIRE_2FA` is met. A user can have their own second factor asked for after it, and
-`AUTH_OIDC_REQUIRE_LOCAL_2FA` does so for everyone.
+`AUTH_OIDC_REQUIRE_LOCAL_2FA` does so for everyone. Then nothing the provider brings (the role, the
+profile, the link's use) is written before that factor is given: someone who has only the provider
+account changes nothing.
 
 **Rejected:**
 
@@ -953,9 +1002,11 @@ passwords to phish, reset or leak, and an account the provider disabled stays ou
 
 **Decision:** `AUTH_LOCAL_LOGIN=false` turns off password sign-in for every account, and with it
 what creates or resets passwords: sign-ups, invitations, reset links and an admin's links or
-temporary passwords. Passkeys and providers stay. The setting itself is the way back in: turned on
-again, accounts with a password sign in. See
-[10 › Turning password sign-in off](10-auth.md#turning-password-sign-in-off).
+temporary passwords. Nothing asks for the current password either (#70). Passkeys and providers
+stay. The setting itself is the way back in: turned on again, accounts with a password sign in. The
+initial admin's setup link works only within 7 days of the first start, and a placeholder admin
+nobody claimed stays an active admin, which the last-admin rule counts: delete it once a real admin
+can sign in. See [10 › Turning password sign-in off](10-auth.md#turning-password-sign-in-off).
 
 **Rejected:**
 
@@ -1014,7 +1065,9 @@ whenever an authentication factor changes.
 
 **Decision:** Every change to how an account signs in (its password, second factors, passkeys,
 providers, API keys) emails the account, once the change has committed. An administrator's change
-says so. Best-effort: nothing without email. See
+says so. A provider that moves the account's address, at a sign-in or when it is linked, tells the
+old one (#67), deleting the account sends a last notice (#63), and the advice names API keys, which
+outlive a stolen session. Best-effort: nothing without email. See
 [10 › Security notices](10-auth.md#security-notices).
 
 **Rejected:**
@@ -1031,10 +1084,13 @@ next sign-in still asked for it, so the mail alone let no one in, but whoever re
 change the password and with it end every session and API key of the owner.
 
 **Decision:** On an account with a second factor, a reset link sets a new password only together
-with it: an authenticator code, a recovery code or a passkey, checked in the transaction that sets
-the password. Without one the reset answers 202 with the account's methods, as the sign-in does.
-Wrong ones are limited per account. Admin `setup` links work the same way. See
-[10 › Password reset](10-auth.md#password-reset).
+with it: an authenticator code, a recovery code or a passkey. A code is checked in the transaction
+that sets the password, so it is used up only with the change. A request without a second factor
+answers 202 with the account's methods, as the sign-in does. A wrong typed code counts toward the
+account's one limit, shared with the sign-in and the confirmation. A passkey isn't counted there
+(#61), but a link takes 10 of them within 15 minutes, because checking each is work. It is checked
+before the new password is hashed: a made-up answer must not cost a hash. Admin `setup` links work
+the same way. See [10 › Password reset](10-auth.md#password-reset).
 
 **Rejected:**
 
@@ -1064,12 +1120,312 @@ don't use them; a project copies them when a dashboard needs them. See
 - Multi-series charts with legends: hard to read on a small dashboard card; small multiples say
   the same more clearly.
 
+## 60. Linking by email needs a verified or admin-entered address
+
+**Context:** With `linkByEmail`, a provider's sign-in linked the account with the same address
+whenever the provider said it had verified that address. The account's side was never checked. An
+address anyone can type into the app (a change made while email is off, an account another provider
+created from an address it didn't verify, the initial admin's placeholder `admin@<host>.local`)
+handed the account to whoever holds that address at the provider.
+
+**Decision:** A provider links by email only to an account whose address its owner proved
+(`email_verified_at`: a confirmation link, an invitation, a sign-up) or an admin entered
+(`users.email_set_by_admin`, set when an admin creates the account or changes its address, cleared
+when the user or a provider changes it). Any other match is refused with 409, and its owner links
+the provider by hand. The rules on a second factor and on one identity per provider stay. The
+migration adds the column, and existing accounts start as not admin-entered. See
+[10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider).
+
+**Rejected:**
+
+- The provider's `email_verified` alone, as before: it says the provider's user controls the
+  address, not that the app's account belongs to them.
+- Dropping `linkByEmail`: deployments that turn password sign-in off need it for the accounts an
+  admin creates.
+
+## 61. Wrong codes share one count per account; passkeys don't count
+
+**Context:** Wrong second-factor codes were counted apart at the sign-in, at a password reset and at
+the confirmation of sensitive actions, and checked after an `await`: 30 to 40 wrong codes sent at
+once to the reset were all checked. The sign-in's limit per account also blocked passkeys, so
+someone who knew the password could lock the owner out.
+
+**Decision:** One count of wrong typed codes (authenticator app or recovery code) per account, 5
+within 15 minutes, shared by the sign-in's second step, a password reset's second factor and the
+confirmation of sensitive actions. `TwoFactor.tryCodeAttempt` counts a code before it is checked,
+in one synchronous step with the limit, and gives it back when it was right. Reaching the limit
+emails the owner once per window. Passkeys aren't counted and still work past the limit: they can't
+be guessed (only a reset link limits them, for the work each one is: #58). The sign-in keeps its
+limits per client and per sign-in. Confirming a new authenticator app isn't counted: it has its own
+limit (10 within 15 minutes), and a setup expires after 15 minutes. Someone who knows the password
+can block typed codes for 15 minutes at a time; the passkey still works and the owner hears of it.
+See [10 › Two-factor authentication](10-auth.md#two-factor-authentication).
+
+**Rejected:**
+
+- A count per route: three routes would give three times the guesses.
+- Counting passkeys: a failed passkey isn't a guess, and blocking passkeys would give whoever has
+  the password a way to lock the owner out.
+- Counting setup codes: they are typos of whoever holds the new secret, who is signed in already.
+
+## 62. Wrong current passwords are limited per account
+
+**Context:** The routes that ask for the current password (a new username or email, a password
+change, second factors, passkeys, providers) checked it without a limit. A stolen session could
+guess the password as fast as argon2 allows, and nothing told the owner.
+
+**Decision:** 5 wrong current passwords per account within 15 minutes, across all those routes.
+Then 429 with `Retry-After`, for the right password too, and an email to the owner once per window.
+An attempt is counted before the hash is checked and given back when the password is right. The
+session stays signed in. Routes that also need a recent second factor check it first, so a session
+without one can neither guess nor use up the owner's tries. See
+[10 › Current password](10-auth.md#current-password).
+
+**Rejected:**
+
+- Signing the session out at the limit: a 401 signs the frontend out, and the owner's own typos
+  would do the same.
+- A limit per client: whoever guesses holds one of the account's sessions; the address says
+  nothing about them.
+
+## 63. Deleting an account and handing one over need a fresh confirmation
+
+**Context:** `DELETE /v1/account` deleted an account with its session alone, unless the account had
+a second factor, and told no one. An admin's temporary password, password link and two-factor
+reset worked with an API key, or with a session whose second factor was hours old, and each can
+hand the admin, or whoever holds the admin's session, a way into the account.
+
+**Decision:** Deleting one's own account is `POST /v1/account/delete` with the current password
+(where none is asked for: a sign-in in the last 10 minutes) and, with a second factor, one confirmed
+in the last 10 minutes, checked first. The account's address gets a last notice. An admin's temporary
+password, password link (which comes back to the admin when email is off) and two-factor reset need
+the acting admin's signed-in session (API keys are refused) and, if they have a second factor, one
+confirmed in the last 10 minutes; #69 adds making an admin and changing another account's address.
+`DELETE /v1/account` is gone: a security fix that breaks directly (#26). See
+[10 › Deleting your account](10-auth.md#deleting-your-account) and
+[› Account states](10-auth.md#account-states-and-user-management).
+
+**Rejected:**
+
+- `DELETE` with the password in its body: some clients and proxies drop it.
+- `DELETE /v1/account` as a deprecated alias: it would keep open what the change closes.
+- API keys for the hand-over actions: a key signs in without a second factor.
+
+## 64. A password change and the first second factor rotate the session
+
+**Context:** A password change kept the current session (#40), and the account's first second
+factor ended the other sessions but kept this one. Both kept its token, so a copy someone had taken
+before kept working after the owner reacted.
+
+**Decision:** Both give the current session a new token in the transaction of the change
+(`SessionHandler.rotateSession`): the same row with a new id and hash, keeping when it started, its
+proven second factor and its browser. The response carries `session_token`, which the frontend
+keeps (`replaceSessionToken`). API keys stay, and the success message and the notice say to review
+them. A client that ignores `session_token` is signed out after the change. See
+[10 › Session rotation](10-auth.md#session-rotation).
+
+**Rejected:**
+
+- Ending this session too: after a forced change the user would sign in again with what they just
+  typed (#40).
+- Deleting the API keys: every password change would break the user's integrations; the user knows
+  which keys are theirs.
+- A new session row: the absolute limit would start again.
+
+## 65. Invitations need an inviter who can still invite
+
+**Context:** An invitation grants a role, which only an admin may grant. When its admin was demoted,
+disabled or deleted, it kept working, and an account could still be created with a role nobody
+stood behind.
+
+**Decision:** Demoting, disabling or deleting an admin (also deleting their own account, or a
+provider's role sync taking the role) revokes the invitations they sent that aren't accepted, each
+audited as `invitation.revoke` with a reason. Inspecting and accepting check that the inviter still
+exists, is an admin and isn't disabled, which also covers a change made outside the routes. Sending
+an invitation again makes the sending admin its inviter: the mail names them.
+
+Links to choose a password that an admin made end the same way (`password_resets.issued_by`): when
+they can't be emailed they come back to the admin, who could make one for another admin's account
+just before losing the role, and use it afterwards. `AdminGrants.revoke` does both. See
+[10 › Invitations](10-auth.md#invitations).
+
+**Rejected:** revoking alone, or checking alone. Revoking misses a role changed outside the routes
+(in the database, say); checking alone leaves dead invitations in the admin's list with nothing in
+the audit log to say why.
+
+## 66. Email links carry their token in the fragment
+
+**Context:** Reset, setup, invitation and confirmation links carried their token in the query
+(`?token=…`). The query reaches the server that renders the page and every proxy in front of it,
+whose access logs keep it.
+
+**Decision:** Links carry the token in the URL fragment (`#token=…`), which browsers never send. The
+pages read it in the browser once mounted (`useLinkToken`), remove it from the address, and send it
+to the API only in a POST. Links sent before keep working: the pages fall back to `?token=…`. Pages
+from before the change don't know the fragment, so they are updated first, or together with the
+backend (#26). See [10 › Links with a token](10-auth.md#links-with-a-token).
+
+**Rejected:**
+
+- The query, kept out of the logs: every proxy and log shipper would have to be set up for it, and
+  one missed would keep the tokens.
+- Trading the token for a cookie on the first request: that request would still carry it in its
+  address.
+
+## 67. Providers keep the username in step only with `syncUsername`
+
+**Context:** `syncProfile` made the username, display name and email follow the provider at every
+sign-in. The username is how the user signs in with a password, and a provider's username can
+change; following it renamed accounts under their owners.
+
+**Decision:** `syncProfile` keeps the display name and email in step. The username follows too only
+with a per-provider setting, `syncUsername` (default `false`; it needs `syncProfile`).
+`GET /v1/account` lists the fields a provider keeps (`profile_managed_fields`), and only those are
+locked. Projects that want the username to follow set `syncUsername: true`. When a provider moves
+the address, the new one is verified only if the provider says so, and the old address is told.
+It moves the address when it is linked and when its own value changed since the last sign-in, not
+whenever the two differ: otherwise an admin's correction would be undone at the next sign-in, and two
+linked providers would take turns, each time telling the old address that someone changed it.
+See [10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider).
+
+**Rejected:**
+
+- The username in step by default: an account's way to sign in would change under it.
+- Never the username: an organisation that manages names at its provider wants them in step.
+
+## 68. In-memory stores are capped, and a flood pushes out its own entries
+
+**Context:** Pending sign-ins, passkey challenges and provider sign-ins lived in plain maps. One
+session made 10,100 passkey option requests in 3.5 seconds and pushed out another user's challenge,
+breaking their passkey sign-in. Anyone could grow the maps, and a cap on a whole map alone would end
+other people's sign-ins in progress.
+
+**Decision:** Each such store is a `BoundedStore`: 10,000 entries that expire, and a new one always
+gets in. Where an entry has an owner (a session, a reset link, one client of an account), the owner
+keeps a few, and one more ends that owner's oldest. When the store is full, the group with the most
+entries (an account, or a client's network) gives up its oldest, so a flood pushes out its own.
+Pending sign-ins are limited per account and client, so someone else who knows the password can't
+end the owner's. Stores that anyone can fill (passkey sign-ins without a username, provider
+sign-ins) are separate from those of signed-in users and pending sign-ins. The option and start
+routes are rate-limited; adding a passkey asks for the current password instead. No raw sign-in token
+is kept. One process only: several instances need a shared store. Clients without a known address
+are one group, and so is everyone behind a proxy while `API_TRUST_PROXY` is off: there, a flood ends
+everyone's passkey and provider sign-ins in progress. See
+[10 › State in memory](10-auth.md#state-in-memory).
+
+**Rejected:**
+
+- Refusing a new entry when the store is full (503): one host could fill it and lock everyone out for
+  15 minutes.
+- Ending the oldest entry of all: one flood would end everyone's sign-ins in progress.
+- A limit per client for sign-ins without a username: people behind one address would end each
+  other's.
+- A database table: a write per challenge for state that lives five minutes, and it would need the
+  same caps.
+
+## 69. Making an admin and changing an address need a fresh confirmation too
+
+**Context:** #63 covered the admin actions that set or remove how an account signs in. With an
+admin's API key, or a stolen admin session whose second factor was hours old, one could still make a
+new admin, who has no second factor yet, and use that account for the covered actions. And whoever
+changes an account's email address receives its reset links.
+
+**Decision:** Creating, promoting and inviting an admin (also sending such an invitation again) and
+changing another account's email address need what the actions of #63 need: the acting admin's
+signed-in session and, if they have a second factor, one confirmed in the last 10 minutes. An API key
+can still create and invite normal users and change the other fields. See
+[10 › Account states](10-auth.md#account-states-and-user-management).
+
+**Rejected:**
+
+- The confirmation for every admin write: scripts could no longer create users, and disabling an
+  account, say, gives nobody a way in.
+- API keys for these actions: a key signs in without a second factor.
+
+## 70. Nothing asks for the password while password sign-in is off
+
+**Context:** With `AUTH_LOCAL_LOGIN=false` (#54), an account that still had a password confirmed
+changes with it. Nobody uses that password in this mode, and nobody can reset it: whoever had
+forgotten it was locked out of their own settings.
+
+**Decision:** While password sign-in is off, every account confirms changes like one without a
+password (#50): with a sign-in or a second factor from the last 10 minutes. A password sent anyway is
+ignored. `asks_current_password` in `GET /v1/account` tells the frontend whether to ask. See
+[10 › Turning password sign-in off](10-auth.md#turning-password-sign-in-off).
+
+**Rejected:**
+
+- Asking the accounts that still have a password: the problem above.
+- Deleting the passwords once the setting is off: turning it on again is the way back in, and needs
+  them.
+- Asking for nothing: a stolen session could then add its own way into the account (#49).
+
+## 71. Sign-ups choose the password after the mail
+
+**Context:** The sign-up form asked for a username and a password next to the address, and the
+mailed link confirmed them. Anyone can type in someone else's address: an owner who opened that link
+got an account whose password a stranger knew, and until then the stranger's sign-up stood in the
+way of their own.
+
+**Decision:** The form asks only for the address. Whoever opens the link in that mailbox chooses the
+username, display name and password, so a stranger's sign-up can neither take an address nor block
+it. Every request mails a link of its own, at most one per address and 15 minutes. All of them work
+until they expire, and using one ends the others. See [10 › Registration](10-auth.md#registration).
+
+**Rejected:**
+
+- The username and password in the form, with the mail naming them: the owner has to notice that
+  someone else chose them.
+- One link per address, where a newer one ends the older: a stranger could keep ending the owner's.
+
+## 72. A reset on an unconfirmed address unlinks the providers
+
+**Context:** With `createUsers`, a provider's first sign-in makes an account from the address the
+provider gives, verified or not (Entra ID never says). Someone could make one with another person's
+address. Its owner, told at the sign-up that they already have an account, reset the password and
+used it, while the first person's provider link still signed in to it.
+
+**Decision:** A reset link that was mailed proves the address, so using it sets `email_verified_at`.
+If nobody had confirmed the address before and no admin had entered it, the reset also unlinks every
+provider. The notice names them and says how to link them again. Whoever used such a provider
+rightfully, as with Entra ID, signs in with the new password once and links it again. See
+[10 › Password reset](10-auth.md#password-reset).
+
+**Rejected:**
+
+- Creating accounts only for verified addresses: Entra ID users would get none. `emailDomains` is
+  there for deployments that want that.
+- Only telling the owner about the link: the notice comes with the reset they asked for, and few
+  would look for a stranger's way in.
+- Unlinking at every reset: for a confirmed address, the links are the owner's own.
+
+## 73. Only a 401 ends the frontend's session
+
+**Context:** Any failure to load the account counted as "not signed in". While the API restarted or a
+proxy answered in its place, the guard cleared the session cookies and sent everyone to the login
+page: each deployment signed out whoever was using the app, "Remember me" or not.
+
+**Decision:** Only a 401 for the token ends the session. After any other failure the cookies and a
+loaded account stay (`useUserInfoStore().loadFailed`), and a protected page answers with a 503 error
+page that says so; a reload continues. Public pages open as for a visitor. See
+[10 › Frontend session handling](10-auth.md#frontend-session-handling).
+
+**Rejected:**
+
+- Opening the protected page without the account: every page and the guard's admin and onboarding
+  checks would need to handle a missing user.
+- Retrying in the guard: it holds up the navigation, and the page's own requests would fail too.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
 taken: accessibility/contrast standards, i18n/localization, observability/metrics, pagination
 envelope extension, and a backup module beyond the recipe in #55. (Publishing `shared/` as
 packages: not for now, see #32.)
+
+**Helping someone back in as an administrator.** Two things need SQL today: confirming an account's
+stored address so that a provider may link it, and removing one of its provider links
+([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)).
 
 **Nuxt 5 (Nitro 3), then the client IP.** The templates stay on Nuxt 4 with Nitro 2 until Nitro 3
 is stable, with no early opt-in: Nuxt 4.7 can build with Nitro 3, but calls that highly

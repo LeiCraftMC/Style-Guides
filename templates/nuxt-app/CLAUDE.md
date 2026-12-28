@@ -24,9 +24,9 @@ port 12500 with docs enabled). The generated files live in `app/api-client/`.
 
 ## Frontend conventions
 
-- Route map and access rules: see the header of `app/middleware/auth.global.ts` and the Frontend
-  section of `README.md`. The template is deliberately rich; delete unused parts instead of
-  working around them.
+- Route map and access rules: see the header of `app/middleware/auth.global.ts` (its decisions are
+  in `app/utils/routeGuard.ts`) and the Frontend section of `README.md`. The template is
+  deliberately rich; delete unused parts instead of working around them.
 - Reference components by their Nuxt auto-import names (`LayoutHeader`, `ImgAppLogo`,
   `DashboardDataTable`, `FormDateRangePicker`, …). Don't add explicit imports that only the
   `<template>` uses: Biome can't see template usage, reports them as unused, and an `--unsafe` fix
@@ -38,4 +38,5 @@ port 12500 with docs enabled). The generated files live in `app/api-client/`.
 - In `.vue` files, Biome *warnings* about unused variables/imports are expected (template usage).
   Biome *errors* are not.
 - Per-user stores live in `app/composables/stores/` (`useUserInfoStore`, `useOnboardingStore`).
-  Clear them on logout; the login page refreshes/clears them for the new session.
+  `useSignIn().finish()` refreshes/clears them for a new session and `useSignIn().signOut()` clears
+  them (with both session cookies); don't do either by hand.

@@ -232,9 +232,10 @@ it. For non-compiled runs `DB.init` reads `APPPREFIX_DB_MIGRATION_DIR` instead
 migrations next to the binary as a fallback.
 
 Behind a reverse proxy on the same host, set `APPPREFIX_API_HOST=127.0.0.1` so the proxy is the
-only client, and `APPPREFIX_API_TRUST_PROXY=true` so the login rate limiter reads the client IP
-from `X-Forwarded-For` ([10](10-auth.md#client-address)). Left off, every request arrives from
-loopback, counts as an unknown client, and only the per-username login limits apply.
+only client, and `APPPREFIX_API_TRUST_PROXY=true` so the rate limiters read the client IP from
+`X-Forwarded-For` ([10](10-auth.md#client-address)). Left off, every request arrives from
+loopback and counts as an unknown client: the per-client limits are off, and of the login's limits
+only the per-username ones apply.
 
 ### Docker image
 
@@ -336,8 +337,8 @@ services:
       - /opt/leicraftmc/my-project/config:/opt/leicraftmc/my-project/config
 ```
 
-- `APPPREFIX_APP_URL` (required) is the **frontend's** public URL — used for CORS and for the
-  password-reset links in emails.
+- `APPPREFIX_APP_URL` (required) is the **frontend's** public URL — used for CORS, the links in
+  emails and the callback URLs of sign-in providers.
 - **Secrets** (the SMTP password, `AUTH_SECRET_KEY`, an OIDC client secret)
   live in a `.env` file next to the compose file, which compose reads for `${…}`: `chmod 600`,
   never committed, kept in the password manager too. `${VAR:?message}` stops `docker compose up`
@@ -346,7 +347,7 @@ services:
   `CONFIG_BASE_DIR` in `config/` (the first start writes the initial admin's reset link to
   `config/initial_admin_password_reset_token.txt` and logs it).
 - The port is bound to **loopback**, for a reverse proxy on the same host. That makes the proxy the
-  only client, so `APPPREFIX_API_TRUST_PROXY: true` is safe: the login rate limiter reads the
+  only client, so `APPPREFIX_API_TRUST_PROXY: true` is safe: the rate limiters read the
   client IP from the last `X-Forwarded-For` entry ([10](10-auth.md#client-address)). Published on
   all interfaces, anyone could send that header and pick their own address — and Docker's
   published ports bypass host firewalls such as ufw. Without a reverse proxy, publish
@@ -410,9 +411,14 @@ domain of its own; the client uses it verbatim, see
 `nuxt.config.ts` maps them to the `NUXT_PUBLIC_*` overrides at server start (set `NUXT_PUBLIC_*`
 directly only to override the prefixed values). The compose file
 ([`docker/docker-compose.yml`](../templates/nuxt-app/docker/docker-compose.yml)) pulls the
-registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`. When an
-update changes both, deploy the backend first: the frontend may read fields only the new backend
-sends (e.g. `onboarding_completed` in `GET /account`).
+registry image CI pushed, with the port and the two URLs — `restart: unless-stopped`.
+
+When an update changes both apps, the order matters. A page that reads a field or calls a route only
+the new backend has (`profile_managed_fields` in `GET /v1/account`) needs the backend first. Emailed
+links that older pages can't read ([10 › Links with a token](10-auth.md#links-with-a-token)) need the
+frontend first. An update with both goes out together.
+[17 #26](17-decisions.md#26-breaking-template-changes-go-through-deprecation) lists what an update
+of the templates breaks directly.
 
 ### Full-stack Nuxt (Hono in `server/`)
 
@@ -469,7 +475,7 @@ docker run -d -p 127.0.0.1:12520:12520 \
   registry.example.com/group/project:latest
 ```
 
-- One URL suffices: `APPPREFIX_APP_URL` configures the API (CORS, reset links) **and** the
+- One URL suffices: `APPPREFIX_APP_URL` configures the API (CORS, emailed links) **and** the
   frontend's `runtimeConfig.public.appUrl` — the Nitro banner in `nuxt.config.ts` copies it to
   `NUXT_PUBLIC_APP_URL` at server start, so the browser calls the right origin without a second
   variable. Set `NUXT_PUBLIC_APP_URL` explicitly only to override the prefixed value.
@@ -482,10 +488,15 @@ docker run -d -p 127.0.0.1:12520:12520 \
   absolute host paths, and takes the secrets from a `.env` next to it (see the backend above).
   (Relative `./data`/`./config` would resolve next to the compose file, i.e.
   inside the repo's `docker/` folder, where the initial admin's reset link could be committed.)
-- Behind a reverse proxy, `APPPREFIX_API_TRUST_PROXY` is **required** for a working login rate
-  limiter: Nitro's Bun preset gives the app no socket address, so `X-Forwarded-For` is the only
-  source of the client IP ([10](10-auth.md#client-address)). The compose file binds loopback and
-  turns it on, like the backend's.
+- A full-stack app needs a reverse proxy that appends `X-Forwarded-For`, and
+  `APPPREFIX_API_TRUST_PROXY=true`: Nitro's Bun preset gives the app no socket address, so that
+  header is the only source of the client IP ([10](10-auth.md#client-address)). Without them every
+  visitor is the same unknown client: the per-client limits (login, codes, reset links, sign-ups,
+  passkey and provider sign-ins) are off, and a flood of passkey or provider sign-ins ends everyone
+  else's that are in progress. Those fail as expired, and nothing in the log says why. Publishing
+  the port without a proxy doesn't work with either setting: with it off there is no address to
+  read, with it on every client picks its own. The compose file binds loopback and turns it on, like
+  the backend's.
 
 ### Dual-target (Bun + Cloudflare Pages)
 
@@ -655,6 +666,12 @@ probe liveness only — e.g. the login UI does.
   `.env` files and `node_modules/` stay out of the build context.
 - [ ] Compose binds the port to loopback for a same-host reverse proxy and sets
   `APPPREFIX_API_TRUST_PROXY: true`; volumes use absolute host paths.
+- [ ] Full-stack apps run only behind a reverse proxy that appends `X-Forwarded-For`, with
+  `APPPREFIX_API_TRUST_PROXY: true`: they get no socket address, and without the header every
+  visitor is one client.
+- [ ] One process per database: sign-ins in progress, passkey challenges, provider flows and the
+  rate limits live in its memory ([10 › State in memory](10-auth.md#state-in-memory)); a restart
+  ends the sign-ins in progress, and several instances would need a shared store.
 - [ ] Static site: `nitro.preset: "static"`, `bun run generate` → `.output/public/`, `deploy.sh`
       with the `DEPLOY_REMOTE_*` variables (GitLab CI variables or GitHub secrets),
       `public/.htaccess` for Apache.

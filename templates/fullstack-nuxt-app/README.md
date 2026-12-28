@@ -40,9 +40,11 @@ The template ships a complete app shell. Delete whatever your project doesn't ne
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
 | `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
-| `/auth/signup` | `auth` | Sign-up, while registration isn't `closed` (`AUTH_REGISTRATION`); says so otherwise |
-| `/confirm/signup`, `/confirm/email` | `auth` | Confirm a sign-up or an email address (`?token=…`) |
-| `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
+| `/auth/signup` | `auth` | Sign up with an email address, while registration isn't `closed` (`AUTH_REGISTRATION`); says so otherwise |
+| `/confirm/signup` | `auth` | Finish a sign-up, behind the mailed link (`#token=…`): username, display name, password |
+| `/confirm/email` | `auth` | Confirm an email address (`#token=…`) |
+| `/invitation` | `auth` | Accept an admin's invitation (`#token=…`) |
+| `/oidc/callback/<provider>` | `auth` | Where a sign-in provider sends the browser back |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard`, `/dashboard/settings`, `/dashboard/settings/security`, `/dashboard/apikeys` | `dashboard` | Overview, profile and email, password, two-factor, sessions and account deletion, API keys |
 | `/dashboard/admin/users`, `/dashboard/admin/invitations`, `/dashboard/admin/signups`, `/dashboard/admin/audit-log` | `dashboard` | Admin-only: users, invitations, sign-ups, audit log |
@@ -51,24 +53,9 @@ Who may open what is set by the constants at the top of `app/middleware/auth.glo
 `HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `ONBOARDING_ROUTE`,
 `PASSWORD_CHANGE_ROUTE`, `SECOND_FACTOR_SETUP_ROUTE` and `REQUIRE_ONBOARDING`.
 
-Trimming it down:
-
-- **Everything behind login (no public landing page):** set `PROTECTED_PREFIXES = ["/"]` and
-  `HOME_ROUTE = "/"`, and replace `pages/index.vue` with your app's home (for example the dashboard
-  overview).
-- **No dashboard:** delete `layouts/dashboard.vue`, `pages/dashboard/` and `components/dashboard/`,
-  remove the Dashboard links from `components/layout/Header.vue` and `Footer.vue`, and point
-  `PROTECTED_PREFIXES` at your protected pages.
-- **No onboarding:** set `REQUIRE_ONBOARDING = false`, or delete `pages/welcome.vue`,
-  `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
-  the guard.
-- **No sign-up:** registration is `closed` by default, which hides the link and the admin page's
-  menu entry. To drop the code too, delete `pages/auth/signup.vue`, `pages/confirm/signup.vue`,
-  `pages/dashboard/admin/signups.vue` and their entries in `pages/auth/login.vue` and
-  `layouts/dashboard.vue`.
-- **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/`,
-  `components/dashboard/AuditLogTable.vue`, the Admin group in `layouts/dashboard.vue` and the
-  "Manage Users" entry in `components/dashboard/UserMenu.vue`.
+What to change for an app that is entirely behind login, and what to delete for one without
+onboarding, sign-ups or an admin area:
+[docs/06 › What the templates ship](https://github.com/LeiCraftMC/Style-Guides/blob/main/docs/06-frontend-nuxt.md#what-the-templates-ship).
 
 Placeholders to replace: `ProjectName` (texts, SEO titles, logo), `<PREFIX>` (session cookie name
 in `composables/useAppCookies.ts`), and the links in `components/layout/Footer.vue`.

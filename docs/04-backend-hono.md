@@ -233,7 +233,8 @@ export class API {
 			cors({
 				origin: frontendUrls,
 				allowHeaders: ["Content-Type", "Authorization"],
-				allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+				// Every method a route uses; a missing one fails only cross-origin (split deployments).
+				allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 				maxAge: 600,
 				credentials: true,
 			}),
@@ -337,24 +338,28 @@ Zod schemas + inferred types. The template's tree:
 ```
 src/api/
   index.ts                     # API class
-  utils/                       # api-res, specHelpers, apiVersionRouter, authHandler,
-                               # email, metadata, preferences, shared-models/
+  utils/                       # api-res, specHelpers, apiVersionRouter, authHandler, rateLimiter, …
+                               # (Service utilities, below), shared-models/
   versions/v1/
     index.ts                   # openAPIConfig + APIv1Router
     docs/index.ts              # DOCS_TAGS
     middleware/auth.ts         # authMiddlewareV1
     routes/
-      auth/                    # POST /login, GET /session, POST /logout
-        reset-password/        # POST / (consume token), POST /request
-      account/                 # session guard; GET, PUT, DELETE /; PUT /password
+      auth/                    # POST /login (+ /login/second-factor…), GET /methods, GET /session, POST /logout
+        reset-password/        # POST /request, POST / (use the link)
+        invitations/  signup/  email/  passkey/  oidc/
+      account/                 # session guard; GET, PUT /; PUT /password; POST /delete
         apikeys/               # GET /, POST /, GET /:apiKeyID, DELETE /:apiKeyID
         preferences/           # GET / (all), GET /onboarding, PUT /onboarding
+        sessions/  email/  two-factor/ (path /2fa)  passkeys/  oidc/
       admin/                   # admin guard (user_role === "admin")
-        users/                 # GET, POST /; GET, PUT, DELETE /:userId; PUT /:userId/password
+        users/                 # GET, POST /; GET /list; GET, PUT, DELETE /:userId; actions such as POST /:userId/disable
+        invitations/  signups/  audit-log/
 ```
 
 So the full paths are `/v1/auth/login`, `/v1/account/apikeys/:apiKeyID`, `/v1/admin/users/:userId`,
-and so on (prefixed with `/api` in the full-stack shape).
+and so on (prefixed with `/api` in the full-stack shape). [10](10-auth.md) describes the auth,
+account and admin routes.
 
 Each router is a plain `Hono` with a `basePath`; sub-routers are mounted at the end of the parent
 file with a dynamic import, and their `basePath` is relative to the parent's:
@@ -500,11 +505,12 @@ Auth is covered in detail in [10 — Authentication](10-auth.md). The short form
   runs on every `/v1` request (`router.use(authMiddlewareV1)`).
 - No `Authorization` header → an `unauthenticated` context, request continues.
 - A non-Bearer header or an unknown/expired token → 401 (`"Invalid Authorization header"` /
-  `"Invalid or expired token"`), **except** on the public auth paths (`/v1/auth/login`,
+  `"Invalid or expired token"`), **except** on the public auth paths (`/v1/auth/login…`,
   `/v1/auth/signup…`, `/v1/auth/reset-password…`, `/v1/auth/invitations…`, `/v1/auth/email…`,
-  `/v1/auth/methods`, `/v1/auth/passkey…`), where the request continues as `unauthenticated`
-  so a stale cookie can't lock anyone out. The path check starts at `/v1/`, so it also works under
-  `/api`.
+  `/v1/auth/methods`, `/v1/auth/passkey…`, `/v1/auth/oidc…`), where the request continues as
+  `unauthenticated` so a stale cookie can't lock anyone out. They match whole path segments
+  (`/v1/auth/login/second-factor` is one, `/v1/auth/login-history` wouldn't be). The path check
+  starts at `/v1/`, so it also works under `/api`.
 - A valid token → `AuthHandler.AuthContext.set(c, ctx)` with the session or API-key row.
 
 **Enforcement lives in router guards and handlers**, not in the middleware. The admin guard
@@ -940,21 +946,23 @@ full-stack template has the same files under `server/lib/`). Links go to the bac
 
 | Utility | File | What it does |
 | --- | --- | --- |
-| `EmailService` | [`src/api/utils/email.ts`](../templates/backend-service/src/api/utils/email.ts) | nodemailer wrapper. `init()` reads `SMTP_*`; without `SMTP_HOST` it logs a warning and stays disabled. `init(transporter)` injects a test transport. `isEnabled()`, `getFrom()`, `reset()`, `sendPasswordResetEmail(to, rawToken)` (fire-and-forget: logs, never throws). `sendPasswordResetEmail` and `sendPasswordSetupEmail` resolve to whether the server accepted the mail; `renderEmail` lays a mail out and escapes every value (`escapeHtml`). |
+| `EmailService` | [`src/api/utils/email.ts`](../templates/backend-service/src/api/utils/email.ts) | nodemailer wrapper. `init()` reads `SMTP_*`; without `SMTP_HOST` it logs a warning and stays disabled. `init(transporter)` injects a test transport. `isEnabled()`, `getFrom()`, `reset()`, and one method per mail, such as `sendPasswordResetEmail(to, rawToken)`: it logs a failure, never throws, and resolves to whether the server accepted the mail; `renderEmail` lays a mail out and escapes every value (`escapeHtml`). Links put their token in the fragment (`#token=…`, [10 › Links with a token](10-auth.md#links-with-a-token)); `notifySecurityChange(userID, change, tx)` sends a security notice once the change has committed ([10 › Security notices](10-auth.md#security-notices)). |
 | `TaskScheduler` | [`src/tasks/`](../templates/backend-service/src/tasks/) | `@cleverjs/utils` `TaskHandler` persisted in `scheduled_tasks` (+ `scheduled_tasks_paused_state`). Register task functions in the `Registry` (`sampleTask.ts` shows the shape); `processQueue()` at startup (not awaited) resumes pending and paused tasks, and runs again the ones a restart stopped while they ran (stored as `running`, `storeRunningStatus`); a task whose function is no longer registered fails with a message (`@cleverjs/utils` ≥ 1.2.6); `TaskScheduler.enqueueTask(fn, args, { created_by_user_id }, { storeLogs?, autoDelete? })` queues work and returns the task ID (`TaskQueueUtils` and its two-step `createPendingTaskRecord` / `activatePendingTask` are deprecated). Per-task logs (`storeLogs`) go to `<LOG_DIR>/tasks/task-<id>.log`; a log file that can't be opened is reported via `Logger` and doesn't affect the task. |
 | `CronJobHandler` | [`src/utils/cron.ts`](../templates/backend-service/src/utils/cron.ts) | Wraps `Bun.cron`. Declare jobs in `init()`; the template ships one, the nightly `Housekeeping.run()` at 03:30. `new CronJob(expression, fn, { timezone })` reads the expression in an IANA time zone (default: the server's). `startAll()` / `stopAll()`. A job that throws is logged and runs again at its next tick — a rejected `Bun.cron` callback would otherwise end the process. |
-| `Housekeeping` | [`src/utils/housekeeping.ts`](../templates/backend-service/src/utils/housekeeping.ts) | `run(now?)` deletes ended sessions, expired password-reset links, expired sign-ups and email links, and long-expired invitations, clears the address of long-accepted invitations, and applies the audit log's retention (`AUDIT_LOG_RETENTION_DAYS`, `AUDIT_LOG_IP_RETENTION_DAYS`), in one transaction, and logs what it removed. Correctness doesn't depend on it (expired rows are refused where they are read); it keeps the tables small and personal data no longer than configured. Add rows of your own features here. |
-| `Invitations` | [`src/api/utils/invitations.ts`](../templates/backend-service/src/api/utils/invitations.ts) | Admin invitations: token creation and SHA3-256 hash, `findOpen(token)`, `statusOf`, `deliver` (email, or the link back to the admin). See [10 › Invitations](10-auth.md#invitations). |
+| `Housekeeping` | [`src/utils/housekeeping.ts`](../templates/backend-service/src/utils/housekeeping.ts) | `run(now?)` deletes ended sessions, expired password-reset, sign-up and email links, expired sign-ups and long-expired invitations, clears the address of long-accepted invitations, and applies the audit log's retention (`AUDIT_LOG_RETENTION_DAYS`, `AUDIT_LOG_IP_RETENTION_DAYS`), in one transaction, and logs what it removed. Correctness doesn't depend on it (expired rows are refused where they are read); it keeps the tables small and personal data no longer than configured. Add rows of your own features here. |
+| `Invitations` | [`src/api/utils/invitations.ts`](../templates/backend-service/src/api/utils/invitations.ts) | Admin invitations: token creation and SHA3-256 hash, `findOpen(token)`, `statusOf`, `deliver` (email, or the link back to the admin), `inviterCanInvite(invitation)`, and `revokeSentBy(c, adminID, reason, tx)` for an admin who can no longer invite. See [10 › Invitations](10-auth.md#invitations). |
 | `Altcha` | [`src/api/utils/altcha.ts`](../templates/backend-service/src/api/utils/altcha.ts) | The sign-up bot check (`altcha-lib`): `isEnabled()`, `createChallenge()`, `verify(payload)` (each answer once), `difficulty`. See [10 › Registration](10-auth.md#registration). |
-| `Passkeys` | [`src/api/utils/passkeys.ts`](../templates/backend-service/src/api/utils/passkeys.ts) | WebAuthn with `@simplewebauthn/server`: options and verification for adding a passkey and for signing in, challenges bound to their purpose, `recordUse` in the caller's transaction. See [10 › Passkeys](10-auth.md#passkeys). |
-| `TwoFactor` | [`src/api/utils/twoFactor.ts`](../templates/backend-service/src/api/utils/twoFactor.ts) | Second factors: `methods(userID)`, `check(userID, method, code)`, TOTP setup and secret encryption, recovery codes, the pending sign-ins between password and code, and `isConfirmed(session)` for sensitive actions. See [10 › Two-factor authentication](10-auth.md#two-factor-authentication). |
-| `Registration` | [`src/api/utils/registration.ts`](../templates/backend-service/src/api/utils/registration.ts) | `mode()` (`AUTH_REGISTRATION`, or `closed` without email), `isAllowedEmail`, `cancelEmailChange(userID, tx)`, the links' token and SHA3-256 hash and their lifetimes. See [10 › Registration](10-auth.md#registration) and [› Email addresses](10-auth.md#email-addresses). |
+| `Passkeys` | [`src/api/utils/passkeys.ts`](../templates/backend-service/src/api/utils/passkeys.ts) | WebAuthn with `@simplewebauthn/server`: options (`registrationOptions`, `authenticationOptions`) and verification (`verifyRegistration`, `verifyAuthentication`) for adding a passkey, signing in and confirming; a challenge works once and only for its purpose; `recordUse` in the caller's transaction. See [10 › Passkeys](10-auth.md#passkeys). |
+| `TwoFactor` | [`src/api/utils/twoFactor.ts`](../templates/backend-service/src/api/utils/twoFactor.ts) | Second factors: `methods(userID)`, `check(userID, method, code)`, TOTP setup (expires after 15 minutes) and secret encryption, recovery codes, the pending sign-ins between password and code (`startSignIn`, `findSignIn`, `finishSignIn`), the account's count of wrong codes (`tryCodeAttempt`), and `isConfirmed(session)` for sensitive actions. See [10 › Two-factor authentication](10-auth.md#two-factor-authentication). |
+| `OIDC` | [`src/api/utils/oidc.ts`](../templates/backend-service/src/api/utils/oidc.ts) | Sign-in with OpenID Connect providers (`openid-client`): the providers from the settings, `start` / `finish` of a sign-in or a link, the links by issuer and `sub` and the provider each belongs to (`providerOf`), `lockedProfileFields`, `syncProfile`, `createUser`. See [10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider). |
+| `BoundedStore` | [`src/api/utils/boundedStore.ts`](../templates/backend-service/src/api/utils/boundedStore.ts) | Short-lived entries in process memory: each expires, an owner may keep a few, and a full store drops the oldest entry of the group that holds the most to take a new one. Not for anything that must not disappear early. Holds the pending sign-ins, passkey challenges and provider flows. See [10 › State in memory](10-auth.md#state-in-memory). |
+| `Registration` | [`src/api/utils/registration.ts`](../templates/backend-service/src/api/utils/registration.ts) | `mode()` (`AUTH_REGISTRATION`, or `closed` without email or password sign-in), `isAllowedEmail`, `findSignupLink(token, tx)`, `awaitingApproval()` (the condition for sign-ups that wait for an admin), `cancelEmailChange(userID, tx)`, the links' token and SHA3-256 hash and their lifetimes. See [10 › Registration](10-auth.md#registration) and [› Email addresses](10-auth.md#email-addresses). |
 | `RuntimeMetadata` | [`src/api/utils/metadata.ts`](../templates/backend-service/src/api/utils/metadata.ts) | Global key/value store in the `metadata` table, one Zod schema per key; protected `getMetadata(key)` (a key without a row reads as its schema default; nothing is written — the deprecated `getMetadata(key, createIfNotFound)` overload keeps the old behaviour: `true` writes the default, `false` throws) / `setMetadata(key, data)` (validates, then upserts) — subclass or extend with typed accessors. |
 | `UserPreferences` / `UserPreferencesHandler` | [`src/api/utils/preferences.ts`](../templates/backend-service/src/api/utils/preferences.ts) | Per-user key/value store in `user_preferences`, one Zod schema per key (per-field defaults). `get`, `getAll` (fills defaults, drops unknown keys), `set` (upsert), `deleteAllForUser`, typed `getOnboarding` / `setOnboarding`. Add a key to `UserPreferences.schemas`, then a typed getter/setter and a route. |
 | `LCrypt` & co. | [`src/utils/crypto/`](../templates/backend-service/src/utils/crypto/) | `LCrypt.sha256()` — **SHA3-256** despite the name — `randomBytes()`, secp256k1 keys/sign/recover/ECDH, AES-256-GCM `encryptData`/`decryptData`; `ObjectEncryption.encrypt/decrypt(obj, key)`; `PublicKey`/`PrivateKey`/`KeyPair`, `Signature`. |
 | `AppConstants` | [`shared/backend/src/utils/constants.ts`](../shared/backend/src/utils/constants.ts) | `APP_NAME`, `APP_ENV_PREFIX` (`APPPREFIX`), `APP_KEYS_PREFIX` (`appprefix`), `APP_API_DEFAULT_PORT`, `APP_API_DEFAULT_PROD_URL`, `DEFAULT_EMAIL_FROM_HOST`, `DEFAULT_SMTP_FROM`, `BINARY_NAME`. Core file (in `shared/`). |
-| `AuditLog` | [`shared/backend/src/api/utils/auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) | The security trail: `record(c, event, tx)` inside the change's transaction, `recordFailure(c, event)` for refused attempts (limited per client), each entry also logged after commit. See [10 › Audit log](10-auth.md#audit-log). Core file (in `shared/`). |
-| `RateLimiter` | [`shared/backend/src/api/utils/rateLimiter.ts`](../shared/backend/src/api/utils/rateLimiter.ts) | In-memory fixed-window counter per key: `isLimited` + `hit` (or `tryHit`) in one synchronous step, `release` / `clear` to take attempts back, `retryAfterSeconds` for `Retry-After`; expired windows purged, at most `maxKeys` (100 000) keys. Key clients with `getClientRateLimitKey`, and skip a per-client limit when the IP is unknown. Used by login and password reset. Core file (in `shared/`). |
+| `AuditLog` | [`shared/backend/src/api/utils/auditLog.ts`](../shared/backend/src/api/utils/auditLog.ts) | The security trail: `record(c, event, tx)` inside the change's transaction, `recordFailure(c, event)` for refused attempts (limited per client; what is left out reaches the application log only, and one entry says so), each entry also logged after commit with ids, codes and types only. See [10 › Audit log](10-auth.md#audit-log). Core file (in `shared/`). |
+| `RateLimiter` | [`shared/backend/src/api/utils/rateLimiter.ts`](../shared/backend/src/api/utils/rateLimiter.ts) | In-memory fixed-window counter per key: `isLimited` + `hit` (or `tryHit`) in one synchronous step, `release` / `clear` to take attempts back, `retryAfterSeconds` for `Retry-After`; expired windows purged, at most `maxKeys` (100 000) keys. Key clients with `getClientKey(c)`, and skip a per-client limit when it is `null` (the address is unknown). Behind every limit of the auth routes (login, codes, current passwords, reset links, sign-ups, …). Core file (in `shared/`). |
 | `SecurityHeaders` | [`shared/backend/src/api/utils/securityHeaders.ts`](../shared/backend/src/api/utils/securityHeaders.ts) | `BASE` headers and `API_CSP`, added to every API response by `SecurityHeaders.middleware()` (the first middleware in `API.init`); a header the route set itself wins. See [14 › Security headers](14-deployment.md#security-headers). Core file (in `shared/`). |
 | `Utils` | [`shared/backend/src/utils/index.ts`](../shared/backend/src/utils/index.ts) | `getRandomU32`, `splitNTimes(Reverse)`, `mergeObjects`, `sleep`, `ensureDirectoryExists`, `asExact`. Core file (in `shared/`). |
 | Shared models | [`src/api/utils/shared-models/`](../templates/backend-service/src/api/utils/shared-models/) | `UserDataPolicies.Username` / `.Password` / `.isCommonPassword` (with `commonPasswords.ts`), `UserAccountSettings.Roles` / `.Role`, `ApiHelperModels.ListAll.Query` / `.QueryWithSearch` (limit/offset/order paging). |

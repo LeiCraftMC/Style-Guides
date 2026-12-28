@@ -30,7 +30,7 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `DB_MIGRATION_DIR` | string | `./drizzle/migrations` | where `DB.init` reads them; the Docker images set the absolute in-image path |
 | `LOG_DIR` | string | `./data/logs` | task log files go to `<LOG_DIR>/tasks/` |
 | `CONFIG_BASE_DIR` | string | `./config` | writable dir for runtime artifacts (initial-admin reset URL) |
-| `APP_URL` | string | — (**required**) | frontend URL: CORS origin, reset links |
+| `APP_URL` | string | — (**required**) | frontend URL: CORS origin, the links in mails, the callback URLs of sign-in providers |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURE` | string / number / boolean | optional | email is disabled while `SMTP_HOST` is unset |
 | `AUTH_LOCAL_LOGIN` | boolean | `true` | password sign-in, and with it sign-ups, invitations and password links; `false` leaves passkeys and providers, and setting it back is the way in when a provider fails ([10](10-auth.md#turning-password-sign-in-off)) |
 | `AUTH_REGISTRATION` | `closed` / `approval` / `open` | `closed` | who creates accounts; both sign-up modes need email, without it the mode is `closed` ([10](10-auth.md#registration)) |
@@ -42,7 +42,8 @@ The backend-service template's keys (the schema in `src/utils/config.ts` is the 
 | `AUTH_OIDC_ISSUER`, `AUTH_OIDC_CLIENT_ID`, `AUTH_OIDC_CLIENT_SECRET` | string | optional | one OpenID Connect provider; `CLIENT_ID` is needed with `ISSUER` ([10](10-auth.md#sign-in-with-a-provider)) |
 | `AUTH_OIDC_ID`, `AUTH_OIDC_NAME` | string | `oidc`, `Single Sign-On` | its id, in the callback URL `<APP_URL>/oidc/callback/<id>`, and the name on its button |
 | `AUTH_OIDC_SCOPES` | string (space- or comma-separated) | `openid profile email` | `openid` is always asked for |
-| `AUTH_OIDC_CREATE_USERS`, `AUTH_OIDC_LINK_BY_EMAIL`, `AUTH_OIDC_SYNC_PROFILE` | boolean | `false` | create accounts; link an account by its verified email; keep the profile in step |
+| `AUTH_OIDC_CREATE_USERS`, `AUTH_OIDC_LINK_BY_EMAIL`, `AUTH_OIDC_SYNC_PROFILE` | boolean | `false` | create accounts; link an account by an email address both sides verified (or an admin entered on the account's side); keep the display name and email in step |
+| `AUTH_OIDC_SYNC_USERNAME` | boolean | `false` | with `AUTH_OIDC_SYNC_PROFILE`, keep the username in step too; set without it, the server doesn't start |
 | `AUTH_OIDC_EMAIL_DOMAINS` | string[] (comma-separated) | optional | create accounts only for verified addresses at these domains |
 | `AUTH_OIDC_ROLE_ATTRIBUTE_PATH` | string (JMESPath) | optional | the role from the claims, like Grafana's `role_attribute_path` |
 | `AUTH_OIDC_ROLE_ATTRIBUTE_STRICT`, `AUTH_OIDC_SKIP_ROLE_SYNC` | boolean | `false` | refuse a sign-in that gets no role; give only new accounts their role |
@@ -60,7 +61,8 @@ server start. The standalone `nuxt-app` has no `ConfigHandler`; it reads
 base URL including the version prefix (default `http://localhost:12500/v1`) — the API client uses
 it verbatim.
 
-The backend template's [`example.env`](../templates/backend-service/example.env):
+The first part of the backend template's
+[`example.env`](../templates/backend-service/example.env); the audit log and sign-in settings follow:
 
 ```
 APPPREFIX_LOG_LEVEL=info
@@ -95,7 +97,7 @@ Always provide an `example.env` with every variable documented. The real `.env` 
 
 [`shared/backend/src/utils/config.ts`](../shared/backend/src/utils/config.ts) declares, coerces,
 and validates the env vars with Zod. Each key is built with `CS` and then marked `.default(value)`,
-`.optional()`, or neither (= required). From the template:
+`.optional()`, or neither (= required). From the template (trimmed):
 
 ```ts
 export class ConfigHandler {
@@ -144,6 +146,7 @@ Builders:
 | Builder | Zod | Parses |
 | --- | --- | --- |
 | `CS.string()` | `z.string()` | the raw value |
+| `CS.secret(minLength?)` | `z.string().min(…)` | a key or password of at least `minLength` (32) characters |
 | `CS.number()` | `z.coerce.number()` | `"12500"` → `12500` |
 | `CS.boolean()` | `z.union([z.boolean(), …])` | see the boolean rule below |
 | `CS.enum([...])` | `z.enum([...])` | one of the listed values, **case-sensitive** (`INFO` fails) |

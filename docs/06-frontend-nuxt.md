@@ -6,7 +6,8 @@ There are three Nuxt shapes, each with a template:
   separate backend-service over HTTP.
 - **Full-stack app** — [`templates/fullstack-nuxt-app/`](../templates/fullstack-nuxt-app/) (port
   12520), Hono API mounted inside Nitro. Its `app/` directory is identical to the standalone one
-  except `composables/updateAPIClient.ts`.
+  except `composables/updateAPIClient.ts` and the generated `api-client/`, which each template
+  generates from its own API.
 - **Static site** — [`templates/static-site/`](../templates/static-site/) (12530) and
   [`templates/static-site-with-docs/`](../templates/static-site-with-docs/) (12531). No API, no
   auth. See [Static content sites](#static-content-sites).
@@ -326,12 +327,15 @@ app/
     client.gen.ts  sdk.gen.ts  types.gen.ts  zod.gen.ts  index.ts  client/  core/
   components/
     Gravatar.vue                  # <Gravatar>
-    dashboard/                    # <DashboardPageHeader> <DashboardPageBody> <DashboardModal>
-                                  # <DashboardDeleteModal> <DashboardDataTable> <DashboardUserMenu>
-                                  # <DashboardAuditLogTable>
+    auth/SecondFactorStep.vue     # <AuthSecondFactorStep>: the second sign-in step
+    auth/NewAccountForm.vue       # <AuthNewAccountForm>: for a sign-up link or an invitation
+    dashboard/                    # <DashboardPageHeader> <DashboardPageBody> <DashboardSectionCard>
+                                  # <DashboardStatCard> <DashboardModal> <DashboardDeleteModal>
+                                  # <DashboardDataTable> <DashboardUserMenu> <DashboardAuditLogTable>
     dashboard/admin/              # <DashboardAdminUserActions> <DashboardAdminLinkModal>
-    dashboard/settings/           # <DashboardSettingsTwoFactorCard>
+    dashboard/settings/           # <DashboardSettingsTwoFactorCard> <DashboardSettingsProvidersCard>
     dashboard/SecondFactorModal.vue  # <DashboardSecondFactorModal>, see useSecondFactorConfirmation
+    dashboard/PasswordModal.vue   # <DashboardPasswordModal>, see useCurrentPassword
     form/DateRangePicker.vue      # <FormDateRangePicker>
     form/Altcha.vue               # <FormAltcha>: the sign-up bot check (a web component)
     img/{AppLogo,AppIcon}.vue     # <ImgAppLogo> <ImgAppIcon>
@@ -341,14 +345,20 @@ app/
     useAPI.ts  updateAPIClient.ts  useAppCookies.ts  useRuntimeAppConfigs.ts
     useAwaitedComputed.ts  usePageSeo.ts  useSubrouterInjectedData.ts
     useSubrouterPathDynamics.ts  useDefaultOnFormError.ts  useGravatarURL.ts  useAuthMethods.ts
+    useSignIn.ts                     # finish a sign-in, keep a new token, sign out, sign in again
     useSecondFactorConfirmation.ts   # "sudo mode": asks for the second factor before sensitive actions
+    useCurrentPassword.ts            # the second factor, then the current password, before a change
     usePasskeys.ts                   # passkeys in the browser (@simplewebauthn/browser)
+    useOIDC.ts                       # sign in with, or link, a provider
+    useLinkToken.ts                  # the token of an emailed link, read after mount
+    usePageInRange.ts                # a paged list goes to its last page when it got shorter
   layouts/{default,auth,onboarding,dashboard}.vue
   middleware/{auth.global,rewrites.global}.ts
   pages/
     index.vue  welcome.vue  invitation.vue
     auth/{login,signup,forgot-password,reset-password}.vue
-    confirm/{signup,email}.vue    # pages behind email links: confirm with a click
+    confirm/{signup,email}.vue    # behind emailed links: finish a sign-up, confirm an address
+    oidc/callback/[provider].vue  # where a provider sends the browser back
     dashboard/
       index.vue
       settings.vue                # parent route: toolbar + <NuxtPage />
@@ -361,15 +371,33 @@ app/
       admin/invitations.vue
       admin/signups.vue
       admin/audit-log.vue
-  utils/{abstractStore,accountRules,auditLog,routeMatcher,types,format,roles,url,userAgent}.ts
+  utils/
+    abstractStore.ts  accountRules.ts  auditLog.ts  format.ts  roles.ts  url.ts  userAgent.ts
+    routeMatcher.ts
+    routeGuard.ts                 # the route guard's decisions, as plain functions
+    safeRedirectPath.ts           # keep a return target on this site; build the login link
+    secondFactorConfirmation.ts   # recognise the API's 403s that ask to confirm; retry once
+    oneAtATime.ts                 # ignore a second call while the first is running
+    changedFields.ts              # send only the fields of a form that were edited
+    linkToken.ts                  # read an emailed link's token from the fragment (or the query)
+    types.ts                      # API type aliases every project needs
+    featureTypes.ts               # API type aliases of the optional features
 public/{favicon.ico, robots.txt, static/logo/icon.{svg,png}, static/utils/sitemap.xml}
 ```
 
 The canonical copies of the core files live under
 [`shared/frontend/app/`](../shared/frontend/app/) in the same layout (copy
-`shared/frontend/app/composables/useAPI.ts` to `app/composables/useAPI.ts`, etc.). Pages, layouts,
-`dashboard/UserMenu.vue`, `Gravatar.vue`, `img/`, `layout/`, `useDefaultOnFormError`,
-`useGravatarURL` and `utils/{types,format,roles,url}.ts` are template-only — copy them from
+`shared/frontend/app/composables/useAPI.ts` to `app/composables/useAPI.ts`, etc.): the stores, the
+route guard (`auth.global.ts` with `utils/routeGuard.ts`), `useAPI`, `useAppCookies` and the other
+generic composables, `utils/{abstractStore,routeMatcher,safeRedirectPath,types}.ts`, the dashboard
+building blocks and the theme ([`shared/README.md`](../shared/README.md) lists them). The features
+are template-only: pages, layouts, the sign-in, account and admin components (`auth/`,
+`dashboard/admin/`, `dashboard/settings/`, `UserMenu`, `AuditLogTable`, `PasswordModal`,
+`SecondFactorModal`), `Gravatar.vue`, `img/`, `layout/`, `form/Altcha.vue`, the composables for
+signing in and second factors (`useSignIn`, `useOIDC`, `usePasskeys`, `useCurrentPassword`,
+`useSecondFactorConfirmation`, `useLinkToken`, `useAuthMethods`), `usePageInRange`,
+`useDefaultOnFormError`, `useGravatarURL` and the other `utils/` (`featureTypes`, `secondFactorConfirmation`, `oneAtATime`,
+`changedFields`, `linkToken`, `auditLog`, `accountRules`, `format`, `roles`, `url`, `userAgent`) — copy them from
 [`templates/nuxt-app/app/`](../templates/nuxt-app/app/).
 
 - **Components** are PascalCase, grouped by domain folder, and used by Nuxt's auto-import name:
@@ -414,16 +442,17 @@ static-site-with-docs sets `noUnusedImports`/`noUnusedVariables` to `"off"` for 
 
 ## What the templates ship
 
-Both app templates ship a complete app shell (mirrors the template README's "Frontend" section).
-Delete whatever your project doesn't need.
+Both app templates ship a complete app shell. Delete whatever your project doesn't need.
 
 | Route | Layout | What it is |
 | --- | --- | --- |
 | `/` | `default` | Marketing landing page (hero, features, how-it-works, CTA) |
 | `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` | `auth` | Login and password reset |
-| `/auth/signup` | `auth` | Sign-up, while registration isn't `closed` ([10 › Registration](10-auth.md#registration)); says so otherwise |
-| `/confirm/signup`, `/confirm/email` | `auth` | Confirm a sign-up or an email address (`?token=…`) |
-| `/invitation` | `auth` | Accept an admin's invitation (`?token=…`) |
+| `/auth/signup` | `auth` | Sign up with an email address, while registration isn't `closed` ([10 › Registration](10-auth.md#registration)); says so otherwise |
+| `/confirm/signup` | `auth` | Finish a sign-up, behind the mailed link (`#token=…`, [10 › Links with a token](10-auth.md#links-with-a-token)): username, display name, password |
+| `/confirm/email` | `auth` | Confirm an email address with a click (`#token=…`) |
+| `/invitation` | `auth` | Accept an admin's invitation (`#token=…`) |
+| `/oidc/callback/<provider>` | `auth` | Where a provider sends the browser back, to finish a sign-in or a link ([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)) |
 | `/welcome` | `onboarding` | One-time onboarding after the first login |
 | `/dashboard` | `dashboard` | Overview (stat cards, quick actions) |
 | `/dashboard/settings`, `/dashboard/settings/security` | `dashboard` | Profile, email verification and a pending address; password, two-factor, sessions + account deletion |
@@ -437,7 +466,8 @@ Trimming it down:
 
 - **Everything behind login (no public landing page):** set `PROTECTED_PREFIXES = ["/"]` and
   `HOME_ROUTE = "/"` in the guard, and replace `pages/index.vue` with your app's home (for example
-  the dashboard overview).
+  the dashboard overview). The login pages and those that emailed links and providers open stay
+  reachable.
 - **Internal-only (no public site at all):** do the above, or keep `HOME_ROUTE = "/dashboard"` and
   make `pages/index.vue` a `layout: false` page that redirects there. Then delete
   `layouts/default.vue` and `components/layout/` and drop `LayoutHeader` / `LayoutFooter` from
@@ -460,19 +490,37 @@ Trimming it down:
 
   Set `public/robots.txt` to `Disallow: /`, drop its `sitemap:` line and delete
   `public/static/utils/sitemap.xml`.
-- **No dashboard:** delete `layouts/dashboard.vue`, `pages/dashboard/` and `components/dashboard/`,
-  remove the Dashboard links from `components/layout/Header.vue` and `Footer.vue`, and point
-  `PROTECTED_PREFIXES` at your protected pages.
-- **No onboarding:** set `REQUIRE_ONBOARDING = false`, or delete `pages/welcome.vue`,
-  `layouts/onboarding.vue`, `composables/stores/useOnboardingStore.ts` and the onboarding block in
-  the guard.
-- **No sign-up:** registration is `closed` by default, which hides the link and the admin page's
-  menu entry. To drop the code too, delete `pages/auth/signup.vue`, `pages/confirm/signup.vue`,
-  `pages/dashboard/admin/signups.vue`, their entries in `pages/auth/login.vue` and
-  `layouts/dashboard.vue`, and the backend's `routes/auth/signup/` and `routes/admin/signups/` with their tests.
-- **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/`,
-  `components/dashboard/AuditLogTable.vue`, the Admin group in `layouts/dashboard.vue` and the
-  "Manage Users" entry in `components/dashboard/UserMenu.vue`.
+- **No dashboard overview:** delete `pages/dashboard/index.vue` and, without API keys,
+  `pages/dashboard/apikeys/`. Then point what refers to them at your app's home (search for
+  `/dashboard"` and `/dashboard/apikeys`): `HOME_ROUTE` in the guard, the menu in
+  `layouts/dashboard.vue`, the links in `components/layout/`, `pages/index.vue` and
+  `pages/welcome.vue`, and the redirects after a sign-in. Keep the settings pages, the layout and
+  `components/dashboard/`: people change their password and set up or confirm a second factor
+  there, and the guard sends sessions there that must. Only an app without accounts deletes all of
+  it, together with the sign-in, the guard, `useCurrentPassword.ts` and
+  `useSecondFactorConfirmation.ts`.
+- **No onboarding:** set `REQUIRE_ONBOARDING = false` in the guard. To drop the code too, delete
+  `pages/welcome.vue`, `layouts/onboarding.vue` and `composables/stores/useOnboardingStore.ts`, and
+  take its import and the two `clear()` calls out of `composables/useSignIn.ts`.
+- **No sign-up:** registration is `closed` by default, which refuses sign-ups and hides the link and
+  the admin page's menu entry. To drop the code too:
+  - In the frontend, delete `pages/auth/signup.vue`, `pages/confirm/signup.vue`,
+    `pages/dashboard/admin/signups.vue` and the bot check (`components/form/Altcha.vue`, the `altcha`
+    dependency and the `isCustomElement` line in `nuxt.config.ts`). Take out the link in
+    `pages/auth/login.vue`, the entry in `layouts/dashboard.vue`, `Signup`, `SignupListQuery` and
+    `SignupInfo` in `utils/featureTypes.ts`, and the `AuthNewAccountForm` test in
+    `tests/account-rules.test.ts`. `components/auth/NewAccountForm.vue` stays: invitations use it.
+  - In the backend, delete `routes/auth/signup/`, `routes/admin/signups/` and
+    `tests/registration.test.ts`. Take out their lines in `routes/auth/index.ts` and
+    `routes/admin/index.ts`, `/v1/auth/signup` in `middleware/auth.ts`, the tables `signup_links`
+    and `signups` (`db/schema.ts`, `db/index.ts`) with their clean-up in `utils/housekeeping.ts`,
+    `findSignupLink`, `awaitingApproval` and `dropSignup` (with its calls) in
+    `utils/registration.ts`, and the sign-up mails in `utils/email.ts`. The rest of `utils/registration.ts` stays: `GET /auth/methods` and changes of
+    an email address use it.
+- **No admin area:** delete `pages/dashboard/admin/`, `components/dashboard/admin/` and
+  `components/dashboard/AuditLogTable.vue`, and take out the Admin group in `layouts/dashboard.vue`
+  and the "Manage Users" entries in `components/dashboard/UserMenu.vue` and
+  `pages/dashboard/index.vue`.
 
 Placeholders to replace: `ProjectName` (texts, SEO titles, `img/AppLogo.vue`), `<PREFIX>` (session
 cookie name in `composables/useAppCookies.ts`), the links in `components/layout/Footer.vue`, and the
@@ -494,92 +542,97 @@ export default defineNuxtRouteMiddleware((to) => {
 ```
 
 [`auth.global.ts`](../shared/frontend/app/middleware/auth.global.ts) is a session-aware guard
-driven by the user store. Tune the constants per project:
+driven by the user store. Where a navigation goes is decided by the plain functions in
+[`utils/routeGuard.ts`](../shared/frontend/app/utils/routeGuard.ts), `routeAccess(path, settings)`
+and `routeGuardRedirect(to, user, settings)`, which `tests/route-guard.test.ts` checks without Nuxt;
+the middleware loads the user and follows the redirect. Copy both files, with
+`utils/safeRedirectPath.ts` and `utils/routeMatcher.ts`, which they import, and tune the constants
+per project:
 
 ```ts
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
+import {
+	type RouteGuardSettings,
+	type RouteGuardUser,
+	routeAccess,
+	routeGuardRedirect,
+} from "~/utils/routeGuard";
 
 const HOME_ROUTE = "/dashboard";
 const PROTECTED_PREFIXES = ["/dashboard"];
 const ADMIN_PREFIXES = ["/dashboard/admin"];
 const PUBLIC_ROUTES: string[] = [];
 const ONBOARDING_ROUTE = "/welcome";
+const PASSWORD_CHANGE_ROUTE = "/dashboard/settings/security";
+const SECOND_FACTOR_SETUP_ROUTE = "/dashboard/settings/security";
 const REQUIRE_ONBOARDING = true;
 
-function hasPrefix(path: string, prefixes: string[]) {
-	return prefixes.some(
-		(prefix) => prefix === "/" || path === prefix || path.startsWith(`${prefix}/`),
-	);
-}
+const SETTINGS: RouteGuardSettings = {
+	homeRoute: HOME_ROUTE,
+	protectedPrefixes: PROTECTED_PREFIXES,
+	// … the other constants
+};
 
 export default defineNuxtRouteMiddleware(async (to) => {
-	const sessionToken = useAppCookies().sessionToken;
-	const token = sessionToken.get().value;
+	const cookies = useAppCookies();
 	const store = useUserInfoStore();
 
-	if (hasPrefix(to.path, ["/auth"])) {
-		if (!token) return;
-		if (store.isValid(await store.use())) return navigateTo(HOME_ROUTE);
-
-		// Token exists but is invalid or expired: clear it and stay on the auth page.
-		sessionToken.set(null);
-		return;
+	// With a session cookie, load the user here, once, so the layout and the page don't both
+	// request it at the same time (on public pages too, for the header).
+	let user: RouteGuardUser | null = null;
+	const access = routeAccess(to.path, SETTINGS);
+	const token = cookies.sessionToken.get().value;
+	if (!token) {
+		// The session ended (in another tab, say): the header must not go on showing its user.
+		await store.clear();
+	} else {
+		const loaded = await store.use();
+		if (store.isValid(loaded)) {
+			user = loaded.value;
+		} else if (store.loadFailed.value) {
+			// The API is down, say: nobody knows whether the session is over, so it stays.
+			if (access === "protected") return abortNavigation(createError({ statusCode: 503 /* … */ }));
+		} else if (access !== "public" && cookies.sessionToken.get().value === token) {
+			// The API doesn't take the token (expired, or ended elsewhere): drop it, unless the session
+			// got a new one meanwhile.
+			await cookies.sessionToken.set(null);
+			await cookies.sessionRemember.set(null);
+		}
 	}
 
-	if (
-		!hasPrefix(to.path, [...PROTECTED_PREFIXES, ONBOARDING_ROUTE]) ||
-		SimpleRouteMatcher.match(to.path, PUBLIC_ROUTES)
-	) {
-		// Public page. With a session, load the user here, once, so the layout and the page don't
-		// both request it at the same time.
-		if (token) await store.use();
-		return;
-	}
-
-	const loginRoute = `/auth/login?url=${encodeURIComponent(to.fullPath)}`;
-	if (!token) return navigateTo(loginRoute);
-
-	const user = await store.use();
-	if (!store.isValid(user)) {
-		sessionToken.set(null);
-		return navigateTo(loginRoute);
-	}
-
-	// First-login gate. `/welcome` itself is excluded so it never redirect-loops; the welcome
-	// page marks onboarding complete when the user finishes or skips it. Only an explicit `false`
-	// gates: a backend that doesn't send the flag (older, or unreadable preference) skips the gate
-	// instead of sending every user to `/welcome`.
-	if (
-		REQUIRE_ONBOARDING &&
-		to.path !== ONBOARDING_ROUTE &&
-		user.value.onboarding_completed === false
-	) {
-		return navigateTo({ path: ONBOARDING_ROUTE, query: { url: to.fullPath } });
-	}
-
-	if (hasPrefix(to.path, ADMIN_PREFIXES) && user.value.role !== "admin") {
-		return navigateTo(HOME_ROUTE);
-	}
+	const redirect = routeGuardRedirect(to, user, SETTINGS);
+	if (redirect !== null) return navigateTo(redirect);
 });
 ```
 
 - **`/auth/*`** is for signed-out users: a valid session is sent on to `HOME_ROUTE`; a stale token
-  is cleared and the user stays on the auth page.
+  is cleared and the user stays on the auth page. It is checked first, so
+  `PROTECTED_PREFIXES = ["/"]` leaves it reachable.
 - **`PROTECTED_PREFIXES`** (and `ONBOARDING_ROUTE`) need a valid session, else
-  `/auth/login?url=<fullPath>`. Everything else (landing, marketing pages) is public; with a
-  session cookie the guard still loads the user there, so the header and the page share it.
-- **`PUBLIC_ROUTES`** are exceptions inside a protected prefix, matched with
+  `/auth/login?url=<fullPath>` (without the fragment). Everything else (landing, marketing pages) is
+  public; with a session cookie the guard still loads the user there, so the header and the page
+  share it.
+- **When the account can't be loaded** for another reason than a 401, the cookies stay and a protected
+  page answers with a 503 error page
+  ([10 › Frontend session handling](10-auth.md#frontend-session-handling)).
+- **`PUBLIC_ROUTES`** are public pages of your own inside a protected prefix, matched with
   [`SimpleRouteMatcher`](../shared/frontend/app/utils/routeMatcher.ts) (`[param]` segments work:
-  `"/dashboard/share/[id]"`).
+  `"/dashboard/share/[id]"`). The pages that emailed links and providers open (`/invitation`,
+  `/confirm/*`, `/oidc/callback/*`) are public whatever you set.
+- **Restricted sessions:** a session signed in with a temporary password stays on
+  `PASSWORD_CHANGE_ROUTE`, one that must set up a second factor on `SECOND_FACTOR_SETUP_ROUTE`,
+  until that is done. No other rule applies there, so the onboarding gate can't send it away and
+  back.
 - **Onboarding gate:** with `REQUIRE_ONBOARDING`, signed-in users whose `GET /account` says
   `onboarding_completed: false` are sent to `/welcome` first (`/welcome` itself is excluded, so it
   never loops), with the page they asked for in `?url=`: finishing or skipping the welcome page
-  continues there (`safeRedirectPath`). A missing flag skips the gate, so deploy the backend before
-  the frontend.
+  continues there (`safeRedirectPath`). A missing flag skips the gate.
 - **Admin gate:** `ADMIN_PREFIXES` additionally need `role === "admin"`, else `HOME_ROUTE`. This is
   UX only — the backend enforces roles (see [10](10-auth.md)).
-- **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (`hasPrefix` treats `"/"` as
-  match-all) and `HOME_ROUTE = "/"`; list any public pages in `PUBLIC_ROUTES`.
+- **Everything behind login:** `PROTECTED_PREFIXES = ["/"]` (a `"/"` prefix matches every path)
+  and `HOME_ROUTE = "/"`, nothing else.
+
+The order of the checks is in [10 › Route guard](10-auth.md#route-guard-authglobalts).
 
 The login page follows `?url=` only for internal paths (`/…`, not `//…`) and defaults to
 `/dashboard`. Sign-up lives at `/auth/signup`; the login page links to it only while registration
@@ -705,12 +758,12 @@ What the settings do:
   allows the service worker and the manifest as they are (`'self'`).
 - **Push notifications** are a later recipe.
 
-**Why 1.x:** that's what Delivr-Web and Iventworks run. 2.x (November 2026) imports
-`findPackageJSON` from `node:module`, which Bun doesn't have yet
-([oven-sh/bun#23898](https://github.com/oven-sh/bun/issues/23898)): Nuxt then doesn't start under
-`bun --bun`. Move to 2.x once Bun has it: `workbox` becomes `generateSW`, and 2.x also keeps an
-install offer that comes before the app has loaded. Don't name the options file `pwa.config.ts`:
-2.x loads that file instead of the options in `nuxt.config.ts`, without the module's Nuxt defaults.
+**Why 1.x:** 2.x (November 2026) imports `findPackageJSON` from `node:module`, which Bun doesn't
+have yet ([oven-sh/bun#23898](https://github.com/oven-sh/bun/issues/23898)): Nuxt then doesn't
+start under `bun --bun`. Move to 2.x once Bun has it: `workbox` becomes `generateSW`, and 2.x also
+keeps an install offer that comes before the app has loaded. Don't name the options file
+`pwa.config.ts`: 2.x loads that file instead of the options in `nuxt.config.ts`, without the
+module's Nuxt defaults.
 
 ## Type checking
 
@@ -951,7 +1004,8 @@ It is `static-site` plus:
 - [ ] Server preset from the build script (`--preset bun`); static sites `nitro.preset: "static"`.
 - [ ] Public URLs via `runtimeConfig.public` + `useRuntimeAppConfigs`; the right `updateAPIClient`
       variant for the shape (`apiUrl` verbatim with the version prefix, or `<origin>/api/v1`).
-- [ ] `auth.global.ts` constants tuned; `rewrites.global.ts` in `app/middleware/`.
+- [ ] `auth.global.ts` constants tuned, with `utils/routeGuard.ts` beside it; `rewrites.global.ts`
+      in `app/middleware/`.
 - [ ] Unused template routes, layouts and components deleted; placeholders replaced.
 - [ ] Components used by auto-import names; stores imported explicitly from `composables/stores/`.
 - [ ] No `biome --unsafe` fixes on `.vue` files.

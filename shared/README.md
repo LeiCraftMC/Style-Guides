@@ -3,6 +3,9 @@
 This directory holds **verbatim copies of the core files from [`templates/`](../templates/)** — the
 utilities and config that almost every project needs, so you can pull them into an existing repo
 without scaffolding a whole template. The templates are the source of truth; `shared/` mirrors them.
+`bun run test` at the repo root fails when a copy here no longer matches its template
+([`tests/mirrors.test.ts`](../tests/mirrors.test.ts); `config/` isn't compared: it holds a flat
+variant per template).
 
 > **These are snippets, not a published package.** See [Packages](#packages) below.
 
@@ -53,9 +56,11 @@ the template directly (see the links in [`docs/`](../docs/)).
 
 The guide repo type-checks `shared/backend/**` and `shared/cli/**` with `bun run typecheck`, except
 the files that import template modules `shared/` deliberately doesn't carry (DB schema, crypto, the
-API class): `backend/src/api/utils/authHandler.ts`, `backend/src/api/versions/v1/middleware/auth.ts`
-and `backend/tests/**` — they are type-checked in the templates. `shared/frontend/**` relies on Nuxt
-auto-imports and is checked inside the Nuxt templates.
+API class): `backend/src/api/utils/auditLog.ts`, `backend/src/api/utils/authHandler.ts`,
+`backend/src/api/versions/v1/middleware/auth.ts` and `backend/tests/**` — they are type-checked in
+the templates. `shared/frontend/**` relies on Nuxt auto-imports and is checked inside the Nuxt
+templates, except `chart/` and `pwa/`: no template carries them, so nothing type-checks or tests
+them here.
 
 ## backend/ (from `templates/backend-service`)
 
@@ -64,13 +69,13 @@ auto-imports and is checked inside the Nuxt templates.
 | `src/api/utils/api-res.ts` | The `{ success, code, message, data }` envelope: `APIResponse.*` helpers + `APIResponse.Schema/Utils/Types` Zod factories. |
 | `src/api/utils/specHelpers.ts` | `APIRouteSpec` (`authenticated`/`unauthenticated`/…) + `APIResponseSpec` — hono-openapi `describeRoute` wrappers. |
 | `src/api/utils/apiVersionRouter.ts` | `APIVersionRouter` base for mounting `/v{n}` routers with their OpenAPI config. |
-| `src/api/utils/auditLog.ts` | `AuditLog` — the security trail: `record(c, event, tx)` inside the change's transaction, `recordFailure(c, event)` for refused attempts (limited per client); each entry also goes to the log as one JSON line after commit. Needs the `audit_log` table. |
-| `src/api/utils/authHandler.ts` | Opaque bearer-token auth: `AuthUtils`, `SessionHandler`, `APIKeyHandler`, `AuthHandler` (+ `AuthContext` helpers). Sessions end after 7 idle days or 30 days in total. The write helpers run synchronously, so they stay inside `DB.transaction`. Needs the template's DB schema, `LCrypt` and `shared-models/accountData.ts`. |
-| `src/api/utils/clientIP.ts` | `getClientIP(c)`: the client IP from a trusted proxy's `X-Forwarded-For` (`API_TRUST_PROXY`), a `clientIP` env binding (full-stack bridge) or the Bun socket — `null` when unknown or loopback. `getClientRateLimitKey(ip)`: IPv4 as is, IPv6 by /64, the client key for `RateLimiter`. |
-| `src/api/utils/rateLimiter.ts` | `RateLimiter` — in-memory fixed-window counter per key: check and count in one synchronous step, take an attempt back, bounded memory. Used by login and password reset. |
+| `src/api/utils/auditLog.ts` | `AuditLog` — the security trail: `record(c, event, tx)` inside the change's transaction, `recordFailure(c, event)` for refused attempts (20 per client per 15 minutes, then only the first of each actor, action and target, at most 50 more; what is left out goes to the log only, and one `audit.failures_suppressed` entry says so); each entry also goes to the log as one JSON line of ids, codes and types after commit. Needs the `audit_log` table. |
+| `src/api/utils/authHandler.ts` | Opaque bearer-token auth: `AuthUtils`, `SessionHandler`, `APIKeyHandler`, `AuthHandler` (+ `AuthContext` helpers). Sessions end after 7 idle days or 30 days in total; `SessionHandler.rotateSession` gives one a new token and returns it (a table that references `sessions.id` needs `onUpdate: "cascade"`), `AuthHandler.isStillActive` checks a session or key again inside a transaction. The write helpers run synchronously, so they stay inside `DB.transaction`. Needs the template's DB schema, `LCrypt` and `shared-models/accountData.ts`. |
+| `src/api/utils/clientIP.ts` | `getClientIP(c)`: the client IP from a trusted proxy's `X-Forwarded-For` (`API_TRUST_PROXY`), a `clientIP` env binding (full-stack bridge) or the Bun socket — `null` when unknown or loopback. `getClientKey(c)`: the same as a key for `RateLimiter`, IPv4 as is, IPv6 by /64 (`getClientRateLimitKey(ip)` for a bare address); skip a per-client limit when it is `null`. `getClientNetwork(clientKey)`: the network, for limits that count its clients together; `getCoarseAddress(ip)`: the network for display. |
+| `src/api/utils/rateLimiter.ts` | `RateLimiter` — in-memory fixed-window counter per key: check and count in one synchronous step, take an attempt back, bounded memory. Behind every limit of the auth routes (login, codes, current passwords, reset links, sign-ups, …). |
 | `src/api/utils/securityHeaders.ts` | `SecurityHeaders` — the security headers and the API's Content-Security-Policy for every API response (`SecurityHeaders.middleware()`, first in `API.init`); a header the route set itself wins. |
-| `src/api/versions/v1/middleware/auth.ts` | `authMiddlewareV1` — resolves the `AuthContext`; public auth paths stay reachable with a stale token. |
-| `src/utils/config.ts` | `ConfigHandler` + the Zod `CS` builder (`CS.string()/number()/boolean()/enum()/array()`). Booleans: exactly `"true"`/`"false"` (case-sensitive) — anything else, including an empty value, fails at startup (enums too). An empty string, number or list counts as unset. |
+| `src/api/versions/v1/middleware/auth.ts` | `authMiddlewareV1` — resolves the `AuthContext`; public auth paths (whole path segments) stay reachable with a stale token. |
+| `src/utils/config.ts` | `ConfigHandler` + the Zod `CS` builder (`CS.string()/secret()/number()/boolean()/enum()/array()`). Booleans: exactly `"true"`/`"false"` (case-sensitive) — anything else, including an empty value, fails at startup (enums too). An empty string, number or list counts as unset. |
 | `src/utils/constants.ts` | `AppConstants` — app name, `APPPREFIX`/`appprefix`, default port, `BINARY_NAME`. |
 | `src/utils/logger.ts` | `Logger` — leveled logging with ISO timestamps. |
 | `src/utils/index.ts` | `Utils` — small helpers (`getRandomU32`, `splitNTimes`, `sleep`, `ensureDirectoryExists`, `mergeObjects`, …). |
@@ -82,17 +87,18 @@ auto-imports and is checked inside the Nuxt templates.
 
 | File | What it is |
 | --- | --- |
-| `app/composables/useAPI.ts` | The single gateway to the generated SDK — applies the session token, redirects to login on a missing cookie or any 401, never throws. |
+| `app/composables/useAPI.ts` | The single gateway to the generated SDK — applies the session token, redirects to login on a missing cookie or a 401, never throws. A 401 also clears both session cookies, unless they hold a newer token than the request was sent with. Needs `sessionRemember` in `useAppCookies.ts`, and `utils/safeRedirectPath.ts`. |
 | `app/composables/updateAPIClient.ts` | Standalone frontend (talks to a separately deployed backend): `baseURL = apiUrl` verbatim — the full base URL including the version prefix (e.g. `http://localhost:12500/v1`). |
-| `app/composables/updateAPIClient.fullstack.ts` | Full-stack variant: `baseURL = <appUrl>/api/v1` — copy it as `updateAPIClient.ts`. |
-| `app/composables/{useRuntimeAppConfigs,useAppCookies,useAwaitedComputed,usePageSeo}.ts` | Runtime config, session cookie, async `computed`, per-page SEO (+ JSON-LD). |
+| `app/composables/updateAPIClient.fullstack.ts` | Full-stack variant: `baseURL = <origin>/api/v1` (the page's origin in the browser, `appUrl` on the server) — copy it as `updateAPIClient.ts`. |
+| `app/composables/{useRuntimeAppConfigs,useAppCookies,useAwaitedComputed,usePageSeo}.ts` | Runtime config, the session cookie and its "Remember me" companion (`sessionRemember`), async `computed`, per-page SEO (+ JSON-LD). |
 | `app/composables/{useSubrouterInjectedData,useSubrouterPathDynamics}.ts` | Parent→child data + breadcrumbs/SEO/tabs for nested dashboard routes. |
 | `app/composables/stores/{useUserStore,useOnboardingStore}.ts` | `useUserInfoStore` (account) and the `/welcome` onboarding flag. |
-| `app/middleware/auth.global.ts` | The route guard — tune `HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `REQUIRE_ONBOARDING`. |
+| `app/middleware/auth.global.ts` | The route guard — tune `HOME_ROUTE`, `PROTECTED_PREFIXES`, `ADMIN_PREFIXES`, `PUBLIC_ROUTES`, `ONBOARDING_ROUTE`, `REQUIRE_ONBOARDING`, and the routes a restricted session stays on (`PASSWORD_CHANGE_ROUTE`, `SECOND_FACTOR_SETUP_ROUTE`). Needs `utils/routeGuard.ts`, `loadFailed` in `useUserStore.ts`, and `sessionRemember` in `useAppCookies.ts`. |
 | `app/middleware/rewrites.global.ts` | Trailing-slash stripper. |
+| `app/utils/routeGuard.ts` | `routeAccess` and `routeGuardRedirect`: the route guard's decisions as plain functions, which `auth.global.ts` imports and the templates' `tests/route-guard.test.ts` checks without Nuxt (docs/10 › Route guard (`auth.global.ts`)). Needs `utils/safeRedirectPath.ts` and `utils/routeMatcher.ts`. |
 | `app/utils/{abstractStore,routeMatcher}.ts` | SSR-safe stores over `useState`; `SimpleRouteMatcher`. |
-| `app/utils/safeRedirectPath.ts` | `safeRedirectPath(requested, fallback)` — keeps a post-login redirect on the app's own origin. |
-| `app/utils/types.ts` | API type aliases derived from the generated client (`UserInfo`, `APIKey`, `NewAPIKey`) + `UtilityTypes.SomePartial`. Imported by `useUserStore` and `useSubrouterInjectedData`; adapt the aliases to your API. |
+| `app/utils/safeRedirectPath.ts` | `safeRedirectPath(requested, fallback)` — keeps a post-login redirect on the app's own origin, also when parsing would turn the path into `//host`. `loginPathFor(fullPath)` — the login page that leads back to `fullPath` (`?url=`), without its fragment, which can hold an emailed link's token (`withoutFragment`). |
+| `app/utils/types.ts` | The core API type aliases derived from the generated client (`UserInfo`, `APIKey`, `NewAPIKey`, `LoginSession`) + `UtilityTypes.SomePartial`. Imported by `useUserStore` and `useSubrouterInjectedData`; adapt the aliases to your API. The aliases of the templates' optional features are in the template-only `app/utils/featureTypes.ts`. |
 | `app/components/dashboard/*.vue` | `DashboardPageHeader`, `DashboardPageBody`, `DashboardSectionCard`, `DashboardStatCard`, `DashboardModal`, `DashboardDeleteModal`, `DataTable` (see docs/15). |
 | `app/components/form/DateRangePicker.vue` | Date-range filter used by `DataTable`. |
 | `app/components/chart/{TimeSeries,Columns,Meter}.vue` | **Optional, unused by the templates** — `ChartTimeSeries`, `ChartColumns`, `ChartMeter`: inline-SVG charts for dashboards (docs/15 › Charts). Copy them when a dashboard needs them. |

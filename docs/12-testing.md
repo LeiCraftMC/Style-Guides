@@ -13,11 +13,23 @@ Test files are named `*.test.ts` and live in the project's root **`tests/`** dir
 helpers in `tests/helpers/`. Every template ships at least one test so `bun test` and the `tests/`
 type-check pass from day one.
 
+In this style-guide repo, `bun run test` at the root runs two tests of its own (the templates' own
+tests run inside each template):
+
+- `tests/mirrors.test.ts` fails when a copy no longer matches its original: `shared/` against the
+  templates; the full-stack template's API, frontend, generated API client, tests and scripts
+  against backend-service and nuxt-app; the CLI tool's compile script against backend-service. The
+  differences that are on purpose are listed in the test, each as the edit that turns the original
+  into the copy, with the reason.
+- `tests/messages.test.ts` fails when the frontend no longer recognises something the backend sends:
+  the two messages that ask for a second factor or a new sign-in, and the audit log's actions, which
+  each need a label in `app/utils/auditLog.ts`.
+
 | Template | Tests | Preload |
 | --- | --- | --- |
-| `backend-service` | `tests/{accounts,api-routes-v1,audit-log,email,foundations,invitations,local-login,oidc,passkeys,registration,security-notices,security-rules,two-factor}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport,passkey,oidc-provider}.ts` (`passkey.ts`: a software authenticator; `oidc-provider.ts`: an OpenID Connect provider on port 12540, with the providers in `oidc-providers.json`) | `bunfig.toml` → `tests/helpers/preload.ts` |
-| `fullstack-nuxt-app` | the same + `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | the same |
-| `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts` | none |
+| `backend-service` | `tests/{accounts,account-security,admin-actions,api-routes-v1,audit-log,bounded-store,email,foundations,invitations,local-login,oidc,passkeys,registration,second-factor-limits,security-notices,security-rules,two-factor}.test.ts` + `tests/helpers/{api,preload,seed,memory-transport,passkey,oidc-provider,accounts,second-factor}.ts` (`passkey.ts`: a software authenticator; `oidc-provider.ts`: an OpenID Connect provider on port 12540, with the providers in `oidc-providers.json`; `accounts.ts` and `second-factor.ts`: below) | `bunfig.toml` → `tests/helpers/preload.ts` |
+| `fullstack-nuxt-app` | copies of both: backend-service's tests and helpers (importing `../server/lib/`) + nuxt-app's | the same |
+| `nuxt-app` | `tests/{safe-redirect-path,audit-log-display,format,account-rules,link-token,route-guard,second-factor-confirmation,composables}.test.ts` + `tests/helpers/nuxt.ts` ([Frontend tests](#frontend-tests)) | none |
 | `static-site`, `cli-tool` | placeholder `tests/basic.test.ts` | none |
 | `static-site-with-docs` | placeholder `tests/basic.test.ts` + `tests/code-icons.test.ts` (code-block labels in `content/` map to Lucide icons) + `tests/docs-nav.test.ts` (`app/data/docs.ts` and the Markdown files in `content/docs/` list the same pages) | none |
 
@@ -74,8 +86,9 @@ afterAll(async () => {
 - `setTestEnv` points `DB_PATH`, `LOG_DIR`, and `CONFIG_BASE_DIR` into the temp directory and sets
   the rest of the config (docs enabled, SMTP pointed at `127.0.0.1:12587`).
 - The backend-service preload also calls `API.start(12500, "::")`, so stop a running `bun run dev`
-  on port 12500 before `bun test`. The full-stack preload does not start a server (the call is
-  commented out) — tests never need one, because requests go through `API.getApp()` in-process.
+  on port 12500 before `bun test`. Only the tests of `API.start()` need that server; all other
+  requests go through `API.getApp()` in-process, so the full-stack preload starts none (the call is
+  commented out).
 
 ## `makeAPIRequest`
 
@@ -85,7 +98,7 @@ afterAll(async () => {
 export async function makeAPIRequest<ReturnBody = any>(
 	path: string,
 	opts: {
-		method?: "GET" | "POST" | "PUT" | "DELETE";
+		method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 		authToken?: string;
 		body?: Record<string, any>;
 		expectedBodySchema?: ZodType<ReturnBody>;
@@ -183,6 +196,26 @@ Guidelines:
   validation errors (400).
 - The in-memory rate limiters (login, password reset) are module-level and persist for the whole
   run. Use a fresh `seedUser(...)` per rate-limit test, as the templates do.
+- `app.request()` carries no client address, and without one the routes skip their per-client limits
+  ([10 › Client address](10-auth.md#client-address)). A test that asserts such a limit sends from an
+  address of its own: `newClientIP()` and `post(path, body, { token, clientIP })` from
+  `tests/helpers/second-factor.ts` pass it as the `clientIP` env binding, as the full-stack bridge
+  does. So does a test that reads the audit entries of failures: their limit counts all requests
+  without an address as one client, for the whole run.
+- The [stores in memory](10-auth.md#state-in-memory) are shared by every test file of the run. Don't
+  fill one: it would push out the sign-ins of other tests. Test a limit on a store of the test's
+  own, as `tests/bounded-store.test.ts` does.
+- Writes that follow slow work check the session again
+  ([08 › Transaction boundaries](08-database.md#transaction-boundaries)).
+  `tests/helpers/accounts.ts` makes the slow work happen: `requestWithSlowBody(path, { token,
+  body }, meanwhile)` sends a body that arrives only when the API reads it, after the auth
+  middleware, and runs `meanwhile` (a sign-out, a role taken away) then; `whileHashing(meanwhile,
+  action)` runs `meanwhile` during the next password hash, `whileVerifying` during the next check of
+  a password.
+- `tests/helpers/second-factor.ts` covers the second-factor routes: TOTP codes (`totpCode`,
+  `wrongTotpCode`), `enableTotp` and `addPasskey` through the API (both return the rotated token),
+  `makeConfirmationStale`, `login`, `startSignIn`, `resetLink`, `endSession`, and `countStatuses`
+  for requests sent at once (`Promise.all`), which is how the tests check that a limit holds.
 - Tests share one DB per run. Don't depend on another file's rows; seed what you need.
 
 ## Email tests
@@ -233,7 +266,9 @@ on the network and its data, and could change it.
   a small server that plays the other side, so the client code stays as in production.
   [`tests/helpers/oidc-provider.ts`](../templates/backend-service/tests/helpers/oidc-provider.ts) is
   such a provider: `Bun.serve` on its own port, keys made at start, `authorize()` instead of a
-  browser at its login page.
+  browser at its login page. Its `MockAnswer` makes it misbehave on purpose: refuse, answer with an
+  error status, late, or with a body that never ends or breaks off. A timeout is tested with such an
+  answer while `AbortSignal.timeout` is shortened with `spyOn`.
 - **Plain requests** (a webhook out, a third-party API): the module fetches through a function the
   tests can swap:
 
@@ -266,12 +301,17 @@ try {
 
 ## Frontend tests
 
-The Nuxt templates' frontend tests are `tests/{safe-redirect-path,audit-log-display,format,account-rules}.test.ts`
-(nuxt-app, fullstack-nuxt-app), `tests/code-icons.test.ts` (static-site-with-docs) and the placeholder test
-(static-site); their `tsconfig/tsconfig.typecheck.json` type-checks `tests/`. Plain `bun test` has
-no Nuxt runtime (no auto-imports, `useState`, `useCookie`), so test framework-free code —
-`app/utils/*`, `app/data/*`, pure helpers — and import it explicitly
-(`safe-redirect-path.test.ts` imports `app/utils/safeRedirectPath.ts` this way):
+The frontend tests are those of the `nuxt-app` row above (nuxt-app, fullstack-nuxt-app),
+`tests/{code-icons,docs-nav}.test.ts` (static-site-with-docs) and the placeholder test
+(static-site); each template's `tsconfig/tsconfig.typecheck.json` type-checks `tests/`.
+
+Plain `bun test` has no Nuxt runtime (no auto-imports, `useState`, `useCookie`), so test
+framework-free code first — `app/utils/*`, `app/data/*`, pure helpers — and import it explicitly
+(`safe-redirect-path.test.ts` imports `app/utils/safeRedirectPath.ts` this way). Logic a composable
+or middleware needs goes into such a pure util for that reason: the route guard's decisions
+(`utils/routeGuard.ts`, tested in tables, including that every navigation settles within three
+redirects), the retry after a second-factor demand (`utils/secondFactorConfirmation.ts`), reading an
+emailed link's token (`utils/linkToken.ts`):
 
 ```ts
 import { describe, expect, test } from "bun:test";
@@ -286,9 +326,24 @@ describe("SimpleRouteMatcher", () => {
 });
 ```
 
-Composables and components that need the Nuxt runtime require `@nuxt/test-utils` (not set up in the
-templates). For end-to-end coverage, add Playwright if the project needs it; the guide does not
-mandate it.
+What only shows when a composable runs, such as which 401 ends the session or that a double click
+opens one prompt, is tested on the composable itself.
+[`tests/helpers/nuxt.ts`](../templates/nuxt-app/tests/helpers/nuxt.ts) runs the app's own files
+without Nuxt, and [`tests/composables.test.ts`](../templates/nuxt-app/tests/composables.test.ts)
+shows how:
+
+- `importComposable(name)` loads `app/composables/<name>.ts` as the browser build would
+  (`import.meta.client` is `true`) and returns the composable; `importFromApp(path)` returns any
+  module of the app, such as `middleware/auth.global`.
+- `provideGlobals({ … })` gives them the auto-imports they use as globals while the test file runs:
+  the real ones (`ref` from `vue`, the app's own utils) or fakes the test looks into (`useCookie`,
+  `navigateTo`).
+- Imports behind Nuxt's aliases (`~/…`, `@/…`, `#components`) are replaced with `mock.module`, before
+  the composable is imported.
+
+Components, and composables that need more of Nuxt than that, require `@nuxt/test-utils` (not set up
+in the templates). For end-to-end coverage, add Playwright if the project needs it; the guide does
+not mandate it.
 
 ## CLI tests
 
@@ -304,9 +359,9 @@ Test that shared policies and route models accept expected shapes and reject bad
 import { expect, test } from "bun:test";
 import { UserDataPolicies } from "../src/api/utils/shared-models/accountData";
 
-test("UserDataPolicies.Password rejects a weak password", () => {
-	expect(UserDataPolicies.Password.safeParse("password").success).toBe(false);
-	expect(UserDataPolicies.Password.safeParse("TestP@ssw0rd").success).toBe(true);
+test("UserDataPolicies.Password wants at least 15 characters", () => {
+	expect(UserDataPolicies.Password.safeParse("TestP@ssw0rd").success).toBe(false);
+	expect(UserDataPolicies.Password.safeParse("a long test passphrase").success).toBe(true);
 });
 ```
 
@@ -344,5 +399,6 @@ GitHub Actions has no built-in JUnit view, so its `ci.yml` runs plain `bun test`
 - [ ] `expectedBodySchema` validates response `data` with the route's model.
 - [ ] Rows come from `seedUser` / `seedSession`; rate-limit tests use fresh users.
 - [ ] Email tests inject the memory transport and call `EmailService.reset()` afterwards.
-- [ ] Frontend tests target framework-free code unless `@nuxt/test-utils` is set up.
+- [ ] Frontend tests target framework-free code, and composables through `tests/helpers/nuxt.ts`,
+  unless `@nuxt/test-utils` is set up.
 - [ ] Schema tests cover happy and error paths.

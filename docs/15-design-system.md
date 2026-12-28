@@ -149,7 +149,7 @@ The app templates ship four layouts
 | Layout | Used by | Shape |
 | --- | --- | --- |
 | `default` | `/`, `error.vue` | `div.main-bg-color.flex.min-h-screen.flex-col.text-slate-100` → `<LayoutHeader>` + `<UMain class="flex-1">` + `<LayoutFooter>` |
-| `auth` | `/auth/*` | `default` + loading bar + a `via-primary/5` gradient overlay; the page sits in a centered `UPageCard class="w-full max-w-md border-slate-800"` |
+| `auth` | `/auth/*`, `/confirm/*`, `/invitation`, `/oidc/callback/*` | `default` + loading bar + a `via-primary/5` gradient overlay; the page sits in a centered `UPageCard class="w-full max-w-md border-slate-800"` |
 | `onboarding` | `/welcome` | no header; centered `ImgAppLogo` (`mb-8 h-8`), a `max-w-2xl` column, and a one-line `UFooter class="bg-neutral-900"` |
 | `dashboard` | `/dashboard/**` | `UDashboardGroup` + sidebar (below) + loading bar |
 
@@ -307,8 +307,8 @@ dashboard shows numbers over time or usage.
 
 | Component | Use |
 | --- | --- |
-| `<ChartTimeSeries :points :label :unit :max :from :to :time-format :loading>` | One series over time, as a line with an area: a metric between 0 and `max` (default 100, `unit` `%`). The crosshair snaps to the nearest sample on hover and moves with the arrow keys, Home and End. A missing value (`null`) or a gap longer than 3× the usual interval breaks the line instead of joining it. |
-| `<ChartColumns :items :label :loading>` | One series of buckets (days, months): `items` are `{ key, label, value, title? }`. The scale rounds up to 1, 2 or 5 × 10ⁿ; each column is focusable and shows its exact value in a `UTooltip`. |
+| `<ChartTimeSeries :points :label :unit :max :from :to :time-format :loading>` | One series over time, as a line with an area: a metric between 0 and `max` (default 100, `unit` `%`). The crosshair snaps to the nearest sample on hover and moves with the arrow keys, Home and End; keyboard focus alone (`:focus-visible`, not a click) shows it at the latest sample. A missing value (`null`) or a gap longer than 3× the median interval (repeated timestamps don't count) breaks the line instead of joining it, and a sample alone between gaps is a dot. Dots, the end marker, the pointer, the keys, the accessible name and the screen-reader table use only the samples between `from` and `to` (default: the data's extent); without one the chart says "No data in this range yet". Time labels appear once the chart is mounted: the server renders them empty, the browser fills them in its own time zone, so there is no hydration mismatch. |
+| `<ChartColumns :items :label :loading>` | One series of buckets (days, months): `items` are `{ key, label, value, title? }`. The scale rounds up to 1, 2 or 5 × 10ⁿ, and each axis label stands under the centre of its column. The chart is one tab stop (a roving tabindex: the column focused last, at first the latest); ArrowLeft, ArrowRight, Home and End move between the columns, and the focused one shows its exact value in a `UTooltip` (the axis shortens numbers from 10,000 on). |
 | `<ChartMeter :label :value :detail :warn-at :critical-at>` | Usage from 0 to 100 %. The fill turns amber from `warnAt` (80) and red from `criticalAt` (90), and those states also show an icon and "High" / "Critical". |
 
 ```vue
@@ -329,9 +329,14 @@ The rules, for these components and any chart a project adds:
 - Grid lines `slate-800`, axis text `text-xs text-slate-500`; text never in the series color.
 - Every chart has a **readout on hover and keyboard focus** and the same data in an `sr-only`
   table, and a name (`role="img"` + `aria-label` with a summary, or `role="list"` / `role="meter"`).
+- Arrow keys, Home and End pressed with Alt, Ctrl, Meta or Shift stay the browser's (Alt+Left goes
+  back).
 - Severity (meters, status) is never shown by color alone: an icon and a word go with it.
 - `loading` dims the chart (`opacity-50`) instead of swapping it for a spinner, so the layout
   doesn't jump on refresh.
+- Minimum, maximum and latest value come from one loop over the data, never from
+  `Math.max(...values)`: spreading a long series overflows the call stack. The screen-reader table
+  is keyed by position, since two samples may share a timestamp.
 
 ### Data table
 
