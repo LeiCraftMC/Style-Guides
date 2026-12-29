@@ -30,7 +30,8 @@ export const users = sqliteTable(
 		// When the user proved they control `email` (an invitation or a confirmation link); null if
 		// they never did, e.g. an account an admin created.
 		email_verified_at: integer(),
-		// The address was entered by an admin (creating the account or changing it), not by the user.
+		// The address was entered by an admin (creating the account or changing it) or confirmed by one
+		// (POST /v1/admin/users/:userId/email/confirm), not by the user.
 		// With `email_verified_at`, it decides whether a provider may link to the account by email
 		// (docs/10 › Sign-in with a provider); a change by the user clears it.
 		email_set_by_admin: integer({ mode: "boolean" }).notNull().default(false),

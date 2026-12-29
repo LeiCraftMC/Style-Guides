@@ -59,6 +59,8 @@ export namespace AuditLog {
 		"user.password_link_revoke",
 		"user.password_set",
 		"user.two_factor_reset",
+		"user.email_confirm",
+		"user.oidc_unlink",
 		"user.delete",
 		"invitation.create",
 		"invitation.resend",

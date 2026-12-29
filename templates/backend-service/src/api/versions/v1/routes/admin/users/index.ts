@@ -132,8 +132,19 @@ function dependsOnPasskeys(user: DB.Models.User, tx: DrizzleDB) {
 	if (Passkeys.count(user.id, tx) === 0) return false;
 	if (user.has_password && AuthUtils.isLocalLoginEnabled()) return false;
 	if (OIDC.links(user.id, tx).some((link) => OIDC.providerOf(link) !== null)) return false;
-	const linksByEmail = user.email_verified_at !== null || user.email_set_by_admin;
-	return !(linksByEmail && OIDC.providers().some((provider) => provider.linkByEmail));
+	return !OIDC.canLinkByEmail(user);
+}
+
+/**
+ * Whether `link` is the user's last way to sign in. Other ways: a password (while password sign-in
+ * is on), a passkey, another configured provider they linked, or one that links them by email at
+ * their next sign-in, which none does for an account with a second factor.
+ */
+function dependsOnLink(user: DB.Models.User, link: DB.Models.OidcLink, tx: DrizzleDB) {
+	// A provider that is no longer configured signs nobody in.
+	if (OIDC.providerOf(link) === null) return false;
+	if (OIDC.canSignInWithout(user, { linkID: link.id }, tx)) return false;
+	return TwoFactor.isEnabled(user.id, tx) || !OIDC.canLinkByEmail(user);
 }
 
 /**
@@ -466,6 +477,7 @@ router.get(
 				recovery_codes_left: TwoFactor.recoveryCodesLeft(user.id),
 			},
 			providers: OIDC.links(user.id).map((link) => ({
+				id: link.id,
 				name: OIDC.providerOf(link)?.name ?? link.issuer,
 				email: link.email,
 				last_used_at: link.last_used_at,
@@ -981,6 +993,151 @@ router.post(
 				);
 			default:
 				return APIResponse.successNoData(c, "Two-factor authentication reset");
+		}
+	},
+);
+
+router.post(
+	"/:userId/email/confirm",
+
+	APIRouteSpec.authenticated({
+		summary: "Confirm the email address",
+		description:
+			"Say that the account's address is its user's, as if an admin had entered it: a provider with `linkByEmail` may then sign its owner in to this account. For an account that a provider refuses because nobody verified its address. The address stays unverified (`email_verified_at`), and nothing is sent. Needs a signed-in session (not an API key) and, when the admin has a second factor, one confirmed in the last 10 minutes. Not for the acting admin's own account.",
+		tags: [DOCS_TAGS.ADMIN_API.USERS],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.successNoData("Email address confirmed"),
+			APIResponseSpec.forbidden(
+				"Use a signed-in session for this / Confirm it's you with your second factor first",
+			),
+			APIResponseSpec.notFound("User not found"),
+			APIResponseSpec.conflict(
+				"Conflict: The account has another address now / The address is already confirmed / Your own account",
+			),
+		),
+	}),
+
+	zValidator("json", AdminUsersModel.ConfirmEmail.Body),
+
+	async (c) => {
+		const { email } = c.req.valid("json") as AdminUsersModel.ConfirmEmail.Body;
+
+		const unconfirmed = ActingAdmin.refuseUnconfirmed(c);
+		if (unconfirmed) return unconfirmed;
+		if (c.get("targetUser").id === ActingAdmin.userID(c)) {
+			return APIResponse.conflict(c, "Verify your own address in your account settings");
+		}
+
+		const outcome = DB.transaction((tx) => {
+			const user = targetUser(c, tx);
+			if (user instanceof Response) return user;
+
+			// The user may have changed it since the admin looked, to anything while email is off.
+			if (email.toLowerCase() !== user.email.toLowerCase()) return "other-address";
+			if (OIDC.hasConfirmedAddress(user)) return "already-confirmed";
+
+			tx
+				.update(DB.Tables.users)
+				.set({ email_set_by_admin: true })
+				.where(eq(DB.Tables.users.id, user.id))
+				.run();
+			AuditLog.record(
+				c,
+				{
+					action: "user.email_confirm",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { email: user.email },
+				},
+				tx,
+			);
+			return "confirmed";
+		});
+
+		if (outcome instanceof Response) return outcome;
+		switch (outcome) {
+			case "other-address":
+				return APIResponse.conflict(c, "The account has another email address now. Check that one.");
+			case "already-confirmed":
+				return APIResponse.conflict(c, "The address is already confirmed");
+			default:
+				return APIResponse.successNoData(c, "Email address confirmed");
+		}
+	},
+);
+
+router.delete(
+	"/:userId/oidc/:linkId",
+
+	APIRouteSpec.authenticated({
+		summary: "Unlink a provider",
+		description:
+			"Remove a user's link to a sign-in provider, end their sessions and cancel a pending change of their email address; the API keys stay. For a provider account that was made anew, whose old link stands in the way of the new one, or one that isn't the user's. Refused when it is the account's last way to sign in. Needs a signed-in session (not an API key) and, when the admin has a second factor, one confirmed in the last 10 minutes. Not for the acting admin's own account.",
+		tags: [DOCS_TAGS.ADMIN_API.USERS],
+
+		responses: APIResponseSpec.describeWithWrongInputs(
+			APIResponseSpec.successNoData("Provider unlinked"),
+			APIResponseSpec.forbidden(
+				"Use a signed-in session for this / Confirm it's you with your second factor first",
+			),
+			APIResponseSpec.notFound("User not found / Link not found"),
+			APIResponseSpec.conflict("Conflict: It is the account's only way to sign in / Your own account"),
+		),
+	}),
+
+	zValidator("param", AdminUsersModel.ProviderLink.Params),
+
+	async (c) => {
+		// @ts-ignore - hono-openapi does not type "param" yet
+		const { linkId } = c.req.valid("param") as AdminUsersModel.ProviderLink.Params;
+
+		const unconfirmed = ActingAdmin.refuseUnconfirmed(c);
+		if (unconfirmed) return unconfirmed;
+		if (c.get("targetUser").id === ActingAdmin.userID(c)) {
+			return APIResponse.conflict(c, "Unlink your own providers in your security settings");
+		}
+
+		const outcome = DB.transaction((tx) => {
+			const user = targetUser(c, tx);
+			if (user instanceof Response) return user;
+
+			const link = OIDC.links(user.id, tx).find((entry) => entry.id === linkId);
+			if (!link) return "not-found";
+			if (dependsOnLink(user, link, tx)) return "no-way-to-sign-in";
+
+			const provider = OIDC.providerOf(link);
+			const name = provider?.name ?? link.issuer;
+			tx.delete(DB.Tables.oidcLinks).where(eq(DB.Tables.oidcLinks.id, link.id)).run();
+			// Whoever signed in with it is out, also through an address they asked to change to.
+			const sessions = SessionHandler.inValidateAllSessionsForUser(user.id, tx);
+			Registration.cancelEmailChange(user.id, tx);
+
+			AuditLog.record(
+				c,
+				{
+					action: "user.oidc_unlink",
+					target: { type: "user", id: user.id, label: user.username },
+					details: { provider: provider?.id ?? null, name, sessions_ended: sessions },
+				},
+				tx,
+			);
+			EmailService.notifySecurityChange(user.id, { kind: "provider_removed", provider: name }, tx);
+			return "removed";
+		});
+
+		if (outcome instanceof Response) return outcome;
+		switch (outcome) {
+			case "not-found":
+				return APIResponse.notFound(c, "Link not found");
+			case "no-way-to-sign-in":
+				return APIResponse.conflict(
+					c,
+					AuthUtils.isLocalLoginEnabled()
+						? "This is the account's only way to sign in. Set a temporary password first, or send a password link and wait until it is used."
+						: "This is the account's only way to sign in. Password sign-in is off, so it first needs a passkey, another provider, or one that links it by its confirmed email address.",
+				);
+			default:
+				return APIResponse.successNoData(c, "Provider unlinked");
 		}
 	},
 );

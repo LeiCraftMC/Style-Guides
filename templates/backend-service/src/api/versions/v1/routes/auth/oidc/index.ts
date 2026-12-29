@@ -193,11 +193,10 @@ function signIn(
 			.where(eq(sql`lower(${users.email})`, identity.email))
 			.get();
 		if (match) {
-			// Only an address the owner proved (a confirmation link, an invitation) or an admin entered.
-			// Anyone can type in any other (a change while email is off), and nobody chose the first
-			// admin's placeholder: linking it would hand the account to whoever has that address at
-			// the provider.
-			if (match.email_verified_at === null && !match.email_set_by_admin) {
+			// Anyone can type in an address nobody confirmed (a change while email is off), and nobody
+			// chose the first admin's placeholder: linking it would hand the account to whoever has
+			// that address at the provider.
+			if (!OIDC.hasConfirmedAddress(match)) {
 				return { refused: "account_email_unverified", user: match } as const;
 			}
 			// The provider can't stand in for a second factor the owner set up: they link it themselves.

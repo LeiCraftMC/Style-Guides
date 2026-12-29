@@ -109,6 +109,7 @@ export namespace AdminUsersModel.Detail {
 		providers: z
 			.array(
 				z.object({
+					id: z.number().int().describe("The link's id"),
 					name: z.string().describe("The provider's name; its issuer once it is no longer configured"),
 					email: z.string().nullable(),
 					last_used_at: z.number().int().nullable(),
@@ -149,6 +150,18 @@ export namespace AdminUsersModel.UpdatePassword {
 	export type Body = z.infer<typeof Body>;
 }
 
+export namespace AdminUsersModel.ConfirmEmail {
+	export const Body = z.object({
+		email: z
+			.email()
+			.max(254)
+			.describe(
+				"The address that was checked, in any case. The request is refused when the account has another one by now.",
+			),
+	});
+	export type Body = z.infer<typeof Body>;
+}
+
 export namespace AdminUsersModel.Disable {
 	export const Body = z.object({
 		reason: z
@@ -177,6 +190,14 @@ export namespace AdminUsersModel.SignOut {
 export namespace AdminUsersModel.UserId {
 	export const Params = z.object({
 		userId: z.coerce.number().int().positive(),
+	});
+
+	export type Params = z.infer<typeof Params>;
+}
+
+export namespace AdminUsersModel.ProviderLink {
+	export const Params = AdminUsersModel.UserId.Params.extend({
+		linkId: z.coerce.number().int().positive(),
 	});
 
 	export type Params = z.infer<typeof Params>;

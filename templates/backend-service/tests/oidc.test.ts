@@ -824,6 +824,45 @@ describe("Linking by email", () => {
 	});
 });
 
+describe("An admin helping someone back in", () => {
+	const signInAs = (email: string, sub: string) =>
+		signIn("sync", { sub, claims: { email, email_verified: true } });
+
+	test("confirms an address the provider was refused for, then unlinks an old identity", async () => {
+		const admin = await seedUser("admin");
+		const authToken = (await seedSession(admin.id)).token;
+		const user = await seedUser("user", { email: `helped.${counter}@example.com` });
+
+		const first = newSubject();
+		expect((await signInAs(user.email, first)).status).toBe(409);
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}/email/confirm`,
+			{ method: "POST", authToken, body: { email: user.email } },
+			200,
+		);
+		const signedIn = await signInAs(user.email, first);
+		expect(signedIn.status).toBe(200);
+		const session = signedIn.body.data as AuthModel.Login.Response;
+		expect(session.user_id).toBe(user.id);
+
+		// The provider made their account anew: the old link stands in the way of the new one.
+		const second = newSubject();
+		expect((await signInAs(user.email, second)).status).toBe(409);
+		const old = OIDC.links(user.id)[0];
+		if (!old) throw new Error("Not linked");
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}/oidc/${old.id}`,
+			{ method: "DELETE", authToken },
+			200,
+		);
+		expect(sessionOf(session.token)).toBeUndefined();
+		expect(await mailsTo(user.email, "An administrator unlinked Sync IdP")).toHaveLength(1);
+
+		expect((await signInAs(user.email, second)).status).toBe(200);
+		expect(OIDC.links(user.id).map((entry) => entry.subject)).toEqual([second]);
+	});
+});
+
 describe("Profiles kept in step", () => {
 	test("syncProfile keeps the display name and email, not the username", async () => {
 		const user = await seedUser("user", {

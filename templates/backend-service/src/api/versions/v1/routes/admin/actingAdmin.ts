@@ -57,8 +57,9 @@ export namespace ActingAdmin {
 	 * A response unless the admin acts from a signed-in session whose second factor, if they have
 	 * one, was confirmed in the last 10 minutes ("sudo mode"), else `null`. For what can end in
 	 * control of an account: making an admin (create, promote, invite), another account's email
-	 * address, a temporary password, a password link the admin may receive, removing the account's
-	 * second factors. An API key signs in without a second factor, so it can't do these.
+	 * address (also confirming it for a provider), a temporary password, a password link the admin
+	 * may receive, removing the account's second factors or a provider. An API key signs in without
+	 * a second factor, so it can't do these.
 	 */
 	export function refuseUnconfirmed(c: Context) {
 		const context = authContext(c);

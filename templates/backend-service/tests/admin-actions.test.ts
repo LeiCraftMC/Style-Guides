@@ -44,7 +44,7 @@ async function newAdmin() {
 }
 
 interface Action {
-	method: "POST" | "PUT";
+	method: "POST" | "PUT" | "DELETE";
 	path: string;
 	body?: Record<string, unknown>;
 }
@@ -59,10 +59,50 @@ async function inviteAdmin(token: string) {
 	return id;
 }
 
+/** Link the user to an identity at `issuer`; returns the link's id. */
+function linkProvider(userID: number, issuer: string) {
+	return DB.instance()
+		.insert(DB.Tables.oidcLinks)
+		.values({
+			user_id: userID,
+			issuer,
+			subject: `subject_${randomUUID()}`,
+			configured_issuer: issuer,
+		})
+		.returning({ id: DB.Tables.oidcLinks.id })
+		.get().id;
+}
+
+/** The issuer of a configured provider that doesn't link by email. */
+function configuredIssuer() {
+	const provider = OIDC.providers().find((entry) => !entry.linkByEmail);
+	if (!provider) throw new Error("No such provider");
+	return provider.issuer;
+}
+
+async function withLocalLoginOff(run: () => Promise<void>) {
+	config().AUTH_LOCAL_LOGIN = false;
+	try {
+		await run();
+	} finally {
+		config().AUTH_LOCAL_LOGIN = true;
+	}
+}
+
+function confirmEmail(userID: number, email: string): Action {
+	return { method: "POST", path: `/v1/admin/users/${userID}/email/confirm`, body: { email } };
+}
+
+function unlink(userID: number, linkID: number): Action {
+	return { method: "DELETE", path: `/v1/admin/users/${userID}/oidc/${linkID}` };
+}
+
 /** The actions that can end in control of an account: `userID`'s, or a new admin's. */
 function handingOver(userID: number, invitationID: number): Action[] {
 	const user = `/v1/admin/users/${userID}`;
 	return [
+		confirmEmail(userID, storedUser(userID)?.email ?? ""),
+		unlink(userID, linkProvider(userID, configuredIssuer())),
 		{ method: "POST", path: "/v1/admin/users", body: { ...newUserBody(), role: "admin" } },
 		{
 			method: "POST",
@@ -78,9 +118,9 @@ function handingOver(userID: number, invitationID: number): Action[] {
 	];
 }
 
-/** How many users, invitations and password links there are. */
+/** How many users, invitations, password links and provider links there are. */
 function countRows() {
-	return [users, DB.Tables.invitations, DB.Tables.passwordResets].map(
+	return [users, DB.Tables.invitations, DB.Tables.passwordResets, DB.Tables.oidcLinks].map(
 		(table) => DB.instance().select().from(table).all().length,
 	);
 }
@@ -269,8 +309,14 @@ describe("The acting admin's own account", () => {
 			{ method: "POST", authToken: token, body: { include_api_keys: true } },
 			409,
 		);
+		const linkID = linkProvider(admin.id, configuredIssuer());
+		for (const action of [confirmEmail(admin.id, admin.email), unlink(admin.id, linkID)]) {
+			expect((await call(action, token)).status).toBe(409);
+		}
+		expect(OIDC.links(admin.id)).toHaveLength(1);
 
 		expect(storedUser(admin.id)).toMatchObject({
+			email_set_by_admin: false,
 			username: admin.username,
 			display_name: admin.display_name,
 			email: admin.email,
@@ -311,6 +357,8 @@ describe("An admin who stops being one while the request arrives", () => {
 		}
 	});
 
+	const emailOf = (userID: number) => storedUser(userID)?.email ?? "";
+
 	/** The writes whose request can be interrupted: they read a body. */
 	function writesAbout(userID: number) {
 		const user = `/v1/admin/users/${userID}`;
@@ -319,6 +367,7 @@ describe("An admin who stops being one while the request arrives", () => {
 			{ method: "POST", path: `${user}/disable`, body: { reason: "too late" } },
 			{ method: "POST", path: `${user}/sign-out`, body: { include_api_keys: true } },
 			{ method: "PUT", path: `${user}/password`, body: { password: TEMPORARY_PASSWORD } },
+			{ method: "POST", path: `${user}/email/confirm`, body: { email: emailOf(userID) } },
 		] as const;
 	}
 
@@ -376,7 +425,13 @@ describe("An admin who stops being one while the request arrives", () => {
 
 	test("a user deleted meanwhile is not found, and nothing says it worked", async () => {
 		const { token } = await newAdmin();
-		const actions = ["user.update", "user.disable", "user.sign_out", "user.password_set"];
+		const actions = [
+			"user.update",
+			"user.disable",
+			"user.sign_out",
+			"user.password_set",
+			"user.email_confirm",
+		];
 		for (const [index, action] of actions.entries()) {
 			const user = await seedUser("user");
 			const write = writesAbout(user.id)[index];
@@ -444,27 +499,6 @@ describe("Resetting a user's second factors", () => {
 		return user;
 	}
 
-	function link(userID: number, issuer: string) {
-		DB.instance()
-			.insert(DB.Tables.oidcLinks)
-			.values({
-				user_id: userID,
-				issuer,
-				subject: `subject_${randomUUID()}`,
-				configured_issuer: issuer,
-			})
-			.run();
-	}
-
-	async function withLocalLoginOff(run: () => Promise<void>) {
-		config().AUTH_LOCAL_LOGIN = false;
-		try {
-			await run();
-		} finally {
-			config().AUTH_LOCAL_LOGIN = true;
-		}
-	}
-
 	test("keeps a passkey that is the last way in; a temporary password gets the user back", async () => {
 		const { token } = await newAdmin();
 		const user = await passkeyOnly();
@@ -503,13 +537,13 @@ describe("Resetting a user's second factors", () => {
 			DB.instance().update(users).set({ has_password: true }).where(eq(users.id, user.id)).run();
 
 			// A provider that is no longer configured doesn't sign in either.
-			link(user.id, "https://gone.example.com");
+			linkProvider(user.id, "https://gone.example.com");
 			const refused = await reset(user.id, token);
 			expect(refused.status).toBe(409);
 			expect(refused.message).toContain("Password sign-in is off");
 			expect(TwoFactor.isEnabled(user.id)).toBe(true);
 
-			link(user.id, OIDC.providers()[0]?.issuer ?? "");
+			linkProvider(user.id, configuredIssuer());
 			expect((await reset(user.id, token)).status).toBe(200);
 		});
 	});
@@ -562,5 +596,156 @@ describe("Addresses an admin typed", () => {
 			200,
 		);
 		expect(storedUser(user.id)?.email_set_by_admin).toBe(true);
+	});
+});
+
+describe("Confirming the address of an account", () => {
+	test("lets a provider link by it, without calling it verified", async () => {
+		const { token } = await newAdmin();
+		const user = await seedUser("user");
+		expect(OIDC.canLinkByEmail(user)).toBe(false);
+
+		expect((await call(confirmEmail(user.id, user.email.toUpperCase()), token)).status).toBe(200);
+		const stored = storedUser(user.id);
+		expect(stored).toMatchObject({ email_set_by_admin: true, email_verified_at: null });
+		expect(OIDC.canLinkByEmail(stored as DB.Models.User)).toBe(true);
+		expect(lastEntry(user.id, "user.email_confirm")?.details).toEqual({ email: user.email });
+	});
+
+	test("is refused for an address that is confirmed already", async () => {
+		const { token } = await newAdmin();
+		for (const overrides of [{ email_verified_at: Date.now() }, { email_set_by_admin: true }]) {
+			const user = await seedUser("user", overrides);
+			expect(await call(confirmEmail(user.id, user.email), token)).toEqual({
+				status: 409,
+				message: "The address is already confirmed",
+			});
+			expect(lastEntry(user.id, "user.email_confirm")).toBeUndefined();
+		}
+	});
+
+	test("is refused when the user changed the address since the admin looked", async () => {
+		const { token } = await newAdmin();
+		const user = await seedUser("user");
+		const changed = newAddress();
+		const { method, path, body } = confirmEmail(user.id, user.email);
+		const result = await requestWithSlowBody(
+			path,
+			{ method: method as "POST", token, body: body ?? {} },
+			() => {
+				DB.instance().update(users).set({ email: changed }).where(eq(users.id, user.id)).run();
+			},
+		);
+		expect(result).toMatchObject({ bodyRead: true, status: 409 });
+		expect(result.message).toContain("another email address now");
+		expect(storedUser(user.id)).toMatchObject({ email: changed, email_set_by_admin: false });
+	});
+});
+
+describe("Unlinking a user's provider", () => {
+	/** A user without a password, and the id of their link to a configured provider. */
+	async function providerOnly(overrides: Partial<DB.Models.User> = {}) {
+		const user = await seedUser("user", { has_password: false, ...overrides });
+		return { user, linkID: linkProvider(user.id, configuredIssuer()) };
+	}
+
+	test("ends the sessions, cancels a pending address, and leaves the API keys", async () => {
+		const { token } = await newAdmin();
+		const user = await seedUser("user");
+		const kept = linkProvider(user.id, "https://gone.example.com");
+		const removed = linkProvider(user.id, configuredIssuer());
+		const session = (await seedSession(user.id)).token;
+		const key = APIKeyHandler.createApiKey(user.id, "automation").token;
+		DB.instance()
+			.insert(DB.Tables.emailVerifications)
+			.values({
+				token_hash: randomUUID(),
+				user_id: user.id,
+				email: newAddress(),
+				purpose: "change",
+				expires_at: Date.now() + 600_000,
+			})
+			.run();
+
+		const detail = await makeAPIRequest<AdminUsersModel.Detail.Response>(
+			`/v1/admin/users/${user.id}`,
+			{ authToken: token },
+			200,
+		);
+		expect(detail.providers.map((provider) => provider.id)).toEqual([kept, removed]);
+
+		expect((await call(unlink(user.id, removed), token)).status).toBe(200);
+		expect(OIDC.links(user.id).map((link) => link.id)).toEqual([kept]);
+		expect(await AuthHandler.getAuthContext(session)).toBeNull();
+		expect(await AuthHandler.getAuthContext(key)).not.toBeNull();
+		expect(
+			DB.instance()
+				.select()
+				.from(DB.Tables.emailVerifications)
+				.where(eq(DB.Tables.emailVerifications.user_id, user.id))
+				.all(),
+		).toHaveLength(0);
+		expect(lastEntry(user.id, "user.oidc_unlink")?.details).toMatchObject({ sessions_ended: 1 });
+	});
+
+	test("finds only the user's own links", async () => {
+		const { token } = await newAdmin();
+		const user = await seedUser("user");
+		const { user: other, linkID } = await providerOnly();
+		expect(await call(unlink(user.id, linkID), token)).toEqual({
+			status: 404,
+			message: "Link not found",
+		});
+		expect(OIDC.links(other.id)).toHaveLength(1);
+	});
+
+	test("keeps the last way in; a temporary password gives another", async () => {
+		const { token } = await newAdmin();
+		const { user, linkID } = await providerOnly();
+		const session = (await seedSession(user.id)).token;
+
+		const refused = await call(unlink(user.id, linkID), token);
+		expect(refused.status).toBe(409);
+		expect(refused.message).toContain("Set a temporary password first");
+		expect(OIDC.links(user.id)).toHaveLength(1);
+		expect(await AuthHandler.getAuthContext(session)).not.toBeNull();
+
+		await makeAPIRequest(
+			`/v1/admin/users/${user.id}/password`,
+			{ method: "PUT", authToken: token, body: { password: TEMPORARY_PASSWORD } },
+			200,
+		);
+		expect((await call(unlink(user.id, linkID), token)).status).toBe(200);
+	});
+
+	test("with password sign-in off, a confirmed address a provider links by is a way in", async () => {
+		const { token } = await newAdmin();
+		await withLocalLoginOff(async () => {
+			const { user, linkID } = await providerOnly({ has_password: true });
+			const refused = await call(unlink(user.id, linkID), token);
+			expect(refused.status).toBe(409);
+			expect(refused.message).toContain("Password sign-in is off");
+
+			// What the answer advises.
+			expect((await call(confirmEmail(user.id, user.email), token)).status).toBe(200);
+			expect((await call(unlink(user.id, linkID), token)).status).toBe(200);
+		});
+	});
+
+	test("but not for an account with a second factor, which no provider links", async () => {
+		const { token } = await newAdmin();
+		const user = await seedUser("user", { email_verified_at: Date.now() });
+		await enableTotp(user, (await seedSession(user.id)).token);
+		DB.instance().update(users).set({ has_password: false }).where(eq(users.id, user.id)).run();
+		const linkID = linkProvider(user.id, configuredIssuer());
+		expect((await call(unlink(user.id, linkID), token)).status).toBe(409);
+		expect(OIDC.links(user.id)).toHaveLength(1);
+	});
+
+	test("removes a link to a provider that is no longer configured", async () => {
+		const { token } = await newAdmin();
+		const { user } = await providerOnly();
+		const gone = linkProvider(user.id, "https://gone.example.com");
+		expect((await call(unlink(user.id, gone), token)).status).toBe(200);
 	});
 });

@@ -482,6 +482,8 @@ export namespace EmailService {
 		| { kind: "totp_enabled" | "totp_disabled" | "recovery_codes" | "two_factor_reset" }
 		| { kind: "passkey_added" | "passkey_removed"; name: string }
 		| { kind: "provider_linked" | "provider_unlinked"; provider: string }
+		/** An administrator unlinked it (`provider_unlinked`: the user did). */
+		| { kind: "provider_removed"; provider: string }
 		| { kind: "provider_second_factor_off" }
 		| { kind: "api_key_created"; description: string }
 		/** An administrator's change of the address: sent to the old one. */
@@ -572,6 +574,12 @@ function describeSecurityChange(change: EmailService.SecurityChange): {
 			return {
 				title: `${change.provider} was unlinked`,
 				what: `${change.provider} was unlinked from your account`,
+			};
+		case "provider_removed":
+			return {
+				title: `An administrator unlinked ${change.provider}`,
+				what: `An administrator unlinked ${change.provider} from your account and signed it out everywhere`,
+				advice: byAdmin,
 			};
 		case "provider_second_factor_off":
 			return {

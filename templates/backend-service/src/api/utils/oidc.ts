@@ -554,6 +554,28 @@ export class OIDC {
 	}
 
 	/**
+	 * Whether a provider may link the account by its address (`linkByEmail`): only one the owner
+	 * proved (a confirmation link, an invitation, a sign-up), or an admin entered or confirmed.
+	 */
+	static hasConfirmedAddress(
+		user: Pick<DB.Models.User, "email_verified_at" | "email_set_by_admin">,
+	): boolean {
+		return user.email_verified_at !== null || user.email_set_by_admin;
+	}
+
+	/**
+	 * Whether a provider would link an account without a second factor by its address at the next
+	 * sign-in; one with a second factor is never linked that way.
+	 */
+	static canLinkByEmail(
+		user: Pick<DB.Models.User, "email_verified_at" | "email_set_by_admin">,
+	): boolean {
+		return (
+			this.hasConfirmedAddress(user) && this.providers().some((provider) => provider.linkByEmail)
+		);
+	}
+
+	/**
 	 * Whether the user can still sign in without the link or passkey in `without`: with their
 	 * password (while password sign-in is on), another passkey, or another link to a configured
 	 * provider.
