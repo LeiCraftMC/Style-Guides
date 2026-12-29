@@ -89,9 +89,14 @@ const passwordModes = [
 const temporaryPassword = computed(() => localLogin.value && passwordMode.value === "temporary");
 // A password typed in before switching to "send a link" stays in the form but is neither checked
 // nor sent: a hidden field must not block Create with an error nobody sees.
-const createSchema = computed(() =>
-	temporaryPassword.value ? zPostAdminUsersBody : zPostAdminUsersBody.omit({ password: true }),
-);
+const createSchema = computed(() => {
+	const body = zPostAdminUsersBody.extend({
+		username: usernameRule,
+		display_name: displayNameRule,
+		password: passwordRule.optional(),
+	});
+	return temporaryPassword.value ? body : body.omit({ password: true });
+});
 
 function emptyCreateForm(): CreateSchema {
 	return { username: "", display_name: "", email: "", role: "user", password: undefined };

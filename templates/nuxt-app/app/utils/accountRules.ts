@@ -1,7 +1,8 @@
 /**
- * Form rules for account fields that people type themselves (sign-up, invitation, profile), with
- * messages they can act on. They match the API's rules (`UserDataPolicies` in the backend); the
- * generated schemas in `~/api-client/zod.gen` check the same but only say which pattern failed.
+ * Form rules for account fields that people type themselves (sign-up, invitation, profile, users),
+ * with messages they can act on. They match the API's rules (`UserDataPolicies` in the backend);
+ * the generated schemas in `~/api-client/zod.gen` check the same, but their messages are written
+ * for developers ("Too small: expected string to have >=15 characters").
  */
 import * as z from "zod";
 
@@ -21,3 +22,9 @@ export const displayNameRule = z
 	.trim()
 	.min(1, "Display name is required")
 	.max(64, "Must be at most 64 characters");
+
+/** 15–128 characters. The API also refuses common passwords, which only it can check. */
+export const passwordRule = z
+	.string("Password is required")
+	.min(15, "Must be at least 15 characters")
+	.max(128, "Must be at most 128 characters");

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
-import { zPutAccountPasswordBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { AccountSession } from "~/utils/featureTypes";
 
@@ -34,8 +33,7 @@ const { replaceSessionToken, signOut, signInAgainAction } = useSignIn();
 
 const passwordSchema = z.object({
 	current_password: z.string().optional(),
-	// The API's password rules, from the generated client; it also refuses common passwords.
-	new_password: zPutAccountPasswordBody.shape.new_password,
+	new_password: passwordRule,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
 });
 

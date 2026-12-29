@@ -2,7 +2,6 @@
 import type { AuthFormField, FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
 import type { PostAuthResetPasswordData, PostAuthResetPasswordResponses } from "~/api-client";
-import { zPostAuthResetPasswordBody } from "~/api-client/zod.gen";
 
 definePageMeta({
 	layout: "auth",
@@ -43,8 +42,7 @@ const fields: AuthFormField[] = [
 ];
 
 const schema = z.object({
-	// The API's password rules, from the generated client; it also refuses common passwords.
-	password: zPostAuthResetPasswordBody.shape.new_password,
+	password: passwordRule,
 	confirm_password: z.string("Confirm Password is required").min(1, "Confirm Password is required"),
 });
 
@@ -147,6 +145,7 @@ const codeFields = computed<AuthFormField[]>(() => [
 				: codeMethods.value[0] === "totp"
 					? "Code from your authenticator app"
 					: "Recovery code",
+		autofocus: true,
 		required: true,
 	},
 ]);

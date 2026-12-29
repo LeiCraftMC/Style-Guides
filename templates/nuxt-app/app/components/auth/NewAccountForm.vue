@@ -7,7 +7,6 @@
  */
 import type { FormError, FormSubmitEvent } from "@nuxt/ui";
 import * as z from "zod";
-import { zPostAuthInvitationsAcceptBody } from "~/api-client/zod.gen";
 import { useUserInfoStore } from "~/composables/stores/useUserStore";
 import type { NewAccount } from "~/utils/featureTypes";
 
@@ -41,9 +40,7 @@ async function onSignOut() {
 const schema = z.object({
 	username: usernameRule,
 	display_name: displayNameRule,
-	// The API's password rule from the generated client; it also refuses common passwords, which
-	// only it can check.
-	password: zPostAuthInvitationsAcceptBody.shape.password,
+	password: passwordRule,
 	confirm_password: z.string("Confirm your password").min(1, "Confirm your password"),
 });
 type Schema = z.output<typeof schema>;

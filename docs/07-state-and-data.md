@@ -609,6 +609,11 @@ async function handleCreate(event: FormSubmitEvent<CreateSchema>) {
   `computed(() => temporaryPassword.value ? zPostAdminUsersBody : zPostAdminUsersBody.omit({
   password: true }))`, so a password typed before switching to "Send a link" can't block Create with
   an error nobody sees.
+- The generated schemas' messages are written for developers ("Too small: expected string to have >=15
+  characters"). A field that people type gets a rule with a message they can act on, over the
+  generated one: `zPostAdminUsersBody.extend({ username: usernameRule, … })`. The rules for account
+  fields are in [`utils/accountRules.ts`](../templates/nuxt-app/app/utils/accountRules.ts), and their
+  tests compare them with the API's.
 - Write a local `z.object(...)` when the form differs from the body (confirm-password fields,
   friendlier messages) and use `:validate` for cross-field rules (see
   [15](15-design-system.md#forms)).

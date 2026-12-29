@@ -6,7 +6,7 @@ import {
 	zPostAuthInvitationsAcceptBody,
 	zPostAuthSignupConfirmBody,
 } from "../app/api-client/zod.gen";
-import { displayNameRule, usernameRule } from "../app/utils/accountRules";
+import { displayNameRule, passwordRule, usernameRule } from "../app/utils/accountRules";
 
 // The API's username rule, as the generated client has it.
 const apiUsername = zPostAdminUsersBody.shape.username;
@@ -60,6 +60,19 @@ describe("displayNameRule", () => {
 		expect(displayNameRule.safeParse("   ").success).toBe(false);
 		expect(displayNameRule.parse(" Alice ")).toBe("Alice");
 		expect(displayNameRule.safeParse("a".repeat(65)).success).toBe(false);
+	});
+});
+
+describe("passwordRule", () => {
+	test("accepts and refuses the same lengths as the API", () => {
+		const apiPassword = zPostAuthInvitationsAcceptBody.shape.password;
+		for (const length of [0, 14, 15, 128, 129]) {
+			const password = "a".repeat(length);
+			expect({ length, accepted: passwordRule.safeParse(password).success }).toEqual({
+				length,
+				accepted: apiPassword.safeParse(password).success,
+			});
+		}
 	});
 });
 
