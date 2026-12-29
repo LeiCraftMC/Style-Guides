@@ -203,13 +203,13 @@ are mandatory. `test:ci` is the CI run of the tests: it adds a coverage table an
 report to `./junit.xml` for GitLab (see [12](12-testing.md#ci)). The `echo 'Typecheck passed!'`
 suffix is a house tic — keep it.
 
-**Backend service** (the CLI template is the same without `db:*`):
+**Backend service** (the CLI template is the same without `db:*` and `--timeout`):
 
 ```json
 {
 	"typecheck": "bunx --bun tsc -p ./tsconfig/tsconfig.typecheck.json && echo 'Typecheck passed!'",
 	"test": "bun test",
-	"test:ci": "bun test --coverage --reporter=junit --reporter-outfile=./junit.xml",
+	"test:ci": "bun test --timeout 30000 --coverage --reporter=junit --reporter-outfile=./junit.xml",
 	"db:generate": "bun scripts/db-utils && bunx --bun drizzle-kit generate --config=drizzle/configs/drizzle.config.ts",
 	"db:migrate": "bun scripts/db-utils && bunx --bun drizzle-kit migrate --config=drizzle/configs/drizzle.config.ts",
 	"dev": "bun run --watch src/index.ts",
@@ -241,8 +241,8 @@ reads it for `--no-version-tag` builds, so release binaries report it.
 ```
 
 **Full-stack Nuxt app** (port 12520): the same shape with `"api-client:generate": "bun
-scripts/api-client-generate.ts"` plus the backend's `db:generate` / `db:migrate` (config path
-`drizzle/configs/drizzle.config.ts`). It has no `compile` script — it deploys as `.output/` (see
+scripts/api-client-generate.ts"` plus the backend's `test:ci`, `db:generate` and `db:migrate`
+(config path `drizzle/configs/drizzle.config.ts`). It has no `compile` script — it deploys as `.output/` (see
 [14](14-deployment.md)).
 
 **Static sites** (ports 12530 / 12531): `dev`, `generate`, `preview`, `postinstall`, `typecheck`,

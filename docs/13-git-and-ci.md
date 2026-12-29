@@ -156,7 +156,8 @@ its install cache location from `BUN_INSTALL_CACHE_DIR`; there is no `BUN_INSTAL
 variable.
 
 `test:unit` runs `bun run test:ci` (`bun test --coverage --reporter=junit
---reporter-outfile=./junit.xml`, see [12](12-testing.md#ci)) and feeds two GitLab features:
+--reporter-outfile=./junit.xml`, with `--timeout 30000` in the services, see
+[12](12-testing.md#ci)) and feeds two GitLab features:
 
 - **Unit test report:** `artifacts:reports:junit` uploads `junit.xml`. Every test then shows up in
   the merge request's test summary and the pipeline's **Tests** tab, failing ones with their
@@ -246,10 +247,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check:ci
       - run: bun run typecheck
-      - run: bun test
+      - run: bun test --timeout 30000
 ```
 
-GitHub has no built-in JUnit view, so `ci.yml` runs plain `bun test` instead of `test:ci`.
+GitHub has no built-in JUnit view, so `ci.yml` runs `bun test` without the report and coverage
+options of `test:ci`.
 
 Static sites use [`ci.static.yml`](../shared/config/github-actions/ci.static.yml) as
 `.github/workflows/ci.yml` instead: the same `test` job plus a `deploy` job that runs only on

@@ -374,6 +374,10 @@ CI runs the tests next to `check:ci` and `typecheck`. GitLab's `test:unit` job r
 "test:ci": "bun test --coverage --reporter=junit --reporter-outfile=./junit.xml"
 ```
 
+- The two templates with an API add `--timeout 30000`. Bun stops a test after 5 seconds by default,
+  and one that hashes several passwords takes longer than that on a small CI runner. It has to be
+  the flag: Bun has no `bunfig.toml` key for it, and `setDefaultTimeout` in the preload reaches
+  only the first test file.
 - `--reporter=junit` writes `./junit.xml` (gitignored) and still prints the normal console output.
   GitLab reads the file as a unit test report: the merge request's test summary and the
   pipeline's **Tests** tab list every test, with the failure message of each failing one.
@@ -384,14 +388,14 @@ CI runs the tests next to `check:ci` and `typecheck`. GitLab's `test:unit` job r
 - Keep the report at `./junit.xml`. Bun doesn't create a missing parent directory for
   `--reporter-outfile`; the report is then silently missing and the run still exits 0.
 
-GitHub Actions has no built-in JUnit view, so its `ci.yml` runs plain `bun test`. Locally, use
+GitHub Actions has no built-in JUnit view, so its `ci.yml` runs `bun test --timeout 30000`. Locally, use
 `bun run test`. See [13 — Git & CI](13-git-and-ci.md#ci--gitlab) for the job.
 
 ## Checklist
 
 - [ ] Tests live in `tests/*.test.ts`; helpers in `tests/helpers/`.
 - [ ] `test:ci` (= `bun test --coverage --reporter=junit --reporter-outfile=./junit.xml`) exists;
-      services exclude `tests/**` from coverage in `bunfig.toml`.
+      services add `--timeout 30000` and exclude `tests/**` from coverage in `bunfig.toml`.
 - [ ] Services preload `tests/helpers/preload.ts` via `bunfig.toml` (temp `tmp-data-*` dir, real
   migrations, `API.init`; backend-service also `API.start`).
 - [ ] Route tests use `makeAPIRequest(path, opts?, expectedCode?)` and assert failure codes
