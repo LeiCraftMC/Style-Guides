@@ -15,14 +15,10 @@ templates.
 ## When working *in this* repo
 
 - The guide itself follows its own rules: format with Biome, type-check with `tsc`.
-- Slash commands, MCP servers, and `fileScan.exclude` are defined in
-  [`.claude/settings.json`](.claude/settings.json):
-  - `/verify` — run Biome + typecheck and report pass/fail.
-  - `/typecheck` — `bun run typecheck`.
-  - `/format` — `bun run format` then `bun run check:ci`.
-  - `/test` — `bun run test`.
-  - `mcpServers` registers `nuxt` and `nuxt-ui` — useful when editing the Nuxt templates
-    (`nuxt-app`, `fullstack-nuxt-app`, `static-site*`) or [`shared/frontend/`](shared/frontend/).
+- `/verify` ([`.claude/skills/`](.claude/skills/)) runs the guide's checks and those of every changed
+  template.
+- [`.mcp.json`](.mcp.json) registers `nuxt` and `nuxt-ui` — useful when editing the Nuxt templates
+  (`nuxt-app`, `fullstack-nuxt-app`, `static-site*`) or [`shared/frontend/`](shared/frontend/).
 - The root Biome config excludes `templates/` and `shared/config/`. After changing a template, run
   its own `bun run check:ci`, `bun run typecheck` and `bun test` inside the template, then update the
   matching `shared/` copy.
@@ -32,8 +28,8 @@ templates.
   as a `@deprecated` overload and a removed or renamed export as a working `@deprecated` export
   that names the replacement. Only security fixes and bugs every project must fix anyway may break
   directly. See [`docs/17-decisions.md` #26](docs/17-decisions.md#26-breaking-template-changes-go-through-deprecation).
-- Do **not** add `permissions.allow` rules to `.claude/settings.json` on your own initiative; the
-  user manages permission grants. Ship only `commands`, `mcpServers`, and `fileScan`.
+- Do **not** add `permissions.allow` rules to a `.claude/settings.json` on your own initiative; the
+  user manages permission grants. The guide ships skills and `.mcp.json`, no settings file.
 
 ## When working *in a LeiCraftMC project* (not this repo)
 

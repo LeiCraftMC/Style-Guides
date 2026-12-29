@@ -2,14 +2,12 @@
 
 Read `AGENTS.md` first. This file adds Claude-Code-specific notes.
 
-## Slash commands
+## Skills
 
-Defined in `.claude/settings.json`:
+Defined in `.claude/skills/`:
 
-- `/verify` — typecheck + relevant tests.
-- `/typecheck` — `bun run typecheck`.
-- `/test` — `bun test`.
-- `/compile` — build the standalone binary.
+- `/verify` — Biome, types and the relevant tests.
+- `/compile` — build the standalone binary and check that it runs.
 
 ## Releases
 

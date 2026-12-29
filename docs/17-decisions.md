@@ -106,12 +106,11 @@ allowed when the domain needs it, with per-dialect schema files.
 **Divergence:** During guide creation, an attempt was made to create `.claude/settings.json` with
 permission rules.
 
-**Decision:** Reject this. Permission grants are the user's to manage. `.claude/settings.json`
-ships only `commands` (slash commands), `mcpServers`, and `fileScan` — never `permissions.allow`.
-MCP config also lives in `.vscode/mcp.json` for Nuxt projects (matching the existing ecosystem).
-Each template's `.claude/settings.json` is a copy of one of the
-`shared/config/claude-settings.{backend,cli,nuxt,fullstack,static}.json` variants; see
-[16](16-ai-tooling.md).
+**Decision:** Reject this. Permission grants are the user's to manage, so the guide never ships
+`permissions.allow`. Until December 2026 it shipped a settings file with `commands`, `mcpServers` and
+`fileScan` instead; Claude Code reads none of these keys there. The commands are now skills in
+`.claude/skills/`, the MCP servers are in `.mcp.json`, and there is no settings file. See
+[16](16-ai-tooling.md#skills).
 
 ## 11. `model.ts` namespace: nested or dotted, by depth
 

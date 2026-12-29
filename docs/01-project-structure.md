@@ -80,7 +80,7 @@ my-service/
 ├── docker/{Dockerfile, docker-compose.yml}      # binary + drizzle/migrations on debian:stable-slim
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
 ├── package.json  bun.lock  bunfig.toml  biome.json  example.env  .gitignore
-├── .claude/settings.json
+├── .claude/skills/
 ├── .gitlab-ci.yml  .gitlab/{ci/{testing,build}.yml, renovate.json}
 └── LICENSE  README.md  AGENTS.md  CLAUDE.md
 ```
@@ -92,7 +92,7 @@ Sub-resources are sub-folders mounted by their parent with
 `versions/v{n}/`. The `API` class is a static singleton with `init`/`start`/`stop`/`getApp`. See
 [04](04-backend-hono.md).
 
-The backend has **no** GitHub workflow and **no** `.vscode/mcp.json`. `data/` and `config/` are
+The backend has **no** GitHub workflow and **no** `.mcp.json` / `.vscode/mcp.json`. `data/` and `config/` are
 runtime directories (gitignored); the template ships no `config/*.example.json`.
 
 ## Nuxt app (NuxtUI v4 + Tailwind v4)
@@ -137,7 +137,7 @@ my-app/
 ├── nuxt.config.ts  openapi-ts.config.ts
 ├── tsconfig.json  tsconfig/tsconfig.typecheck.json
 ├── package.json  bun.lock  biome.json  example.env  .gitignore
-├── .claude/settings.json  .vscode/mcp.json
+├── .claude/skills/  .mcp.json  .vscode/mcp.json
 ├── .gitlab-ci.yml  .gitlab/{ci/{testing,build}.yml, renovate.json}
 └── LICENSE  README.md  AGENTS.md  CLAUDE.md
 ```
@@ -220,7 +220,7 @@ my-app/
 ├── nuxt.config.ts  openapi-ts.config.ts  bunfig.toml
 ├── tsconfig.json  tsconfig/tsconfig.typecheck.json
 ├── package.json  bun.lock  biome.json  example.env  .gitignore
-├── .claude/settings.json  .vscode/mcp.json
+├── .claude/skills/  .mcp.json  .vscode/mcp.json
 ├── .gitlab-ci.yml  .gitlab/{ci/{testing,build}.yml, renovate.json}
 └── LICENSE  README.md  AGENTS.md  CLAUDE.md
 ```
@@ -299,7 +299,7 @@ my-site/
 ├── nuxt.config.ts                  # nitro.preset "static" + prerender routes
 ├── tsconfig.json  tsconfig/tsconfig.typecheck.json
 ├── package.json  bun.lock  biome.json  .gitignore
-├── .claude/settings.json  .vscode/mcp.json
+├── .claude/skills/  .mcp.json  .vscode/mcp.json
 ├── .gitlab-ci.yml  .gitlab/{ci/{testing,build}.yml, ci/deploy.sh, renovate.json}   # generate → rsync
 └── LICENSE  README.md  AGENTS.md  CLAUDE.md
 ```
@@ -348,7 +348,7 @@ my-cli/
 ├── tests/basic.test.ts
 ├── tsconfig.json  tsconfig/{tsconfig.base,tsconfig.typecheck}.json
 ├── package.json  bun.lock  biome.json  .gitignore
-├── .claude/settings.json
+├── .claude/skills/
 ├── .gitlab-ci.yml  .gitlab/{ci/testing.yml, renovate.json}   # GitLab build include is commented out
 └── LICENSE  README.md  AGENTS.md  CLAUDE.md
 ```
@@ -362,10 +362,9 @@ Docker image. Add domain modules under `src/` as the tool grows. See
 
 Every template carries:
 
-- `.claude/settings.json` — slash commands + `fileScan.exclude`, plus `mcpServers` on the Nuxt-based
-  shapes (copied from `shared/config/claude-settings.<shape>.json`). `.vscode/mcp.json` (the
-  `nuxt` + `nuxt-ui` MCP servers) exists only on the Nuxt-based shapes. See
-  [16](16-ai-tooling.md).
+- `.claude/skills/` — the shape's Claude Code skills (`/verify`, …). `.mcp.json` (Claude Code) and
+  `.vscode/mcp.json` (VS Code), with the `nuxt` + `nuxt-ui` MCP servers, exist only on the
+  Nuxt-based shapes. See [16](16-ai-tooling.md).
 - `CLAUDE.md` + `AGENTS.md` — per-repo architecture notes and the AI operating manual.
 - TypeScript config — see [02](02-tooling.md#typescript):
   - backend-service / cli-tool: `tsconfig.json` = `{ "extends": "./tsconfig/tsconfig.base.json" }`

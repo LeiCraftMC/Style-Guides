@@ -199,6 +199,20 @@ All three run on the default branch only, via `rules:` (no `only:`):
 
 What each build produces and how it is run: [14 — Deployment](14-deployment.md).
 
+### The guide's own pipeline
+
+This repo's [`.gitlab-ci.yml`](../.gitlab-ci.yml) runs on merge requests and on `main`:
+
+- `test:guide` checks `shared/` and runs the root tests, so a copy that no longer matches its
+  template fails the merge request ([12](12-testing.md#test-runner)).
+- `test:template` runs each template's own `check:ci`, `typecheck` and `test:ci`, one job per
+  template, when something in `templates/` changed.
+
+The templates commit neither a lockfile nor migrations, so every run installs the newest versions
+their `package.json` allows and generates the migrations, like a project created that day. A run can
+therefore fail because of a new release of a dependency, without a change in the guide. Then raise
+the version in the template and fix what it needs.
+
 ## CI / GitHub
 
 The templates ship GitLab CI only — the self-hosted GitLab is the primary home (see

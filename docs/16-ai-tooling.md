@@ -6,8 +6,8 @@ Every repo has an AI operating manual at its root:
 
 - [`AGENTS.md`](../AGENTS.md) — generic instructions for any AI coding agent. Put project-wide rules
   here.
-- [`CLAUDE.md`](../CLAUDE.md) — Claude-Code-specific additions. Point at the slash commands and MCP
-  setup defined in `.claude/settings.json`.
+- [`CLAUDE.md`](../CLAUDE.md) — Claude-Code-specific additions. Point at the skills in
+  `.claude/skills/` and the MCP servers in `.mcp.json`.
 
 In this style-guide repo, both files reference [`docs/`](.) and [`shared/`](../shared/) heavily. In
 application repos, keep them short: point to this guide, then list repo-specific exceptions.
@@ -20,7 +20,7 @@ Every template ships both files, ready to adapt:
   (e.g. `useAPI` only, never hand-edit `*.gen.ts`, Biome before finishing, Conventional Commits).
   `static-site-with-docs` adds a **Docs** section (new pages go in `content/docs/`, register them in
   `app/data/docs.ts`).
-- `CLAUDE.md` — the slash commands and MCP setup, plus shape notes: backend-service explains the
+- `CLAUDE.md` — the skills and MCP setup, plus shape notes: backend-service explains the
   `APPPREFIX`/`appprefix` placeholders, cli-tool the tag-triggered release, fullstack-nuxt-app the
   backend in `server/`, the static sites `bun run generate`.
 - nuxt-app and fullstack-nuxt-app `CLAUDE.md` carry a **Frontend conventions** section: where the
@@ -28,88 +28,65 @@ Every template ships both files, ready to adapt:
   gotchas ([02](02-tooling.md#biome-in-vue-files)), and the per-user
   stores in `app/composables/stores/`. Keep that section when you adapt the file.
 
-## `.claude/settings.json`
+## Skills
 
-Claude Code configuration lives in a single `.claude/settings.json` at the repo root. It carries
-three things: `commands` (the `/verify`, `/typecheck`, … slash commands), `mcpServers` (Nuxt-based
-projects only), and `fileScan.exclude` (what Claude should not index). Every template ships one.
+A skill is a prompt for a job that comes up again. It lives in `.claude/skills/<name>/SKILL.md`; a
+person starts it with `/<name>`, and Claude Code picks it up on its own when its `description` fits
+the task. From the backend service's
+[`verify`](../templates/backend-service/.claude/skills/verify/SKILL.md):
 
-### Slash commands
+```markdown
+---
+name: verify
+description: Run this project's checks (Biome, types, tests) and report what fails. Use before finishing a code change.
+---
 
-Define slash commands under the `commands` key. Each command has a `description` and a `prompt`
-(from [`claude-settings.backend.json`](../shared/config/claude-settings.backend.json)):
-
-```json
-{
-	"commands": {
-		"verify": {
-			"description": "Typecheck and run relevant tests",
-			"prompt": "Verify the current work in this repository.\n\n1. Run `bun run typecheck` first.\n2. Then run the smallest relevant `bun test <file>` command if a focused test target is obvious from the current changes.\n3. If no focused target is obvious, run `bun test`.\n\nDo not stop at the first failure. Summarize what passed, what failed, and the next fix to make."
-		},
-		"typecheck": {
-			"description": "Run the TypeScript typecheck",
-			"prompt": "Run `bun run typecheck` for this repository and report any failures clearly. If it fails, identify the smallest code change needed to fix it."
-		}
-	}
-}
+Check the current work. Run every step, even when an earlier one fails:
+…
 ```
 
-The guide repo ships these commands in [`.claude/settings.json`](../.claude/settings.json):
+| Skill | Where | What it does |
+| --- | --- | --- |
+| `verify` | this repo, every template | `check:ci`, `typecheck` and the tests; in this repo also those of every changed template |
+| `api-client` | nuxt-app, fullstack-nuxt-app | regenerates `app/api-client/` and reads the diff |
+| `db` | fullstack-nuxt-app | generates a migration, reads its SQL, applies it |
+| `compile` | cli-tool | builds the binary and runs it once |
 
-- `/verify` — `bun run check:ci` + `bun run typecheck`, plus a sanity check of any changed template.
-- `/typecheck` — `bun run typecheck`.
-- `/format` — `bunx biome format --write` then `bun run check:ci`.
-- `/test` — `bun run test`.
+Write a skill only for a job with several steps or something to know. One that only runs a
+`package.json` script adds nothing: the agent finds the script, and every skill's description takes
+up context in every session.
 
-One variant per project shape lives in [`shared/config/`](../shared/config) — each template's
-`.claude/settings.json` is an exact copy of its variant:
+A new project gets the skills with its template. An existing one copies `.claude/skills/` from the
+template of its shape and adjusts the prompts to its scripts and ports.
 
-| File | Template(s) | Commands | MCP |
-| --- | --- | --- | --- |
-| [`claude-settings.backend.json`](../shared/config/claude-settings.backend.json) | backend-service | `verify` (typecheck + focused or full `bun test`), `typecheck`, `test` | — |
-| [`claude-settings.cli.json`](../shared/config/claude-settings.cli.json) | cli-tool | the backend three + `compile` (`bun run compile auto` / `all`) | — |
-| [`claude-settings.nuxt.json`](../shared/config/claude-settings.nuxt.json) | nuxt-app | `api-client` (backend on 12500 with docs; openapi-ts + patch), `verify` (typecheck + `bun test`), `test`, `typecheck`, `dev` (port 12510) | yes |
-| [`claude-settings.fullstack.json`](../shared/config/claude-settings.fullstack.json) | fullstack-nuxt-app | the nuxt set (`api-client` in-process, `dev` on 12520) + `db` (`db:generate` / `db:migrate`) | yes |
-| [`claude-settings.static.json`](../shared/config/claude-settings.static.json) | static-site, static-site-with-docs | `verify` (`bun test` + `bun run build`), `test`, `typecheck` | yes |
+### No settings file
 
-Copy the matching one into a new project's `.claude/settings.json` and adjust the prompts to the
-project's scripts and ports (the Nuxt prompts name the default ports).
+The guide ships no `.claude/settings.json`. Permission grants are the user's to manage, so it never
+ships `permissions.allow` entries ([17 #10](17-decisions.md#10-no-claudesettingsjson-permission-grants)),
+and nothing else needs one: Claude Code's content search already skips what `.gitignore` lists
+(`node_modules/`, `.nuxt/`, `data/`, …).
 
-### `fileScan.exclude`
-
-List paths Claude should not scan (build output, deps, data dirs). The backend variant:
-
-```json
-{
-	"fileScan": {
-		"exclude": [
-			"node_modules/**",
-			".git/**",
-			"data/**",
-			"build/**",
-			"drizzle/**",
-			"coverage/**",
-			"dist/**"
-		]
-	}
-}
-```
-
-The Nuxt variants exclude `.nuxt/**`, `.output/**`, `.nitro/**`, `.cache/**` (and `.data/**`)
-instead of `data/`, `build/` and `drizzle/`.
-
-### Do not add `permissions.allow` rules
-
-Permission grants are the user's to manage. The guide never ships `permissions.allow` entries in
-`.claude/settings.json` — only `commands`, `mcpServers`, and `fileScan`. See
-[17 — Decisions](17-decisions.md).
+Projects created before December 2026 have a `.claude/settings.json` with `commands`, `mcpServers`
+and `fileScan`. Claude Code reads none of the three, so the commands and servers in it never
+existed. Copy `.claude/skills/` and `.mcp.json` from the template, then delete the three keys.
 
 ## MCP servers
 
 Nuxt-based projects (nuxt-app, fullstack-nuxt-app, static-site, static-site-with-docs) register the
-Nuxt and NuxtUI MCP servers in **two** places (this matches the existing ecosystem repos):
+Nuxt and NuxtUI MCP servers in **two** places, because the tools read different files:
 
-1. `.vscode/mcp.json` — for VS Code / Cursor, `"type": "http"`:
+1. `.mcp.json` — for Claude Code, which asks each user once before it uses a project's servers:
+
+   ```json
+   {
+   	"mcpServers": {
+   		"nuxt": { "type": "http", "url": "https://nuxt.com/mcp" },
+   		"nuxt-ui": { "type": "http", "url": "https://ui.nuxt.com/mcp" }
+   	}
+   }
+   ```
+
+2. `.vscode/mcp.json` — for VS Code, which calls the list `servers`:
 
    ```json
    {
@@ -120,20 +97,7 @@ Nuxt and NuxtUI MCP servers in **two** places (this matches the existing ecosyst
    }
    ```
 
-2. `.claude/settings.json` — `mcpServers` with `"type": "url"`:
-
-   ```json
-   {
-   	"mcpServers": {
-   		"nuxt": { "type": "url", "url": "https://nuxt.com/mcp" },
-   		"nuxt-ui": { "type": "url", "url": "https://ui.nuxt.com/mcp" }
-   	}
-   }
-   ```
-
-Copy [`shared/config/mcp.json`](../shared/config/mcp.json) to `.vscode/mcp.json`; the Claude side is
-already in the nuxt, fullstack and static settings variants. Backend / CLI projects carry no MCP
-config.
+Copy both from a Nuxt template. Backend / CLI projects carry no MCP config.
 
 ## Verifying `.vue` work
 
@@ -199,10 +163,8 @@ templates run. A difference that is on purpose goes into the mirror test's list,
 
 - [ ] `AGENTS.md` and `CLAUDE.md` in every repo root (Nuxt apps keep the Frontend conventions).
 - [ ] `AGENTS.md` has a filled-in **Style guide sync** section (template, guide commit, date).
-- [ ] `.claude/settings.json` copied from the matching `shared/config/claude-settings.*.json`, with
-      `commands` + `fileScan.exclude` adjusted to the project.
-- [ ] No `permissions.allow` rules shipped in `.claude/settings.json`.
-- [ ] Nuxt-based projects: `.vscode/mcp.json` **and** `.claude/settings.json` `mcpServers` register
-      `nuxt` + `nuxt-ui`.
+- [ ] `.claude/skills/` copied from the matching template, its prompts adjusted to the project.
+- [ ] No `permissions.allow` rules shipped in a `.claude/settings.json`.
+- [ ] Nuxt-based projects: `.mcp.json` **and** `.vscode/mcp.json` register `nuxt` + `nuxt-ui`.
 - [ ] `.vue` changes pass `bun run typecheck` and `bun run check:ci`.
 - [ ] AI prompts reference the correct `docs/` page and `shared/` utility.

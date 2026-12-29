@@ -2,18 +2,14 @@
 
 Read `AGENTS.md` first. This file adds Claude-Code-specific notes.
 
-## Slash commands
+## Skills
 
-Defined in `.claude/settings.json`:
-
-- `/verify` — `bun test` + `bun run build`.
-- `/typecheck` — `bun run typecheck`.
-- `/test` — `bun test`.
+`.claude/skills/` holds `/verify` — Biome, types, tests, and the page itself after a `.vue` change.
 
 ## MCP servers
 
-`mcpServers` in `.claude/settings.json` and `.vscode/mcp.json` both register `nuxt` and `nuxt-ui`
-for component/styling help.
+`.mcp.json` (Claude Code) and `.vscode/mcp.json` (VS Code) both register `nuxt` and `nuxt-ui` for
+component/styling help.
 
 ## Static generation
 

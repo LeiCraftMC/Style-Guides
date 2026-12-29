@@ -131,7 +131,6 @@ them here.
 | `gitlab-ci/testing.yml` | `.gitlab/ci/testing.yml` |
 | `gitlab-ci/build.{docker,service,static}.yml` | `.gitlab/ci/build.yml` — Nuxt image / compiled service image / static rsync deploy |
 | `gitlab-ci/deploy.sh` | `.gitlab/ci/deploy.sh` (static sites) |
-| `claude-settings.{backend,cli,nuxt,fullstack,static}.json` | `.claude/settings.json` (see [docs/16](../docs/16-ai-tooling.md)) |
 | `mcp.json` | `.vscode/mcp.json` |
 | `biome.json` | `biome.json` — the template Biome config (not the guide repo's root one) |
 | `bunfig.toml` | `bunfig.toml` (services: test preload, `tests/**` kept out of coverage) |

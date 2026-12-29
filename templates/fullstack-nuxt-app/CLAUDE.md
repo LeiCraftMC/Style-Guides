@@ -2,20 +2,17 @@
 
 Read `AGENTS.md` first. This file adds Claude-Code-specific notes.
 
-## Slash commands
+## Skills
 
-Defined in `.claude/settings.json`:
+Defined in `.claude/skills/`:
 
 - `/api-client` — regenerate the typed API client (boots the API in-process; no dev server needed).
-- `/db` — run Drizzle migrations.
-- `/verify` — typecheck + tests.
-- `/typecheck` — `bun run typecheck` (`nuxt typecheck` + `tsc`, includes `server/`).
-- `/test` — `bun test`.
-- `/dev` — start/inspect the dev setup.
+- `/db` — generate and apply a migration after a schema change.
+- `/verify` — Biome, types (including `server/`), tests, and the page itself after a `.vue` change.
 
 ## MCP servers
 
-`mcpServers` in `.claude/settings.json` and `.vscode/mcp.json` both register `nuxt` and `nuxt-ui`.
+`.mcp.json` (Claude Code) and `.vscode/mcp.json` (VS Code) both register `nuxt` and `nuxt-ui`.
 
 ## Backend in `server/`
 

@@ -94,7 +94,7 @@ Read top to bottom on first pass; jump to a page on demand.
 14. [13 — Git & CI](docs/13-git-and-ci.md) — Conventional Commits, GitLab/GitHub pipelines
 15. [14 — Deployment](docs/14-deployment.md) — compiled-binary Docker, Nuxt `.output` on Bun, static rsync
 16. [15 — Design system](docs/15-design-system.md) — dark-first, palette, fonts, logos, status semantics
-17. [16 — AI tooling](docs/16-ai-tooling.md) — `CLAUDE.md`/`AGENTS.md`, `.claude/settings.json` commands, MCP
+17. [16 — AI tooling](docs/16-ai-tooling.md) — `CLAUDE.md`/`AGENTS.md`, skills, MCP
 18. [17 — Decisions & divergences](docs/17-decisions.md) — the opinionated calls and why
 
 ## Locked decisions
@@ -116,8 +116,9 @@ config excludes `templates/` and `shared/config/`: when you change a template, r
 A change that would break code copied from an earlier version keeps the old API as `@deprecated`
 instead of removing it; only security fixes and bugs every project must fix anyway may break
 directly (see [`docs/17-decisions.md` #26](docs/17-decisions.md#26-breaking-template-changes-go-through-deprecation)).
-The `/verify`, `/typecheck`, `/format`, and `/test` helper slash commands are defined in
-[`.claude/settings.json`](.claude/settings.json) (see [docs/16](docs/16-ai-tooling.md)).
+In Claude Code, `/verify` runs all of these checks (see [docs/16](docs/16-ai-tooling.md#skills)). The
+pipeline runs them for every template on a merge request that changes one
+([docs/13](docs/13-git-and-ci.md#the-guides-own-pipeline)).
 
 ## License
 
