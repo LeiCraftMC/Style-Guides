@@ -3760,6 +3760,10 @@ export type GetAdminUsersByUserIdResponses = {
              */
             providers: Array<{
                 /**
+                 * The link's id
+                 */
+                id: number;
+                /**
                  * The provider's name; its issuer once it is no longer configured
                  */
                 name: string;
@@ -4223,6 +4227,132 @@ export type PostAdminUsersByUserId2FaResetResponses = {
 };
 
 export type PostAdminUsersByUserId2FaResetResponse = PostAdminUsersByUserId2FaResetResponses[keyof PostAdminUsersByUserId2FaResetResponses];
+
+export type PostAdminUsersByUserIdEmailConfirmData = {
+    body: {
+        /**
+         * The address that was checked, in any case. The request is refused when the account has another one by now.
+         */
+        email: string;
+    };
+    path: {
+        userId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/email/confirm';
+};
+
+export type PostAdminUsersByUserIdEmailConfirmErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Use a signed-in session for this / Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Use a signed-in session for this / Confirm it\'s you with your second factor first';
+    };
+    /**
+     * User not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found';
+    };
+    /**
+     * Conflict: The account has another address now / The address is already confirmed / Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: The account has another address now / The address is already confirmed / Your own account';
+    };
+};
+
+export type PostAdminUsersByUserIdEmailConfirmError = PostAdminUsersByUserIdEmailConfirmErrors[keyof PostAdminUsersByUserIdEmailConfirmErrors];
+
+export type PostAdminUsersByUserIdEmailConfirmResponses = {
+    /**
+     * Email address confirmed
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Email address confirmed';
+        data: null;
+    };
+};
+
+export type PostAdminUsersByUserIdEmailConfirmResponse = PostAdminUsersByUserIdEmailConfirmResponses[keyof PostAdminUsersByUserIdEmailConfirmResponses];
+
+export type DeleteAdminUsersByUserIdOidcByLinkIdData = {
+    body?: never;
+    path: {
+        userId: number;
+        linkId: number;
+    };
+    query?: never;
+    url: '/admin/users/{userId}/oidc/{linkId}';
+};
+
+export type DeleteAdminUsersByUserIdOidcByLinkIdErrors = {
+    /**
+     * Bad Request: Syntax or validation error in request
+     */
+    400: {
+        success: false;
+        code: 400;
+        message: 'Bad Request: Syntax or validation error in request';
+    };
+    /**
+     * Use a signed-in session for this / Confirm it's you with your second factor first
+     */
+    403: {
+        success: false;
+        code: 403;
+        message: 'Use a signed-in session for this / Confirm it\'s you with your second factor first';
+    };
+    /**
+     * User not found / Link not found
+     */
+    404: {
+        success: false;
+        code: 404;
+        message: 'User not found / Link not found';
+    };
+    /**
+     * Conflict: It is the account's only way to sign in / Your own account
+     */
+    409: {
+        success: false;
+        code: 409;
+        message: 'Conflict: It is the account\'s only way to sign in / Your own account';
+    };
+};
+
+export type DeleteAdminUsersByUserIdOidcByLinkIdError = DeleteAdminUsersByUserIdOidcByLinkIdErrors[keyof DeleteAdminUsersByUserIdOidcByLinkIdErrors];
+
+export type DeleteAdminUsersByUserIdOidcByLinkIdResponses = {
+    /**
+     * Provider unlinked
+     */
+    200: {
+        success: true;
+        code: 200;
+        message: 'Provider unlinked';
+        data: null;
+    };
+};
+
+export type DeleteAdminUsersByUserIdOidcByLinkIdResponse = DeleteAdminUsersByUserIdOidcByLinkIdResponses[keyof DeleteAdminUsersByUserIdOidcByLinkIdResponses];
 
 export type GetAdminAuditLogData = {
     body?: never;

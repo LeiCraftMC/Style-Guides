@@ -1264,6 +1264,7 @@ export const zGetAdminUsersByUserIdResponse = z.object({
             recovery_codes_left: z.int().gte(-9007199254740991).lte(9007199254740991)
         }),
         providers: z.array(z.object({
+            id: z.int().gte(-9007199254740991).lte(9007199254740991),
             name: z.string(),
             email: z.string().nullable(),
             last_used_at: z.int().gte(-9007199254740991).lte(9007199254740991).nullable()
@@ -1409,6 +1410,39 @@ export const zPostAdminUsersByUserId2FaResetResponse = z.object({
     success: z.literal(true),
     code: z.literal(200),
     message: z.literal('Two-factor authentication reset'),
+    data: z.null()
+});
+
+export const zPostAdminUsersByUserIdEmailConfirmBody = z.object({
+    email: z.email().max(254).regex(/^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/)
+});
+
+export const zPostAdminUsersByUserIdEmailConfirmPath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Email address confirmed
+ */
+export const zPostAdminUsersByUserIdEmailConfirmResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Email address confirmed'),
+    data: z.null()
+});
+
+export const zDeleteAdminUsersByUserIdOidcByLinkIdPath = z.object({
+    userId: z.int().gt(0).lte(9007199254740991),
+    linkId: z.int().gt(0).lte(9007199254740991)
+});
+
+/**
+ * Provider unlinked
+ */
+export const zDeleteAdminUsersByUserIdOidcByLinkIdResponse = z.object({
+    success: z.literal(true),
+    code: z.literal(200),
+    message: z.literal('Provider unlinked'),
     data: z.null()
 });
 

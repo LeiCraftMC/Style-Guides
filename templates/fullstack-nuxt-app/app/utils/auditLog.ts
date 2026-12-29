@@ -40,6 +40,8 @@ const ACTION_LABELS: Record<string, string> = {
 	"user.password_link_revoke": "Password link revoked",
 	"user.password_set": "Temporary password set",
 	"user.two_factor_reset": "Two-factor reset",
+	"user.email_confirm": "Email address confirmed by an admin",
+	"user.oidc_unlink": "Provider unlinked by an admin",
 	"user.delete": "User deleted",
 	"invitation.create": "Invitation sent",
 	"invitation.resend": "Invitation sent again",

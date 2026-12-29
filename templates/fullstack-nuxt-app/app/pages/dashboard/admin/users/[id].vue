@@ -78,6 +78,7 @@ async function onDeleted() {
 									<dd class="mt-1 text-white">
 										{{ user.email }}
 										<UBadge v-if="user.email_verified_at" color="success" variant="soft" class="ms-1">verified</UBadge>
+										<UBadge v-else-if="user.email_set_by_admin" color="neutral" variant="soft" class="ms-1">set by an admin</UBadge>
 										<UBadge v-else color="neutral" variant="soft" class="ms-1">not verified</UBadge>
 									</dd>
 								</div>
@@ -119,13 +120,14 @@ async function onDeleted() {
 										<template v-else>Off</template>
 									</dd>
 								</div>
-								<div v-if="user.providers.length">
+								<div v-if="user.providers.length" class="sm:col-span-2">
 									<dt class="text-slate-400">Sign-in providers</dt>
 									<dd class="mt-1 text-white">
-										<div v-for="provider in user.providers" :key="provider.name">
-											{{ provider.name }}<template v-if="provider.email"> ({{ provider.email }})</template>,
-											{{ provider.last_used_at ? `last used ${formatRelativeTime(provider.last_used_at)}` : "never used" }}
-										</div>
+										<DashboardAdminUserProviders
+											:user="user"
+											:is-self="user.id === currentUser?.id"
+											@changed="refresh()"
+										/>
 									</dd>
 								</div>
 							</dl>

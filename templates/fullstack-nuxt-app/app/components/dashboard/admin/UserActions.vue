@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * An admin's actions on one user: edit, password link, temporary password, sign out everywhere,
- * reset two-factor (with `twoFactorEnabled`), disable or enable, delete. `layout="menu"` is a
- * dropdown for table rows, `"buttons"` a row of buttons for the user's page. On the admin's own
- * account the API refuses them all (it changes in the account settings), so only a link to those
- * settings is offered. What can end in control of an account (password link, temporary password,
+ * An admin's actions on one user: edit, confirm the address (for the sign-in providers, while
+ * nobody has), password link, temporary password, sign out everywhere, reset two-factor (with
+ * `twoFactorEnabled`), disable or enable, delete. `layout="menu"` is a dropdown for table rows,
+ * `"buttons"` a row of buttons for the user's page. On the admin's own account the API refuses them
+ * all (it changes in the account settings), so only a link to those settings is offered. What can
+ * end in control of an account (confirming the address, password link, temporary password,
  * two-factor reset, and an edit that makes an admin or changes the email address) needs the acting
  * admin's second factor confirmed (docs/10 › Account states and user management). Emits `changed`
  * after a change and `deleted` after a deletion.
@@ -81,6 +82,40 @@ async function submitEdit() {
 
 	toast.add({ title: "User updated", color: "success" });
 	editOpen.value = false;
+	emit("changed");
+}
+
+// Confirm the address
+const confirmEmailOpen = ref(false);
+// The one the dialog showed: the API refuses if the account has another by then.
+const emailToConfirm = ref("");
+const canConfirmEmail = computed(
+	() =>
+		// Only a provider asks whether somebody confirmed it.
+		(authMethods.value?.providers.length ?? 0) > 0 &&
+		props.user.email_verified_at === null &&
+		!props.user.email_set_by_admin,
+);
+
+async function openConfirmEmail() {
+	if (!(await ensureSecondFactor())) return;
+	emailToConfirm.value = props.user.email;
+	confirmEmailOpen.value = true;
+}
+
+async function submitConfirmEmail() {
+	const res = await withConfirmation(() =>
+		useAPI((api) =>
+			api.postAdminUsersByUserIdEmailConfirm({
+				path: { userId: props.user.id },
+				body: { email: emailToConfirm.value },
+			}),
+		),
+	);
+	if (!res.success) return fail("Could not confirm the address", res.message);
+
+	toast.add({ title: "Email address confirmed", color: "success" });
+	confirmEmailOpen.value = false;
 	emit("changed");
 }
 
@@ -272,6 +307,13 @@ const groups = computed<Action[][]>(() => {
 		return [general];
 	}
 	general.push({ label: "Edit", icon: "i-lucide-pencil", onSelect: openEdit });
+	if (canConfirmEmail.value) {
+		general.push({
+			label: "Confirm email address",
+			icon: "i-lucide-mail-check",
+			onSelect: openConfirmEmail,
+		});
+	}
 
 	return [
 		general,
@@ -355,6 +397,31 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 			<div class="flex justify-end gap-2 pt-4">
 				<UButton label="Cancel" color="neutral" variant="ghost" @click="editOpen = false" />
 				<UButton label="Save" color="primary" loading-auto @click="submitEdit" />
+			</div>
+		</div>
+	</DashboardModal>
+
+	<!-- Confirm the address -->
+	<DashboardModal
+		v-model:open="confirmEmailOpen"
+		:title="`Confirm the email address of ${user.username}`"
+		icon="i-lucide-mail-check"
+		icon-color="amber"
+	>
+		<div class="space-y-4">
+			<p class="text-sm text-slate-300">
+				Nobody has confirmed <strong class="break-all text-white">{{ emailToConfirm }}</strong> yet, so a
+				sign-in provider that links accounts by email refuses it. Once you confirm it, whoever has
+				this address at such a provider can sign in to this account.
+			</p>
+			<p class="text-sm text-slate-300">
+				Make sure that it belongs to the person who uses the account. Everyone who can sign in today
+				still can.
+			</p>
+
+			<div class="flex justify-end gap-2 pt-4">
+				<UButton label="Cancel" color="neutral" variant="ghost" @click="confirmEmailOpen = false" />
+				<UButton label="Confirm address" color="primary" loading-auto @click="submitConfirmEmail" />
 			</div>
 		</div>
 	</DashboardModal>
