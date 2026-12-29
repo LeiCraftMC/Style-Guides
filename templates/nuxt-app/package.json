@@ -32,7 +32,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.10",
+		"@biomejs/biome": "^2.6.12",
 		"@iconify-json/lucide": "^1.2.164",
 		"bun-types": "^1.4.5",
 		"typescript": "^6.0.3",

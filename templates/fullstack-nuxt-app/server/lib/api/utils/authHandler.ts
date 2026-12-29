@@ -629,8 +629,7 @@ export namespace SessionHandler {
 
 export namespace AuthHandler {
 	export type TOKEN_PREFIX =
-		| typeof SessionHandler.SESSION_TOKEN_PREFIX
-		| typeof APIKeyHandler.API_KEY_PREFIX;
+		typeof SessionHandler.SESSION_TOKEN_PREFIX | typeof APIKeyHandler.API_KEY_PREFIX;
 
 	export type AuthenticatedAuthContext = SessionAuthContext | ApiKeyAuthContext;
 	export type AuthContext = AuthenticatedAuthContext | UnauthenticatedAuthContext;
