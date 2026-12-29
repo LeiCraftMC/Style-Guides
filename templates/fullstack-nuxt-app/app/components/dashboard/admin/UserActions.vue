@@ -11,8 +11,7 @@
  * after a change and `deleted` after a deletion.
  */
 import type { DropdownMenuItem, FormSubmitEvent } from "@nuxt/ui";
-import type { z } from "zod";
-import { zPutAdminUsersByUserIdPasswordBody } from "~/api-client/zod.gen";
+import * as z from "zod";
 import type { AdminUser, PasswordLink } from "~/utils/featureTypes";
 
 const props = withDefaults(
@@ -145,8 +144,7 @@ async function sendPasswordLink() {
 
 // Temporary password
 const temporaryOpen = ref(false);
-// Referenced here (not only in the template) so Biome keeps it a value import.
-const temporarySchema = zPutAdminUsersByUserIdPasswordBody;
+const temporarySchema = z.object({ password: passwordRule });
 type TemporarySchema = z.output<typeof temporarySchema>;
 const temporaryForm = reactive<Partial<TemporarySchema>>({ password: undefined });
 
@@ -165,7 +163,11 @@ async function submitTemporary(event: FormSubmitEvent<TemporarySchema>) {
 	);
 	if (!res.success) return fail("Could not set the password", res.message);
 
-	toast.add({ title: "Temporary password set", description: res.message, color: "success" });
+	toast.add({
+		title: "Temporary password set",
+		description: "It has to be changed at the next sign-in and expires in 72 hours.",
+		color: "success",
+	});
 	temporaryOpen.value = false;
 	emit("changed");
 }
@@ -286,6 +288,11 @@ interface Action {
 	icon: string;
 	color?: DropdownMenuItem["color"];
 	disabled?: boolean;
+	/**
+	 * Sends its request on click, so its button shows that it is loading. Not for one that opens a
+	 * dialog: a locked button can't take the focus back when the dialog closes.
+	 */
+	sends?: boolean;
 	to?: string;
 	onSelect?: () => void | Promise<void>;
 }
@@ -321,7 +328,13 @@ const groups = computed<Action[][]>(() => {
 			// Without password sign-in (AUTH_LOCAL_LOGIN) there are no passwords to set.
 			...(localLogin.value
 				? [
-						{ label: "Send password link", icon: "i-lucide-link", disabled, onSelect: sendPasswordLink },
+						{
+							label: "Send password link",
+							icon: "i-lucide-link",
+							disabled,
+							sends: true,
+							onSelect: sendPasswordLink,
+						},
 						{ label: "Set temporary password", icon: "i-lucide-key-round", onSelect: openTemporary },
 					]
 				: []),
@@ -338,7 +351,7 @@ const groups = computed<Action[][]>(() => {
 		],
 		[
 			disabled
-				? { label: "Enable", icon: "i-lucide-user-check", onSelect: enable }
+				? { label: "Enable", icon: "i-lucide-user-check", sends: true, onSelect: enable }
 				: { label: "Disable", icon: "i-lucide-user-x", color: "warning", onSelect: openDisable },
 			{
 				label: "Delete",
@@ -372,7 +385,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => groups.value);
 				:to="action.to"
 				variant="soft"
 				size="sm"
-				loading-auto
+				:loading-auto="action.sends"
 				@click="action.onSelect?.()"
 			/>
 		</template>

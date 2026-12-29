@@ -76,7 +76,6 @@ async function submitUnlink() {
 				variant="soft"
 				size="xs"
 				class="shrink-0"
-				loading-auto
 				@click="openUnlink(provider)"
 			/>
 		</li>

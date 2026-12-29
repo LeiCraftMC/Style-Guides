@@ -44,6 +44,10 @@ function fail(message: string) {
 const passkeyOffered = computed(
 	() => props.pending.methods.includes("passkey") && passkeysSupported.value,
 );
+// A passkey is the usual way; typed in are only recovery codes.
+const passkeyFirst = computed(
+	() => props.pending.methods.includes("passkey") && !codeMethods.value.includes("totp"),
+);
 
 const texts = computed(() => {
 	if (!codeMethods.value.length) {
@@ -52,6 +56,12 @@ const texts = computed(() => {
 			description: passkeyOffered.value
 				? "Your account has a second factor. Confirm with your passkey to sign in."
 				: "Your account's passkey can't be used in this browser. Sign in with one that supports passkeys, or ask an administrator.",
+		};
+	}
+	if (passkeyFirst.value && passkeyOffered.value) {
+		return {
+			title: "Two-Factor Authentication",
+			description: "Use your passkey. If you can't, enter one of your recovery codes.",
 		};
 	}
 	return method.value === "totp"
@@ -92,8 +102,24 @@ async function usePasskey() {
 
 const fields = computed<AuthFormField[]>(() =>
 	method.value === "totp"
-		? [{ name: "code", type: "otp", otp: { length: 6 }, label: "Code from your authenticator app" }]
-		: [{ name: "code", type: "text", label: "Recovery code", placeholder: "xxxx-xxxx-xxxx-xxxx" }],
+		? [
+				{
+					name: "code",
+					type: "otp",
+					otp: { length: 6 },
+					label: "Code from your authenticator app",
+					autofocus: true,
+				},
+			]
+		: [
+				{
+					name: "code",
+					type: "text",
+					label: "Recovery code",
+					placeholder: "xxxx-xxxx-xxxx-xxxx",
+					autofocus: !passkeyFirst.value,
+				},
+			],
 );
 
 const schema = computed(() =>

@@ -218,6 +218,7 @@ function backToPassword() {
 		icon="i-lucide-user"
 		:fields="fields"
 		:providers="signInButtons"
+		:separator="localLogin ? 'or' : {}"
 		:submit="{ label: 'Login', loading }"
 		@submit="onSubmit"
 	>
