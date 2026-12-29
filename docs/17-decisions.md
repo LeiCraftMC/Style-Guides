@@ -1129,8 +1129,8 @@ handed the account to whoever holds that address at the provider.
 
 **Decision:** A provider links by email only to an account whose address its owner proved
 (`email_verified_at`: a confirmation link, an invitation, a sign-up) or an admin entered
-(`users.email_set_by_admin`, set when an admin creates the account or changes its address, cleared
-when the user or a provider changes it). Any other match is refused with 409, and its owner links
+(`users.email_set_by_admin`, set when an admin creates the account, changes its address or confirms
+it (#74), cleared when the user or a provider changes it). Any other match is refused with 409, and its owner links
 the provider by hand. The rules on a second factor and on one identity per provider stay. The
 migration adds the column, and existing accounts start as not admin-entered. See
 [10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider).
@@ -1386,8 +1386,9 @@ used it, while the first person's provider link still signed in to it.
 
 **Decision:** A reset link that was mailed proves the address, so using it sets `email_verified_at`.
 If nobody had confirmed the address before and no admin had entered it, the reset also unlinks every
-provider. The notice names them and says how to link them again. Whoever used such a provider
-rightfully, as with Entra ID, signs in with the new password once and links it again. See
+provider. (An admin can also confirm it since #74.) The notice names them and says how to link them
+again. Whoever used such a provider rightfully, as with Entra ID, signs in with the new password once
+and links it again. See
 [10 › Password reset](10-auth.md#password-reset).
 
 **Rejected:**
@@ -1415,16 +1416,40 @@ page that says so; a reload continues. Public pages open as for a visitor. See
   checks would need to handle a missing user.
 - Retrying in the guard: it holds up the navigation, and the page's own requests would fail too.
 
+## 74. Admins confirm an address and unlink a provider
+
+**Context:** Two refusals of a provider sign-in (#60) could only be solved with SQL: an address that
+nobody confirmed, and the old link of a person whose account the provider made anew. With password
+sign-in off, such a person has no other way in.
+
+**Decision:** The admin's user page confirms the address (`POST …/email/confirm`) and unlinks a
+provider (`DELETE …/oidc/:linkId`). Either can put someone else in the account, whoever has the
+address at the provider, so both need the admin's fresh confirmation, like a new address does (#69).
+Details:
+
+- Confirming sets `email_set_by_admin`, not `email_verified_at`: the owner still hasn't shown that
+  they receive its mail. The request names the address the admin checked, so a change by the user in
+  between is refused instead of confirmed.
+- As with an address an admin entered, a later reset then keeps the account's providers (#72). The
+  dialog therefore says that everyone who can sign in today still can.
+- Unlinking ends the user's sessions: the reason may be that the linked identity isn't theirs. It is
+  refused for the last way to sign in, as a two-factor reset is.
+- The user gets an email about the unlinking. Nothing changes for them when their address is
+  confirmed; the provider that is linked by it later sends its own notice.
+
+See [10 › Account states and user management](10-auth.md#account-states-and-user-management).
+
+**Rejected:**
+
+- Marking the address verified: that says its owner receives the mail, which nobody has shown.
+- One button for both: they solve different refusals, and either alone can be the wrong one.
+
 ## Known future work (not yet decided)
 
 These gaps surfaced during the audit but are out of scope for this pass; record a decision here when
 taken: accessibility/contrast standards, i18n/localization, observability/metrics, pagination
 envelope extension, and a backup module beyond the recipe in #55. (Publishing `shared/` as
 packages: not for now, see #32.)
-
-**Helping someone back in as an administrator.** Two things need SQL today: confirming an account's
-stored address so that a provider may link it, and removing one of its provider links
-([10 › Sign-in with a provider](10-auth.md#sign-in-with-a-provider)).
 
 **Nuxt 5 (Nitro 3), then the client IP.** The templates stay on Nuxt 4 with Nitro 2 until Nitro 3
 is stable, with no early opt-in: Nuxt 4.7 can build with Nitro 3, but calls that highly

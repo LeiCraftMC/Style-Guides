@@ -671,7 +671,7 @@ the [password policy](#password-policy).
   ([Email addresses](#email-addresses)).
 - **A link that was mailed proves the address.** A `reset` link only ever goes out by mail, so using
   it sets `email_verified_at`. If nobody had confirmed the address before and no admin had entered
-  it, the reset also unlinks the account's providers (`OIDC.unlinkAll`, audited as
+  or confirmed it, the reset also unlinks the account's providers (`OIDC.unlinkAll`, audited as
   `oidc_link.delete` with `reason: "unconfirmed_address"`;
   [17 #72](17-decisions.md#72-a-reset-on-an-unconfirmed-address-unlinks-the-providers)): someone may
   have made the account with that address at a provider that doesn't check addresses. The notice
@@ -774,7 +774,7 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
 | `GET /v1/admin/users/list` | A page of users, `{ items, total }`: `limit` (≤ 100), `offset`, `search`, `role`, `status` (`active` / `disabled`), `verified` (`true` / `false`), `sort` (`created_at`, `username`, `last_login_at`), `order`. |
 | `GET /v1/admin/users` | **Deprecated:** the same users as a plain array, without the total ([05 › List responses](05-api-contract.md#list-responses)). |
 | `POST /v1/admin/users` | Creates a user. Without `password`, the user gets a link to choose one (7 days); with one, it is a temporary password. The address counts as entered by an admin ([Email addresses](#email-addresses)). Creating an admin hands over an account (below). |
-| `GET /v1/admin/users/:userId` | The user, with `active_sessions` and `api_keys` counts, `two_factor` and the linked `providers`. |
+| `GET /v1/admin/users/:userId` | The user, with `active_sessions` and `api_keys` counts, `two_factor` and the linked `providers` (with the links' ids). |
 | `PUT /v1/admin/users/:userId` | `username`, `display_name`, `email`, `role`. A new address applies at once, unverified and entered by an admin. A new address and the admin role hand over an account (below). Demoting an admin revokes the open invitations and password links they sent ([Invitations](#invitations)). |
 | `POST /v1/admin/users/:userId/disable` | `{ reason? }`: see below. |
 | `POST /v1/admin/users/:userId/enable` | Undoes it; the API keys work again. |
@@ -782,6 +782,8 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
 | `POST /v1/admin/users/:userId/password-link` | A link to choose a new password (72 hours), replacing the user's open links. Hands over the account (below). |
 | `PUT /v1/admin/users/:userId/password` | `{ password }`: a temporary password. Hands over the account (below). |
 | `POST /v1/admin/users/:userId/2fa/reset` | Removes the user's second factors (authenticator app, passkeys) and recovery codes, and ends their sessions; API keys stay. Hands over the account (below). 409 when the user has none, or when a passkey is their last way to sign in. |
+| `POST /v1/admin/users/:userId/email/confirm` | `{ email }`: the address is the user's, as if an admin had entered it, so a provider may link by it ([Sign-in with a provider](#sign-in-with-a-provider)). Hands over the account (below). 409 when the account has another address by now, or a confirmed one. |
+| `DELETE /v1/admin/users/:userId/oidc/:linkId` | Unlinks a provider, ends the user's sessions and cancels a pending change of email address; API keys stay. Hands over the account (below). 409 when it is their last way to sign in. |
 | `DELETE /v1/admin/users/:userId` | Deletes the user and their data, and revokes the open invitations and password links they sent. |
 
 - **Not on the acting admin's own account:** every change answers 409 there, profile edits and
@@ -795,6 +797,9 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
   - a password link (it comes back to the admin without email), a temporary password, a two-factor
     reset;
   - a new address for another account, which then receives its reset links;
+  - confirming an account's address or unlinking its provider: whoever has that address at a
+    provider with `linkByEmail` can then sign in to it
+    ([#74](17-decisions.md#74-admins-confirm-an-address-and-unlink-a-provider));
   - making an admin: creating, promoting or inviting one, also by sending the invitation again.
 
   They need a signed-in session (an API key gets 403 `"Use a signed-in session for this"`) and, when
@@ -809,6 +814,9 @@ cover the account's life ([17 #39](17-decisions.md#39-disabled-accounts-keep-the
   first, then reset; a password link doesn't help, because it asks for the lost second factor. With
   password sign-in off, such an account first needs a provider that links it by email, or password
   sign-in turned on again.
+- **So does unlinking a provider.** Another way to sign in is a password, a passkey, another
+  configured provider, or one that links the account by its confirmed address, which none does for
+  an account with a second factor. A link to a provider that is no longer configured can always go.
 - **The acting admin and the user are checked again:** every admin write starts its transaction with
   `ActingAdmin.refuseRevoked(c, tx)`. It answers 401 when the admin's session or API key ended (or
   the key's user was disabled) while the request waited, and 403 when the role copied onto it is no
@@ -820,7 +828,10 @@ and a two-factor reset (`useSecondFactorConfirmation().ensure()`, before the dia
 is requested) and send them through `withConfirmation`. Creating and editing a user and inviting
 someone need it only sometimes, so those forms go through `withConfirmation` alone: the prompt opens
 over the form when the API asks for it, and cancelling it leaves the form with what was typed. The
-reset dialog says what it removes and shows its 409. On their own account an admin is offered only
+reset dialog says what it removes and shows its 409, and so does the one that unlinks a provider
+(`DashboardAdminUserProviders` on the user's page). "Confirm email address" is offered while the app
+has a provider and nobody has confirmed the address. Both ask for the second factor first. On their
+own account an admin is offered only
 "View details" (in the list) and "Account settings". The demote hint and the disable dialog say that
 the admin's open invitations are revoked. The create form checks and sends the temporary password
 only while "Set a temporary password" is chosen.
@@ -988,8 +999,7 @@ An address is **verified** (`email_verified_at`) once its owner showed they rece
 finishing a sign-up, accepting an invitation that was mailed, using a reset link or confirming a
 verification link ([17 #45](17-decisions.md#45-a-new-email-address-waits-for-its-link)). It is **entered by an admin**
 (`users.email_set_by_admin`) when an admin typed it, creating the account, changing its address or
-passing on an invitation's link by hand;
-the flag goes once the user changes the address themselves (confirmed, or at once while email is
+passing on an invitation's link by hand, or confirmed the one the account has; the flag goes once the user changes the address themselves (confirmed, or at once while email is
 off) or a provider sets it. Together with `email_verified_at` it decides whether a provider may
 link the account by its address ([Sign-in with a provider](#sign-in-with-a-provider)).
 
@@ -1325,7 +1335,7 @@ startup and tried again at each sign-in (502 meanwhile).
   link. With another provider's issuer in the setting, the links belong to no provider.
 - **The first time, with `linkByEmail`:** the account with the address the provider says it
   verified, if that account's address is verified (its owner confirmed it, or it came from an
-  invitation or a sign-up) or was entered by an admin (`users.email_set_by_admin`)
+  invitation or a sign-up) or was entered or confirmed by an admin (`users.email_set_by_admin`)
   ([17 #60](17-decisions.md#60-linking-by-email-needs-a-verified-or-admin-entered-address)).
   Anyone can type in any other address (a change made while email is off, an account another provider
   created from an address it didn't verify, the initial admin's placeholder
@@ -1342,12 +1352,12 @@ startup and tried again at each sign-in (502 meanwhile).
 - **Otherwise 403:** the user signs in another way and links the provider (below), or asks an
   administrator: while password sign-in is off, there may be no other way. A disabled account is
   refused, as with every sign-in.
-- **What an administrator can do** about a refused sign-in, there being no route for it yet: an
-  account whose address nobody verified (`account_email_unverified`) can be linked by email after
-  `UPDATE users SET email_set_by_admin = 1 WHERE id = …`; make sure first that the address is the
-  person's. When a provider made a person's account anew, with another `sub`, their old link stands
-  in the way (`linked_elsewhere`): `DELETE FROM oidc_links WHERE id = …`, and the next sign-in links
-  the new one if `linkByEmail` may.
+- **What an administrator can do** about a refused sign-in, on the user's page
+  ([Account states and user management](#account-states-and-user-management)): an account whose
+  address nobody verified (`account_email_unverified`) can be linked by email once they confirm the
+  address, after making sure that it is the person's. When a provider made a person's account anew,
+  with another `sub`, their old link stands in the way (`linked_elsewhere`): unlink it, and the next
+  sign-in links the new one if `linkByEmail` may.
 - **Microsoft Entra ID** sends no `email_verified` claim, so no address it gives counts as
   verified: `linkByEmail` never links, and with `emailDomains` no account is created. The issuer can
   name the tenant by its id or its domain name, or be the one for `organizations` or `common`; links
@@ -1357,7 +1367,8 @@ startup and tried again at each sign-in (502 meanwhile).
   sign-in fails.
 - **Existing projects:** the migration that adds `users.email_set_by_admin` gives every account
   `false`, so a provider links only those whose address is verified. To have it link accounts an
-  admin created before, set the column for them in a data migration.
+  admin created before, confirm their addresses, or set the column for all of them in a data
+  migration.
 
 **Roles:** with `roleAttributePath`, the role follows the claims at every sign-in: the expression
 gives `admin` or `user` (any case), e.g. `contains(groups[*], 'app-admins') && 'admin' || 'user'`,
@@ -1519,7 +1530,7 @@ record security-relevant actions only.
 | `oidc_link.create`, `oidc_link.delete` | the user's own links to providers; `details.by_email` when the first sign-in linked by address, `details.reason` `unconfirmed_address` when a reset removed one |
 | `passkey.create`, `passkey.delete` | the user's own passkeys; a sign-in with one is `auth.login` with `details.method` |
 | `account.email_change_request`, `account.email_change`, `account.email_change_cancel`, `account.email_verify` | a new address asked for, confirmed or cancelled (from → to), and the current one verified |
-| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_link_revoke`, `user.password_set`, `user.two_factor_reset`, `user.delete` | an admin's actions; a changed role, username or email from → to; a role from a provider as `user.update` by `system`; a password link revoked because its admin lost the role, with `details.reason` (`issuer_demoted`, `issuer_disabled`, `issuer_deleted`) |
+| `user.create`, `user.update`, `user.disable`, `user.enable`, `user.sign_out`, `user.password_link`, `user.password_link_revoke`, `user.password_set`, `user.two_factor_reset`, `user.email_confirm`, `user.oidc_unlink`, `user.delete` | an admin's actions; a changed role, username or email from → to; a role from a provider as `user.update` by `system`; a password link revoked because its admin lost the role, with `details.reason` (`issuer_demoted`, `issuer_disabled`, `issuer_deleted`) |
 | `invitation.create`, `invitation.resend`, `invitation.revoke`, `invitation.accept` | a revocation because the inviter can no longer invite with `details.reason` (`inviter_demoted`, `inviter_disabled`, `inviter_deleted`); an accept refused for that reason as denied (`inviter_not_admin`), one with an unknown or expired link as a failure (`invalid_token`) |
 | `signup.approve`, `signup.reject` | an admin's decision on a sign-up |
 
@@ -1580,7 +1591,7 @@ signed in, and if that wasn't the owner, this is how they find out (ASVS 4.0.3 2
 | A passkey added or removed | with the passkey's name |
 | A provider linked (also by email at its first sign-in) or unlinked; its sign-ins no longer asking for the second factor | with the provider's name |
 | An API key created | with its description |
-| An administrator's temporary password, or removing the second factors | "If you didn't ask an administrator for this, tell one." |
+| An administrator's temporary password, removing the second factors or unlinking a provider | "If you didn't ask an administrator for this, tell one." |
 | An administrator's change of the email address | the same, to the old address |
 | A provider changing the email address at a sign-in (`syncProfile`) | to the old address: "If you didn't change your address at <provider>, tell an administrator." |
 | Linking a provider that replaces the email address (`syncProfile`) | to the old address: "If you didn't link <provider>, unlink it, change your password and tell an administrator right away." |
