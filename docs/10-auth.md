@@ -978,8 +978,9 @@ whatever is configured, and the server warns at startup. The same without
   third party sees the visitor, and it sets no cookies. Challenges expire after 10 minutes; each
   answer works once. The secrets that sign them are random per process, so a restart only spoils
   challenges in progress. A script gets no mail sent without doing the work; `Altcha.difficulty`
-  sets how much it is. The frontend's `FormAltcha` loads the widget in the browser only; it needs
-  HTTPS (or localhost).
+  sets how much it is (as set, 7–10 seconds in Firefox on a desktop computer). The frontend's
+  `FormAltcha` loads the widget in the browser only; it needs HTTPS (or localhost). A submit while
+  the work still runs waits for it, which needs `novalidate` on the form.
 - **Signed in:** signing up and finishing answer 403; the page `/confirm/signup#token=…` asks a
   signed-in visitor to sign out first, like the invitation page.
 - **The pages:** `/auth/signup` asks for the address, then says that a link is on its way if the

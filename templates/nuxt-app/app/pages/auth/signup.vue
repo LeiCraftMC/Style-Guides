@@ -139,6 +139,7 @@ async function onSubmit(payload: FormSubmitEvent<Schema>) {
 		icon="i-lucide-user-plus"
 		:fields="fields"
 		:submit="{ label: 'Sign Up', loading }"
+		novalidate
 		@submit="onSubmit"
 	>
 		<template v-if="authMethods?.altcha" #validation>
