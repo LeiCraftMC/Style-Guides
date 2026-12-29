@@ -1,0 +1,60 @@
+# Checks the guide's own code and every template. The .gitlab-ci.yml files inside templates/ belong
+# to the projects created from them; GitLab doesn't read them here.
+
+stages:
+  - test
+
+# Merge requests and main, so a branch with an open merge request doesn't run everything twice.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"
+
+variables:
+  GIT_DEPTH: "20"
+  NUXT_TELEMETRY_DISABLED: "1"
+
+default:
+  image: oven/bun:1
+  interruptible: true
+
+# shared/, the comparison of the copies (tests/mirrors.test.ts) and of the shared texts
+# (tests/messages.test.ts).
+test:guide:
+  stage: test
+  script:
+    - bun install --frozen-lockfile
+    - bun run check:ci
+    - bun run typecheck
+    - bun run test
+
+# The checks a project created from the template runs. The templates commit neither a lockfile nor
+# migrations, so this installs the newest versions their package.json allows, like a new project.
+test:template:
+  stage: test
+  parallel:
+    matrix:
+      - TEMPLATE:
+          - backend-service
+          - nuxt-app
+          - fullstack-nuxt-app
+          - static-site
+          - static-site-with-docs
+          - cli-tool
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event"
+    - changes:
+        - templates/**/*
+        - .gitlab-ci.yml
+  script:
+    - cd "templates/$TEMPLATE"
+    - bun install
+    - if [ -d drizzle ]; then bun run db:generate; fi
+    - bun run check:ci
+    - bun run typecheck
+    - bun run test:ci
+  artifacts:
+    when: always
+    reports:
+      junit: templates/$TEMPLATE/junit.xml
