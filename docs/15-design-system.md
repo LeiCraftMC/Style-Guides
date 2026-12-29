@@ -327,8 +327,9 @@ The rules, for these components and any chart a project adds:
 - Lines 2 px (`vector-effect="non-scaling-stroke"`) over a 10 % area wash (`fill-primary-500/10`);
   columns at most 24 px wide (`max-w-6`) with 4 px rounded caps and 2 px gaps.
 - Grid lines `slate-800`, axis text `text-xs text-slate-500`; text never in the series color.
-- Every chart has a **readout on hover and keyboard focus** and the same data in an `sr-only`
-  table, and a name (`role="img"` + `aria-label` with a summary, or `role="list"` / `role="meter"`).
+- Every chart has a **readout on hover and keyboard focus** and the same data in a table
+  inside an `sr-only` element (on the table itself, the class leaves its caption visible), and a name
+  (`role="img"` + `aria-label` with a summary, or `role="list"` / `role="meter"`).
 - Arrow keys, Home and End pressed with Alt, Ctrl, Meta or Shift stay the browser's (Alt+Left goes
   back).
 - Severity (meters, status) is never shown by color alone: an icon and a word go with it.

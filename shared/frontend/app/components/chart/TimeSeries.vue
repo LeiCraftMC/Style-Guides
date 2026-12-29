@@ -339,21 +339,24 @@ const summary = computed(() => {
 			<span>{{ formatTime(domain.to) }}</span>
 		</div>
 
-		<table class="sr-only">
-			<caption>{{ label }}</caption>
-			<thead>
-				<tr>
-					<th scope="col">Time</th>
-					<th scope="col">{{ label }}</th>
-				</tr>
-			</thead>
-			<tbody>
-				<!-- By position: two samples may share a timestamp. -->
-				<tr v-for="(point, index) in visiblePoints" :key="index">
-					<td>{{ formatTime(point.timestamp) }}</td>
-					<td>{{ formatValue(point.value) }}</td>
-				</tr>
-			</tbody>
-		</table>
+		<!-- Around the table, not on it: a table's caption stays visible with `sr-only`. -->
+		<div class="sr-only">
+			<table>
+				<caption>{{ label }}</caption>
+				<thead>
+					<tr>
+						<th scope="col">Time</th>
+						<th scope="col">{{ label }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					<!-- By position: two samples may share a timestamp. -->
+					<tr v-for="(point, index) in visiblePoints" :key="index">
+						<td>{{ formatTime(point.timestamp) }}</td>
+						<td>{{ formatValue(point.value) }}</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
 	</div>
 </template>

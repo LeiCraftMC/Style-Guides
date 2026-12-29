@@ -129,14 +129,17 @@ function formatCount(value: number) {
 			</span>
 		</div>
 
-		<table class="sr-only">
-			<caption>{{ label }}</caption>
-			<tbody>
-				<tr v-for="item in items" :key="item.key">
-					<th scope="row">{{ item.title ?? item.label }}</th>
-					<td>{{ item.value }}</td>
-				</tr>
-			</tbody>
-		</table>
+		<!-- Around the table, not on it: a table's caption stays visible with `sr-only`. -->
+		<div class="sr-only">
+			<table>
+				<caption>{{ label }}</caption>
+				<tbody>
+					<tr v-for="item in items" :key="item.key">
+						<th scope="row">{{ item.title ?? item.label }}</th>
+						<td>{{ item.value }}</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
 	</div>
 </template>
